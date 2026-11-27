@@ -1018,6 +1018,13 @@ def merge(task):
         raise BranchError("%s is merged from the default branch; this checkout is on %s" %
                           (name, here))
     wt = wt or _restore(task)
+    if dfs_paths.read_github():
+        # The author's accept is being merged now, here or by the chain's exit trap: say so in the
+        # log, ahead of the commit below, so `tree.acceptable` can tell it from an accept held
+        # back for a chain that was killed outright and never merged it.
+        import tree as dfs_tree
+        if dfs_tree.accept_unheld(dfs_tree.load(task)):
+            dfs_tree.append_log(task, "held")
     try:
         _commit_task_files(task, wt, "the log and edits left uncommitted")
     except BranchError as e:

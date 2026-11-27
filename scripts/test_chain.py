@@ -324,6 +324,43 @@ class Chain(unittest.TestCase):
         finally:
             dfs_tree.dfs_paths.work_root = old
 
+    def acceptable_now(self):
+        old = dfs_tree.dfs_paths.work_root
+        dfs_tree.dfs_paths.work_root = lambda: self.root
+        try:
+            return dfs_tree.acceptable(dfs_tree.load("W1"))
+        finally:
+            dfs_tree.dfs_paths.work_root = old
+
+    def test_in_github_mode_an_accept_held_back_for_a_chain_killed_outright_is_acceptable_and_pushes(self):
+        (self.root / ".dfs" / "github").write_text("hub\n")
+        bare = self.aside / "hub.git"
+        self.git("init", "-q", "--bare", str(bare))
+        self.git("remote", "add", "hub", str(bare))
+        rc, meta, out = self.run_chain("work,confirm,racceptkill", MAIN_ROOT=str(self.root))
+        # no trap ran, so the accept never went through the merge: nothing was pushed
+        self.assertTrue(self.wt.exists(), out)
+        self.assertTrue(self.log("accept"), out)
+        self.assertEqual(self.log("held"), [], out)
+        self.assertTrue(self.acceptable_now(), "the held-back accept must be offered again")
+        tree_py = [sys.executable, str(HERE / "tree.py"), "log", "W1"]
+        run = lambda *a: subprocess.run(tree_py + list(a), cwd=self.root, check=True, capture_output=True,
+                                        stdin=subprocess.DEVNULL)
+        run("pr", "https://github.com/o/r/pull/7")
+        run("accept")
+        # the second accept ran the merge: the reviewed work is on the pull request's branch
+        self.assertEqual(self.git("rev-parse", "dfs/W1", cwd=self.wt), self.git("rev-parse", "dfs/W1", cwd=bare))
+        self.assertTrue(self.wt.exists())
+        self.assertFalse(self.acceptable_now(), "once held for its pull request it is not offered again")
+
+    def test_in_github_mode_an_accept_the_chain_merges_as_it_stops_is_not_acceptable_again(self):
+        (self.root / ".dfs" / "github").write_text("origin\n")
+        rc, meta, out = self.run_chain("work,confirm,racceptsilent", MAIN_ROOT=str(self.root))
+        self.assertTrue(self.wt.exists(), out)
+        self.assertTrue(self.log("accept"), out)
+        self.assertEqual(len(self.log("held")), 1, out)
+        self.assertFalse(self.acceptable_now())
+
     def test_in_github_mode_open_pr_pushes_the_held_branch_and_logs_the_pull_request(self):
         (self.root / ".dfs" / "github").write_text("hub\n")
         bare = self.aside / "hub.git"
