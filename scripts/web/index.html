@@ -2384,7 +2384,7 @@ document.addEventListener("click", e => {
       if (!row || !openRaisePage(row.raises)) go(`t/${S.task.id}/${d.id}`, !!S.node);
     },
     card: () => go(`t/${S.task.id}/${d.id}`, !!S.node),
-    fold: () => { const s = S.folded[S.task.id] ||= new Set(); s.has(d.id) ? s.delete(d.id) : s.add(d.id); S.sig = ""; render(true); },
+    fold: () => { const s = S.folded[S.task.id] ||= new Set(); s.has(d.id) ? s.delete(d.id) : s.add(d.id); S.sig = ""; render(true, false, true); },      // a fold changes only what is drawn: no read
     close: () => leave(`t/${S.task.id}`), up,
     prev: () => step(-1), next: () => step(1), nextflag: nextFlag,
     answer: () => answerForm(d.ts), correct: () => correctForm(d.id), rename: renameForm, newtask: newTaskForm,
@@ -2527,7 +2527,7 @@ addEventListener("keydown", e => {
   else if ((is("fold", e) || is("unfold", e)) && onRow && cur && cur.kids && !S.q) {
     e.preventDefault();                                // the arrow would also scroll a page that overflows sideways
     const s = S.folded[S.task.id] ||= new Set(), folded = s.has(cur.id);
-    if (is("fold", e) ? !folded : folded) { folded ? s.delete(cur.id) : s.add(cur.id); S.focusId = cur.id; S.sig = ""; render(true); }
+    if (is("fold", e) ? !folded : folded) { folded ? s.delete(cur.id) : s.add(cur.id); S.focusId = cur.id; S.sig = ""; render(true, false, true); }
   }
   else if (is("open", e) && !S.node && e.target === document.body) { const first = visibleRows(S.task).find(x => x.kind === "node"); if (first) go(`t/${S.task.id}/${first.id}`); }
   else if (is("correct", e) && open && !open.raises.length) correctForm(open.id);

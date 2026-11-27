@@ -1045,6 +1045,31 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // Folding and unfolding a branch, by its button and by Left and Right, changes only what is drawn: the page already
+  // holds the whole task, so none of them reads anything, and the rows change at once.
+  async fold_reads(b) {
+    const { page, errors } = await open(b, PHONE);
+    await task(page, "W9");
+    await page.waitForTimeout(1500);
+    const reqs = [];
+    page.on("request", r => { const u = new URL(r.url()).pathname; if (u.startsWith("/api/") && u !== "/api/events") reqs.push(u); });
+    const id = await page.$eval("#view .row:has(.fold:not(.none)) .fold", e => e.dataset.id);
+    const count = () => page.$$eval("#view .row", a => a.length);
+    const before = await count();
+    await page.click(`#view .fold[data-id="${id}"]`);
+    await page.waitForFunction(n => document.querySelectorAll("#view .row").length < n, before, { timeout: 4000 });
+    await page.click(`#view .fold[data-id="${id}"]`);
+    await page.waitForFunction(n => document.querySelectorAll("#view .row").length === n, before, { timeout: 4000 });
+    await page.focus(`#view .main[data-id="${id}"]`);
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(n => document.querySelectorAll("#view .row").length < n, before, { timeout: 4000 });
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(n => document.querySelectorAll("#view .row").length === n, before, { timeout: 4000 });
+    await page.waitForTimeout(500);
+    same(reqs, [], "folding and unfolding read nothing");
+    same(errors, [], "no page errors");
+  },
+
   // A node with an open raise is settled by answering it: its card and its menu offer no Refute/confirm.
   async no_correct_on_raise(b) {
     const { page, errors } = await open(b, PHONE);
