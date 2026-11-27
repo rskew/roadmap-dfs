@@ -502,7 +502,7 @@ class Chain(unittest.TestCase):
         self.assertFalse(self.wt.exists())
         self.assertEqual(self.git("branch", "--list", "dfs*/*"), "")
         self.assertEqual([e["args"] for e in self.log("pr")], [[url], [url, "merged"]])
-        self.assertIn(".dfs/items/W1.md", self.git("status", "--porcelain", "--untracked-files=no"))   # the log is not
+        self.assertIn(".dfs/items/W1.log.md", self.git("status", "--porcelain", "--untracked-files=no"))   # the log is not
         status = dfs_tree.status_of(self.tree())
         self.assertEqual(status[0], "done")
         self.assertIn("pull request is merged", status[1])
@@ -553,7 +553,7 @@ class Chain(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", default), self.git("rev-parse", "hub/" + default))
         self.assertEqual(self.git("log", "--format=%s", "hub/" + default + "..", default), "")
         self.assertEqual(self.log("pr")[-1]["args"], [self.PR, "merged"])
-        self.assertIn(".dfs/items/W1.md", self.git("status", "--porcelain", "--untracked-files=no"))
+        self.assertIn(".dfs/items/W1.log.md", self.git("status", "--porcelain", "--untracked-files=no"))
 
     def test_two_pull_requests_land_in_turn_the_second_squash_merged_over_the_first_landings_log(self):
         bare, view, gh = self.github_task()
@@ -2108,9 +2108,10 @@ class Chain(unittest.TestCase):
         self.assertEqual(r.returncode, 4, r.stderr)
         self.assertIn("a raise names the stash", r.stderr + r.stdout)
         text = task.read_text()
+        log = (task.parent / "W1.log.md").read_text()
         self.assertIn("edited since", text)
-        self.assertIn("raise", text)
-        self.assertIn("app.txt", text)
+        self.assertIn("raise", log)
+        self.assertIn("app.txt", log)
 
     def test_an_interrupted_merge_puts_back_the_shared_task_file_edit_it_set_aside(self):
         # Stop chain's SIGINT reaches `branch.py merge` while git merges: the edit made through
@@ -2351,7 +2352,7 @@ class Chain(unittest.TestCase):
         self.assertIn("fixed", (self.root / "app.txt").read_text())
         text = (self.root / ".dfs" / "items" / "W1.md").read_text()
         self.assertIn("Status: confirmed", text)
-        self.assertIn("· review · ok", text)
+        self.assertIn("· review · ok", (self.root / ".dfs" / "items" / "W1.log.md").read_text())
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_a_chain_on_another_branch_stays_where_it_is(self):
@@ -2653,7 +2654,7 @@ class Chain(unittest.TestCase):
         rc, meta, out = self.run_chain("confirm,rmeddle,fixn,rok", cap=4)
         self.assertEqual((rc, meta.get("stop")), (0, "done"), out)
         self.assertIn("changed outside .dfs/", out)
-        self.assertIn("left for the next session to commit", (self.root / ".dfs" / "items" / "W1.md").read_text())
+        self.assertIn("left for the next session to commit", (self.root / ".dfs" / "items" / "W1.log.md").read_text())
         self.assertIn("reviewer was here", (self.root / "app.txt").read_text())
         self.assertEqual(self.git("log", "--merges", "--format=%s"), "W1: merge the item's branch dfs/W1")
 
