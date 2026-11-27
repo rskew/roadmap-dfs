@@ -290,6 +290,9 @@ class Chain(unittest.TestCase):
         rc, meta, out = self.run_chain("work,confirm,rok")
         self.assertEqual((rc, meta.get("stop")), (0, "done"), out)
         self.assertIn("GitHub mode holds dfs/W1", out)
+        # nobody accepted: the exit trap neither says so nor merges (pushes) the branch a second time
+        self.assertNotIn("was accepted while this chain ran", out)
+        self.assertEqual(out.count("GitHub mode holds dfs/W1"), 1)
         self.assertEqual(self.git("rev-parse", "HEAD"), before)
         self.assertTrue(self.wt.exists())
         self.assertEqual(self.git("branch", "--list", "dfs/W1").strip(" *+"), "dfs/W1")

@@ -602,6 +602,7 @@ read_stop_mark() {
 }
 
 IN_SESSION=""
+MERGED_AT_STOP=""
 # The finish line, recorded by the process itself. ⚠️ Its ABSENCE is not "still
 # running" — a chain killed outright never writes one — which is why liveness is
 # asked of the pid instead (scripts/runs.py). What this adds is the
@@ -644,6 +645,7 @@ settle_accept() {
   local status=""
   eval "$(python3 "$HERE/state.py" --sh "$ITEM" 2>/dev/null)" || return 0
   [ "$status" = done ] || return 0
+  [ -z "${MERGED_AT_STOP:-}" ] || return 0   # the done stop merged it already: no accept was held back
   wait_agent
   echo "dfs_run: $ITEM was accepted while this chain ran; merging it as the chain stops."
   merge_item || true
@@ -1223,7 +1225,9 @@ merge_item() {
   python3 "$HERE/branch.py" merge "$ITEM" || rc=$?
   # Anything but a merge (or nothing to merge) is not done: an exit this does not know
   # (a crash) blocks the chain rather than ending it `done` with the branch unmerged.
-  [ "$rc" = 0 ] && return 0
+  # MERGED_AT_STOP: the done stop already ran the merge (or GitHub mode held the branch), so the
+  # exit trap's `settle_accept` has no accept to settle and must not merge or push it again.
+  if [ "$rc" = 0 ]; then MERGED_AT_STOP=1; return 0; fi
   # (a merge that went through but could not put the author's stash back has removed it)
   [ -d "$ITEM_TREE" ] && cd "$ITEM_TREE"
   case "$rc" in 3|4) ;; *) rc=4; echo "dfs_run: the merge of $ITEM failed unexpectedly; see above." ;; esac
