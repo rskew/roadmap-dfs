@@ -143,7 +143,7 @@ DETERMINED = ("confirmed", "refuted")
 # Who writes each kind is a convention the checker enforces only by shape; the
 # runner, the agent, the critic and the author's passes each append their own.
 KINDS = ("session", "end", "raise", "answer", "critic", "review", "correct", "backtrack",
-         "accept", "delete", "draft", "ready", "pr", "settled")
+         "accept", "delete", "draft", "ready", "pr", "settled", "held")
 FIELDS = ("Parent", "Status", "Approach", "Hypothesis", "Evidence", "Determination",
           "Ask", "Corrects")
 # Old names still read, as the field they became: determined nodes are history, so
@@ -1883,18 +1883,40 @@ def accepted(t):
     return bool(last_acc) and last_acc >= last_work
 
 
+def accept_unheld(t):
+    """Whether the task's last accept has not been through the merge in GitHub mode: no `held`
+    entry (which `branch.merge` writes when it keeps the branch for the pull request) comes
+    after it. An accept held back for a running chain stays so until the chain's exit trap
+    merges it, and one the chain never merged (it was killed outright) stays so for good."""
+    last_acc = max((e["ts"] for e in t["log"] if e["kind"] == "accept"), default="")
+    return bool(last_acc) and not any(e["kind"] == "held" and e["ts"] > last_acc for e in t["log"])
+
+
+def held_for_pr(t):
+    """Whether the task's accept went through the merge in GitHub mode, which kept the branch for
+    its pull request, and nothing has been worked since: the last `held` entry is after the last
+    accept and after the last session end, correction or backtrack."""
+    last_acc = max((e["ts"] for e in t["log"] if e["kind"] == "accept"), default="")
+    last_held = max((e["ts"] for e in t["log"] if e["kind"] == "held"), default="")
+    last_work = max((e["ts"] for e in t["log"] if e["kind"] in ("end", "correct", "backtrack")),
+                    default="")
+    return bool(last_acc) and last_held > last_acc and last_held > last_work
+
+
 def acceptable(t):
     """Whether the author may accept the tree now: it is done and not yet accepted, or
     accepted but its item branch is still unmerged with no chain left to merge it. A chain
     killed outright runs no exit trap, so an accept held back for it (`append_log`) would
     otherwise sit done and unmerged with the screen and web page refusing a second accept;
     accepting again finds no live chain and merges. In GitHub mode the worktree is kept on
-    purpose until the pull request merges (`branch.merge` returns "held"), so an accepted
-    task is never offered again there: a second accept would only re-push the branch."""
+    purpose until the pull request merges (`branch.merge` returns "held" and logs `held`), so
+    an accept that has been through the merge is not offered again there (`held_for_pr`): a
+    second accept would only re-push the branch. One held back for a chain killed outright has
+    not been through it, and its second accept is what pushes the reviewed fixes."""
     import runs as dfs_runs
     if status_of(t)[0] != "done":
         return False
-    if accepted(t) and dfs_paths.read_github():
+    if dfs_paths.read_github() and held_for_pr(t):
         return False
     return not accepted(t) or bool(dfs_paths.worktree(t["task"]) and not dfs_runs.live_for(t["task"]))
 

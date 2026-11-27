@@ -290,6 +290,9 @@ class Chain(unittest.TestCase):
         rc, meta, out = self.run_chain("work,confirm,rok")
         self.assertEqual((rc, meta.get("stop")), (0, "done"), out)
         self.assertIn("GitHub mode holds dfs/W1", out)
+        # nobody accepted: the exit trap neither says so nor merges (pushes) the branch a second time
+        self.assertNotIn("was accepted while this chain ran", out)
+        self.assertEqual(out.count("GitHub mode holds dfs/W1"), 1)
         self.assertEqual(self.git("rev-parse", "HEAD"), before)
         self.assertTrue(self.wt.exists())
         self.assertEqual(self.git("branch", "--list", "dfs/W1").strip(" *+"), "dfs/W1")
@@ -323,6 +326,43 @@ class Chain(unittest.TestCase):
             self.assertEqual(dfs_state.state_for("W1")["standing"], [])
         finally:
             dfs_tree.dfs_paths.work_root = old
+
+    def acceptable_now(self):
+        old = dfs_tree.dfs_paths.work_root
+        dfs_tree.dfs_paths.work_root = lambda: self.root
+        try:
+            return dfs_tree.acceptable(dfs_tree.load("W1"))
+        finally:
+            dfs_tree.dfs_paths.work_root = old
+
+    def test_in_github_mode_an_accept_held_back_for_a_chain_killed_outright_is_acceptable_and_pushes(self):
+        (self.root / ".dfs" / "github").write_text("hub\n")
+        bare = self.aside / "hub.git"
+        self.git("init", "-q", "--bare", str(bare))
+        self.git("remote", "add", "hub", str(bare))
+        rc, meta, out = self.run_chain("work,confirm,racceptkill", MAIN_ROOT=str(self.root))
+        # no trap ran, so the accept never went through the merge: nothing was pushed
+        self.assertTrue(self.wt.exists(), out)
+        self.assertTrue(self.log("accept"), out)
+        self.assertEqual(self.log("held"), [], out)
+        self.assertTrue(self.acceptable_now(), "the held-back accept must be offered again")
+        tree_py = [sys.executable, str(HERE / "tree.py"), "log", "W1"]
+        run = lambda *a: subprocess.run(tree_py + list(a), cwd=self.root, check=True, capture_output=True,
+                                        stdin=subprocess.DEVNULL)
+        run("pr", "https://github.com/o/r/pull/7")
+        run("accept")
+        # the second accept ran the merge: the reviewed work is on the pull request's branch
+        self.assertEqual(self.git("rev-parse", "dfs/W1", cwd=self.wt), self.git("rev-parse", "dfs/W1", cwd=bare))
+        self.assertTrue(self.wt.exists())
+        self.assertFalse(self.acceptable_now(), "once held for its pull request it is not offered again")
+
+    def test_in_github_mode_an_accept_the_chain_merges_as_it_stops_is_not_acceptable_again(self):
+        (self.root / ".dfs" / "github").write_text("origin\n")
+        rc, meta, out = self.run_chain("work,confirm,racceptsilent", MAIN_ROOT=str(self.root))
+        self.assertTrue(self.wt.exists(), out)
+        self.assertTrue(self.log("accept"), out)
+        self.assertEqual(len(self.log("held")), 1, out)
+        self.assertFalse(self.acceptable_now())
 
     def test_in_github_mode_open_pr_pushes_the_held_branch_and_logs_the_pull_request(self):
         (self.root / ".dfs" / "github").write_text("hub\n")
@@ -465,7 +505,7 @@ class Chain(unittest.TestCase):
         self.assertFalse(self.wt.exists())
         self.assertEqual(self.git("branch", "--list", "dfs*/*"), "")
         self.assertEqual([e["args"] for e in self.log("pr")], [[url], [url, "merged"]])
-        self.assertIn(".dfs/items/W1.md", self.git("status", "--porcelain", "--untracked-files=no"))   # the log is not
+        self.assertIn(".dfs/items/W1.log.md", self.git("status", "--porcelain", "--untracked-files=no"))   # the log is not
         status = dfs_tree.status_of(self.tree())
         self.assertEqual(status[0], "done")
         self.assertIn("pull request is merged", status[1])
@@ -516,7 +556,7 @@ class Chain(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", default), self.git("rev-parse", "hub/" + default))
         self.assertEqual(self.git("log", "--format=%s", "hub/" + default + "..", default), "")
         self.assertEqual(self.log("pr")[-1]["args"], [self.PR, "merged"])
-        self.assertIn(".dfs/items/W1.md", self.git("status", "--porcelain", "--untracked-files=no"))
+        self.assertIn(".dfs/items/W1.log.md", self.git("status", "--porcelain", "--untracked-files=no"))
 
     def test_two_pull_requests_land_in_turn_the_second_squash_merged_over_the_first_landings_log(self):
         bare, view, gh = self.github_task()
@@ -2071,9 +2111,10 @@ class Chain(unittest.TestCase):
         self.assertEqual(r.returncode, 4, r.stderr)
         self.assertIn("a raise names the stash", r.stderr + r.stdout)
         text = task.read_text()
+        log = (task.parent / "W1.log.md").read_text()
         self.assertIn("edited since", text)
-        self.assertIn("raise", text)
-        self.assertIn("app.txt", text)
+        self.assertIn("raise", log)
+        self.assertIn("app.txt", log)
 
     def test_an_interrupted_merge_puts_back_the_shared_task_file_edit_it_set_aside(self):
         # Stop chain's SIGINT reaches `branch.py merge` while git merges: the edit made through
@@ -2314,7 +2355,7 @@ class Chain(unittest.TestCase):
         self.assertIn("fixed", (self.root / "app.txt").read_text())
         text = (self.root / ".dfs" / "items" / "W1.md").read_text()
         self.assertIn("Status: confirmed", text)
-        self.assertIn("· review · ok", text)
+        self.assertIn("· review · ok", (self.root / ".dfs" / "items" / "W1.log.md").read_text())
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_a_chain_on_another_branch_stays_where_it_is(self):
@@ -2616,7 +2657,7 @@ class Chain(unittest.TestCase):
         rc, meta, out = self.run_chain("confirm,rmeddle,fixn,rok", cap=4)
         self.assertEqual((rc, meta.get("stop")), (0, "done"), out)
         self.assertIn("changed outside .dfs/", out)
-        self.assertIn("left for the next session to commit", (self.root / ".dfs" / "items" / "W1.md").read_text())
+        self.assertIn("left for the next session to commit", (self.root / ".dfs" / "items" / "W1.log.md").read_text())
         self.assertIn("reviewer was here", (self.root / "app.txt").read_text())
         self.assertEqual(self.git("log", "--merges", "--format=%s"), "W1: merge the item's branch dfs/W1")
 
