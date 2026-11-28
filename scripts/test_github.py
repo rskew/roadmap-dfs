@@ -3,6 +3,8 @@
 
 Run:  python3 <scripts>/test_github.py
 """
+import base64
+import http.server
 import json
 import os
 import shutil
@@ -10,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -654,6 +657,105 @@ class Token(unittest.TestCase):
         self.assertNotIn(self.SECRET, repr(got))
 
 
+class _Hub(http.server.BaseHTTPRequestHandler):
+    """A git server over http that answers only a request carrying the right Basic credential: git's
+    own `git http-backend` behind a check of the `Authorization` header."""
+    repos, secret, user = None, "", "token"
+
+    def log_message(self, *a):
+        pass
+
+    def _serve(self):
+        want = "Basic " + base64.b64encode(("%s:%s" % (self.user, self.secret)).encode()).decode()
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length)
+        if self.headers.get("Authorization") != want:
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="hub"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        path, _, query = self.path.partition("?")
+        env = {"PATH": os.environ["PATH"], "GIT_PROJECT_ROOT": str(self.repos), "GIT_HTTP_EXPORT_ALL": "1",
+               "REQUEST_METHOD": self.command, "PATH_INFO": path, "QUERY_STRING": query,
+               "CONTENT_TYPE": self.headers.get("Content-Type") or "", "CONTENT_LENGTH": str(len(body)),
+               "REMOTE_USER": self.user, "REMOTE_ADDR": "127.0.0.1"}
+        if self.headers.get("Content-Encoding"):
+            env["HTTP_CONTENT_ENCODING"] = self.headers["Content-Encoding"]
+        exe = subprocess.run(["git", "--exec-path"], capture_output=True, text=True).stdout.strip()
+        out = subprocess.run([str(Path(exe) / "git-http-backend")], input=body, env=env, capture_output=True).stdout
+        head, _, payload = out.partition(b"\r\n\r\n")
+        status, lines = 200, []
+        for line in head.decode().split("\r\n"):
+            if line.lower().startswith("status:"):
+                status = int(line.split()[1])
+            elif line:
+                lines.append(line.split(": ", 1))
+        self.send_response(status)
+        for k, v in lines:
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    do_GET = do_POST = _serve
+
+
+class TokenPush(unittest.TestCase):
+    """`git push` through `_git_net` reaches a server that demands the review token, with the token
+    from `.dfs/review` and no other credential (the server is a real one, over http)."""
+    SECRET = "s3cret-token-value"
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self._wr = dfs_paths.work_root
+        dfs_paths.work_root = lambda: self.root
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(self.root), "GIT_CONFIG_NOSYSTEM": "1",
+                                                       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
+                                                       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}))
+        os.environ.pop("DFS_REVIEW", None)
+        (self.root / "hub").mkdir()
+        subprocess.run(["git", "init", "-q", "--bare", str(self.root / "hub" / "r.git")], check=True)
+        subprocess.run(["git", "-C", str(self.root / "hub" / "r.git"), "config", "http.receivepack", "true"], check=True)
+        _Hub.repos, _Hub.secret = self.root / "hub", self.SECRET
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Hub)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = "http://127.0.0.1:%d/r.git" % self.server.server_port
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        (self.root / "tok").write_text(self.SECRET + "\n")
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        dfs_paths.work_root = self._wr
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def hub_has(self):
+        return subprocess.run(["git", "-C", str(self.root / "hub" / "r.git"), "rev-parse", "--verify", "-q",
+                               "refs/heads/dfs/W1"], capture_output=True).returncode == 0
+
+    def push(self):
+        import branch as dfs_branch
+        return dfs_branch._git_net("push", self.url, "HEAD:refs/heads/dfs/W1", cwd=self.root)
+
+    def test_a_push_without_the_token_is_refused_and_with_it_reaches_the_hub(self):
+        r = self.push()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("could not read Username", r.stderr)   # refused for want of the credential
+        self.assertFalse(self.hub_has())
+        dfs_paths.write_review({"token": "tok"})
+        r = self.push()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.hub_has())
+
+    def test_a_wrong_token_is_refused(self):
+        (self.root / "tok").write_text("another\n")
+        dfs_paths.write_review({"token": "tok"})
+        self.assertNotEqual(self.push().returncode, 0)
+        self.assertFalse(self.hub_has())
+
+
 class CommandBackendCalls(unittest.TestCase):
     """A backend that is a command speaking JSON (`review.CommandBackend`, named by `DFS_REVIEW`)."""
 
@@ -715,6 +817,23 @@ class CommandBackendCalls(unittest.TestCase):
         with self.assertRaises(E) as got:
             self.backend("print(json.dumps({}))").open("b", "main", "t", "x")
         self.assertIn("printed no url", str(got.exception))
+
+    def test_a_command_that_cannot_be_read_or_is_named_github_is_a_review_error(self):
+        E = self.review.ReviewError
+        with self.assertRaises(E) as got:
+            self.review.CommandBackend("hub-review 'unbalanced")
+        self.assertIn("cannot be read", str(got.exception))
+        os.environ["DFS_REVIEW"] = "hub-review 'unbalanced"
+        self.assertEqual(self.review.mark_names(), {"github"})   # mark_names does not raise on it
+        for command, name in (("github", None), ("hub", "github")):
+            with self.assertRaises(E, msg=command):
+                self.review.CommandBackend(command, name)
+
+    def test_a_comment_field_that_is_not_a_string_is_a_review_error(self):
+        c = {"kind": "line", "id": "1", "who": "@a", "text": ["x"], "where": None, "link": "u"}
+        with self.assertRaises(self.review.ReviewError) as got:
+            self.backend("print(json.dumps({'state': 'OPEN', 'comments': [%r]}))" % c).read("u")
+        self.assertIn("text, where", str(got.exception))
 
     def test_a_command_that_cannot_run_or_does_not_answer_is_a_review_error(self):
         import time

@@ -38,5 +38,6 @@ token: $GARDENOS_TOKEN
 - `backend`: `github`, or the command. `name`: what marks on nodes are called (the command's first word if absent). `remote`: the git remote to push to. `token`: a file's path, or `$NAME` for an environment variable.
 - dfs never reads the token. It passes its location to the backend (`DFS_REVIEW_TOKEN_FILE` or `DFS_REVIEW_TOKEN_ENV`) and gives git a credential helper (`scripts/review_credential.py`) that prints it, so the one token serves the backend and `git push`. The user name git sends is `DFS_REVIEW_USER`, else `token`.
 - A node made from a comment ends with `(<name> <kind> <id>)`; old `(github <kind> <id>)` marks are still read, so old comments do not come back.
+- A comment a command returns has a `kind` of one word (letters, digits, `_`), an `id` that is not empty and has no space or `)`, and `who`, `text`, `where` and `link` as strings; otherwise the read is an error that names the comment. A comment with no text is dropped. A command backend cannot be named `github`: that name is the built-in one's, and its ids would clash.
 - `requested_by` is who asked for the proposal, as the caller claims it: the web page's `requested_by`, or `DFS_REQUESTED_BY` (an agent session's id). GitHub ignores it. dfs does not check it.
 - Turning GitHub mode off with `.dfs/github` does not remove `.dfs/review`; delete that file as well.

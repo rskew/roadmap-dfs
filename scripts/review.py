@@ -78,11 +78,17 @@ class CommandBackend(Backend):
     """A backend that is a command speaking JSON (see the module's doc)."""
 
     def __init__(self, command, name=None):
-        self.argv = shlex.split(command)
+        try:
+            self.argv = shlex.split(command)
+        except ValueError as e:   # an unbalanced quote
+            raise ReviewError("the review command %r cannot be read: %s" % (command, e))
         if not self.argv:
             raise ReviewError("the review command is empty")
         # The name ends up in a node's mark, `(<name> <kind> <id>)`, so it has no spaces or brackets.
         self.name = re.sub(r"[^\w-]+", "-", name or Path(self.argv[0]).name).strip("-") or "review"
+        if self.name == "github":   # GitHub's own marks (and old trees') carry that name: ids would clash
+            raise ReviewError("a command backend cannot be named github (that is the built-in one's name "
+                              "in node marks): give it another `name:` in .dfs/review")
 
     def call(self, op, args, cwd=None):
         """Run the command for `op` and return its JSON answer; ReviewError when it cannot run, does
@@ -135,9 +141,10 @@ class CommandBackend(Backend):
             if not isinstance(cid, str) or not re.fullmatch(r"[^\s)]+", cid):
                 raise ReviewError("%s read: a %s comment's id %r is empty or holds a space or a )"
                                   % (self.name, kind, c["id"]))
-            if not isinstance(c["text"], str):
-                raise ReviewError("%s read: %s comment %s has text that is not a string"
-                                  % (self.name, kind, cid))
+            bad = [k for k in ("who", "text", "where", "link") if not isinstance(c[k], str)]
+            if bad:
+                raise ReviewError("%s read: %s comment %s has %s that %s not a string"
+                                  % (self.name, kind, cid, ", ".join(bad), "is" if len(bad) == 1 else "are"))
             if c["text"].strip():   # a comment with no text is dropped, as the GitHub backend does
                 kept.append(dict(c, id=cid))
         return {"state": out["state"], "head": out.get("head") or "", "comments": kept}

@@ -29,7 +29,8 @@ import paths as dfs_paths    # noqa: E402
 import review as dfs_review  # noqa: E402
 import tree as dfs_tree      # noqa: E402
 
-# Every backend fails with the one error, so the callers (tui, web, work) catch it for all of them.
+# Every backend fails with the one error, `review.ReviewError`, so the callers (tui, web, work) catch it
+# for all of them. `GithubError` is only the older name for it: it is not specific to GitHub.
 GithubError = dfs_review.ReviewError
 
 
@@ -329,9 +330,9 @@ def _known_marks(t):
 
 def watch(task):
     """Turn each comment on `task`'s pull request that the tree does not hold yet into an open
-    node, at the root as a review's finding is, which reopens the task for the work. A comment
-    is known by the `(<backend> <kind> <id>)` its node's Approach ends with (`(github …)` for GitHub's), in the tree or in the
-    text of a node the author deleted (which dismisses it). Returns the new ids.
+    node, at the root as a review's finding is, which reopens the task for the work. A comment is
+    known by the `(<backend> <kind> <id>)` its node's Approach ends with (`(github …)` for GitHub's),
+    in the tree or in the text of a node the author deleted (which dismisses it). Returns the new ids.
     A pull request merged on GitHub is landed locally (`land`) and one closed unmerged is a
     raise (`closed`), and add nothing."""
     t = dfs_tree.load(task)
