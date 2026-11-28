@@ -18,6 +18,7 @@ on stdin, and prints the result as JSON on stdout (`{"url": ...}` for `open`, th
 """
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -80,7 +81,8 @@ class CommandBackend(Backend):
         self.argv = shlex.split(command)
         if not self.argv:
             raise ReviewError("the review command is empty")
-        self.name = name or Path(self.argv[0]).name
+        # The name ends up in a node's mark, `(<name> <kind> <id>)`, so it has no spaces or brackets.
+        self.name = re.sub(r"[^\w-]+", "-", name or Path(self.argv[0]).name).strip("-") or "review"
 
     def call(self, op, args, cwd=None):
         """Run the command for `op` and return its JSON answer; ReviewError when it cannot run, does
@@ -144,3 +146,18 @@ def backend():
     if "github" not in BACKENDS:
         import github  # noqa: F401  (registers the built-in GitHub backend)
     return BACKENDS["github"]
+
+
+def mark_names():
+    """The backend names a node's mark may carry: `github` always (marks already in trees), and the
+    backend in force."""
+    try:
+        return {"github", backend().name}
+    except ReviewError:
+        return {"github"}
+
+
+def mark_re():
+    """What ends the Approach of a node made from a comment: `(<backend> <kind> <id>)`. Only a
+    backend's own name is matched, so an ordinary parenthesis of three words is not taken for one."""
+    return re.compile(r"\((?:%s) \w+ [^\s)]+\)$" % "|".join(sorted(map(re.escape, mark_names()))))

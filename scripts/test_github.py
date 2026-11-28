@@ -454,6 +454,68 @@ class NetworkCalls(unittest.TestCase):
         self.assertIn("did not answer within 1 seconds", r.stderr)
 
 
+class BackendMarks(unittest.TestCase):
+    """A node made from a comment ends with `(<backend> <kind> <id>)`; GitHub's marks stay known."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        (self.root / ".dfs" / "items").mkdir(parents=True)
+        (self.root / ".dfs" / "items" / "W1.md").write_text(TASK)
+        self._wr = dfs_paths.work_root
+        dfs_paths.work_root = lambda: self.root
+        dfs_paths.write_github("")
+        self.enterContext(mock.patch.dict(os.environ))
+        self.answer = self.root / "answer.json"
+        (self.root / "b.py").write_text("import sys\nsys.stdin.read()\nprint(open(%r).read())\n" % str(self.answer))
+        os.environ["DFS_REVIEW"] = "%s %s" % (sys.executable, self.root / "b.py")
+        self.say([{"kind": "line", "id": "1", "who": "@ana", "text": "Rename x.", "where": "a.py:2",
+                   "link": "https://hub/c/1"}])
+
+    def tearDown(self):
+        dfs_paths.work_root = self._wr
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def say(self, comments, state="OPEN"):
+        self.answer.write_text(json.dumps({"state": state, "head": "", "comments": comments}))
+
+    def approaches(self):
+        return [n["fields"]["Approach"] for n in dfs_tree.load("W1")["nodes"]]
+
+    def test_a_comment_becomes_one_node_marked_with_the_backend_and_is_known_after(self):
+        self.assertEqual(dfs_github.watch("W1"), ["W1.2"])
+        self.assertTrue(self.approaches()[-1].endswith("(%s line 1)" % dfs_review_name()))
+        self.assertEqual(dfs_github.watch("W1"), [])
+
+    def test_an_edit_keeps_the_mark(self):
+        dfs_github.watch("W1")
+        mark = "(%s line 1)" % dfs_review_name()
+        dfs_tree.edit_node("W1", "W1.2", "A new title", "My own words.")
+        self.assertTrue(self.approaches()[-1].endswith(mark), self.approaches()[-1])
+        self.assertEqual(dfs_github.watch("W1"), [])
+
+    def test_a_deleted_node_stays_dismissed(self):
+        dfs_github.watch("W1")
+        dfs_tree.delete_node("W1", "W1.2")
+        self.assertEqual(dfs_github.watch("W1"), [])
+
+    def test_githubs_old_marks_do_not_make_another_backends_comment_known_and_the_reverse(self):
+        (self.root / ".dfs" / "items" / "W1.md").write_text(TASK.replace(
+            "## Log", "### W1.2 · old\nStatus: open\nApproach: Asked. (github line 1)\n\n## Log"))
+        self.assertEqual(dfs_github.watch("W1"), ["W1.3"])   # ids are per backend: github's `line 1` is not ours
+
+    def test_three_words_in_brackets_are_not_a_mark(self):
+        dfs_github.watch("W1")
+        dfs_tree.add_node("W1", "plain", approach="Do it (see foo bar)")
+        dfs_tree.edit_node("W1", "W1.3", "plain", "Do it again")
+        self.assertEqual(self.approaches()[-1], "Do it again")
+
+
+def dfs_review_name():
+    """The name a command backend running `python3 b.py` gives its marks."""
+    import review
+    return review.backend().name
+
+
 class Token(unittest.TestCase):
     """One token reaches the backend and `git push`, and dfs never reads it."""
     SECRET = "s3cret-token-value"

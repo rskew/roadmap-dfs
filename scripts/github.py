@@ -301,22 +301,19 @@ def land(task, url, head=""):
     print("dfs_github: %s: %s merged on GitHub; %s is at %s/%s%s" % (task, url, default, remote, default, kept))
 
 
-MARK = dfs_tree.GITHUB_MARK
-
-
 def _known_marks(t):
-    """The `(github <kind> <id>)` marks `t` holds: where a node's Approach ends, in the tree and in
+    """The `(<backend> <kind> <id>)` marks `t` holds: where a node's Approach ends, in the tree and in
     the text of a node the author deleted. Only there, so a comment that quotes another's mark in
     its own text does not make that comment known."""
-    marks = set()
+    marks, mark = set(), dfs_review.mark_re()
     for nd in t["nodes"]:
-        m = MARK.search(nd["fields"].get("Approach", "").rstrip())
+        m = mark.search(nd["fields"].get("Approach", "").rstrip())
         if m:
             marks.add(m.group(0))
     for e in t["log"]:
         if e["kind"] == "delete":
             for line in e["body"].splitlines():
-                m = MARK.search(line.rstrip()) if line.startswith("Approach:") else None
+                m = mark.search(line.rstrip()) if line.startswith("Approach:") else None
                 if m:
                     marks.add(m.group(0))
     return marks
@@ -325,7 +322,7 @@ def _known_marks(t):
 def watch(task):
     """Turn each comment on `task`'s pull request that the tree does not hold yet into an open
     node, at the root as a review's finding is, which reopens the task for the work. A comment
-    is known by the `(github <kind> <id>)` its node's Approach ends with, in the tree or in the
+    is known by the `(<backend> <kind> <id>)` its node's Approach ends with (`(github …)` for GitHub's), in the tree or in the
     text of a node the author deleted (which dismisses it). Returns the new ids.
     A pull request merged on GitHub is landed locally (`land`) and one closed unmerged is a
     raise (`closed`), and add nothing."""
@@ -345,11 +342,11 @@ def watch(task):
         dfs_tree.append_log(task, "pr", [url])   # reopened on GitHub: watched as before
         _settle(task, CLOSED + url)
     # A node the author deleted is dismissed: its text, mark included, is in the `delete` entry.
-    known = _known_marks(t)
+    known, name = _known_marks(t), dfs_review.backend().name
     added = []
     for c in comments:
         kind, cid, who, text, where, link = (c[k] for k in ("kind", "id", "who", "text", "where", "link"))
-        mark = "(github %s %s)" % (kind, cid)
+        mark = "(%s %s %s)" % (name, kind, cid)
         if mark in known:
             continue
         gist = " ".join(text.split())
