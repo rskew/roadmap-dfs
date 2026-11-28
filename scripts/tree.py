@@ -2308,18 +2308,66 @@ def kept_shas(t):
                                    nd["fields"].get("Determination", "")))
 
 
+def _git(cwd, *args, stdin=None):
+    """Stdout of one git command, or None when it fails (or git is missing)."""
+    try:
+        r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd, input=stdin)
+    except OSError:
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def code_patch_id(cwd, before, after):
+    """The git patch-id of the code change from `before` to `after` (`.dfs` left out), or
+    None when there is none (an empty change, or a revision git cannot find). A patch-id
+    is the same after a rebase, which gives every commit a new hash."""
+    diff = _git(cwd, "diff", before, after, "--", ".", ":(exclude).dfs")
+    if not diff or not diff.strip():
+        return None
+    out = _git(cwd, "patch-id", "--stable", stdin=diff)
+    return out.split()[0] if out and out.split() else None
+
+
 def unreverted_pruned(t, cwd=None):
     """Pruned or refuted nodes whose commits are still in the code, per git,
-    less those a Determination says stay."""
+    less those a Determination says stay or a commit says it reverts.
+    A rebase gives every commit a new hash, so the hashes written down no longer name
+    the commits. A commit that no hash names is settled all the same when its code
+    change (the patch-id) is the reverse of a reverting commit's, or equals that of a
+    recorded commit git still holds, or when it has the subject of such a commit."""
     status, pruned = effective(t)
     commits = node_commits(t["task"], cwd)
-    gone = reverted_shas(cwd) | kept_shas(t)
-    out = []
+    reverted = reverted_shas(cwd)
+    gone = reverted | kept_shas(t)
+    where = cwd or dfs_paths.worktree(t["task"]) or dfs_paths.work_root()
+    left = []
     for nd in sorted(t["nodes"], key=order_key):
         if nd["id"] in pruned or status[nd["id"]] == "refuted":
             for sha, subj, _at in commits.get(nd["id"], []):
                 if not any(sha.startswith(g) or g.startswith(sha) for g in gone):
-                    out.append((nd["id"], sha, subj))
+                    left.append((nd["id"], sha, subj))
+    if not left:
+        return []
+    ids, subjects = set(), set()        # what the settled commits look like now
+    for g in gone:                      # a recorded hash git still holds (a rebase keeps it a while)
+        full = (_git(where, "rev-parse", "--verify", "--quiet", g + "^{commit}") or "").strip()
+        if full and not any(full == c[0] for cs in commits.values() for c in cs):
+            subj = (_git(where, "log", "-1", "--format=%s", full) or "").strip()
+            if subj:
+                subjects.add(subj)
+            pid = code_patch_id(where, full + "^", full)
+            if pid:
+                ids.add(pid)
+    for full in (_git(where, "log", "--format=%H", "--grep=This reverts commit") or "").split():
+        pid = code_patch_id(where, full, full + "^")    # the reverse of a revert is what it undid
+        if pid:
+            ids.add(pid)
+    out = []
+    for nid, sha, subj in left:
+        pid = code_patch_id(where, sha + "^", sha)
+        if subj in subjects or (pid and pid in ids):
+            continue
+        out.append((nid, sha, subj))
     return out
 
 
