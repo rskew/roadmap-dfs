@@ -26,11 +26,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import branch as dfs_branch  # noqa: E402
 import paths as dfs_paths    # noqa: E402
+import review as dfs_review  # noqa: E402
 import tree as dfs_tree      # noqa: E402
 
-
-class GithubError(Exception):
-    pass
+# Every backend fails with the one error, `review.ReviewError`, so the callers (tui, web, work) catch it
+# for all of them. `GithubError` is only the older name for it: it is not specific to GitHub.
+GithubError = dfs_review.ReviewError
 
 
 # A `gh` call that has not answered in this many seconds is a stalled network: `open_pr` runs one
@@ -58,22 +59,29 @@ def gh(*args, cwd=None):
 pr_url = dfs_tree.pr_url
 
 
-def open_pr(task):
+def requester(requested_by=None):
+    """Who asked for the proposal, as the caller claims it (the web page's proxy username, an agent
+    session's id) or `DFS_REQUESTED_BY` says; dfs does not check it. "" when no one is named."""
+    return " ".join(str(requested_by or os.environ.get("DFS_REQUESTED_BY") or "").split())[:200]
+
+
+def open_pr(task, requested_by=None):
     """Open the pull request of a finished item GitHub mode holds, log it and return its url."""
-    url = push_pr(task)
+    url = push_pr(task, requested_by)
     dfs_tree.append_log(task, "pr", [url])
     return url
 
 
 @dfs_branch.one_at_a_time
-def push_pr(task):
+def push_pr(task, requested_by=None):
     """Open the pull request of a finished item GitHub mode holds; returns its url and writes
     nothing to the task's log. The branch is rebased onto the default branch first (a conflict
     reopens the item with a node, as a merge's does, and is a GithubError here), then pushed to
     the remote `.dfs/github` names and handed to `gh pr create` with the merge commit's details
     as its body. The push and `gh` can take minutes, all under the git lock: a caller that
     serialises writers of the task file with a lock of its own (the web server's) runs this
-    outside it and logs the url itself, so it never holds that lock while waiting for this one."""
+    outside it and logs the url itself, so it never holds that lock while waiting for this one.
+    `requested_by` (or `DFS_REQUESTED_BY`) goes to the backend's `open`, which GitHub's ignores."""
     remote = dfs_paths.read_github()
     if not remote:
         raise GithubError("GitHub mode is off: write the remote to push to into %s"
@@ -104,12 +112,8 @@ def push_pr(task):
     if r.returncode != 0:
         raise GithubError("git push %s %s failed: %s" % (remote, name, " ".join(dfs_branch.out_of(r).split())[:400]))
     title = "%s: %s" % (task, t["title"].lstrip("# ").split(" · ", 1)[-1])
-    out = gh("pr", "create", "--base", default, "--head", name, "--title", title,
-             "--body", dfs_branch._task_details(task), cwd=wt)
-    url = next((w for w in out.split() if w.startswith("http")), "")
-    if not url:
-        raise GithubError("gh pr create printed no url: %s" % " ".join(out.split())[:200])
-    return url
+    return dfs_review.backend().open(name, default, title, dfs_branch._task_details(task),
+                                     requested_by=requester(requested_by) or None, cwd=wt)
 
 
 def _paged(text):
@@ -131,10 +135,10 @@ def _paged(text):
 
 
 def _pull(url):
-    """The pull request at `url` as (state, head, comments): its state (OPEN, MERGED or CLOSED),
-    the sha of its head commit as GitHub has it, and every comment on it that asks something of the work, oldest first, as (kind, id, who, text,
-    where, link): its conversation comments and reviews with a body (`gh pr view`) and its line
-    comments (`gh api .../pulls/<n>/comments`, every page of them)."""
+    """The pull request at `url` as `review.Backend.read` answers: its state (OPEN, MERGED or
+    CLOSED), the sha of its head commit as GitHub has it, and every comment on it that asks
+    something of the work, oldest first: its conversation comments and reviews with a body
+    (`gh pr view`) and its line comments (`gh api .../pulls/<n>/comments`, every page of them)."""
     m = re.fullmatch(r"https://([^/]+)/([^/]+)/([^/]+)/pull/(\d+)/?", url)
     if not m:
         raise GithubError("%s is not a pull request's url" % url)
@@ -148,7 +152,29 @@ def _pull(url):
     out += [("line", c.get("id"), who(c, "user"), c.get("body"),
              "%s:%s" % (c.get("path"), c.get("line") or c.get("original_line") or "?"),
              c.get("html_url") or url) for c in lines]
-    return view.get("state") or "OPEN", view.get("headRefOid") or "", [c for c in out if c[1] and (c[3] or "").strip()]
+    keys = ("kind", "id", "who", "text", "where", "link")
+    return {"state": view.get("state") or "OPEN", "head": view.get("headRefOid") or "",
+            "comments": [dict(zip(keys, c)) for c in out if c[1] and (c[3] or "").strip()]}
+
+
+class GithubBackend(dfs_review.Backend):
+    """The built-in backend: GitHub through `gh` (or `DFS_GH`)."""
+    name = "github"
+
+    def open(self, branch, base, title, body, requested_by=None, cwd=None):
+        """`gh pr create`; GitHub has no use for `requested_by`."""
+        out = gh("pr", "create", "--base", base, "--head", branch, "--title", title,
+                 "--body", body, cwd=cwd)
+        url = next((w for w in out.split() if w.startswith("http")), "")
+        if not url:
+            raise GithubError("gh pr create printed no url: %s" % " ".join(out.split())[:200])
+        return url
+
+    def read(self, url):
+        return _pull(url)
+
+
+dfs_review.register(GithubBackend())
 
 
 def _pr_marks(t):
@@ -284,22 +310,19 @@ def land(task, url, head=""):
     print("dfs_github: %s: %s merged on GitHub; %s is at %s/%s%s" % (task, url, default, remote, default, kept))
 
 
-MARK = dfs_tree.GITHUB_MARK
-
-
 def _known_marks(t):
-    """The `(github <kind> <id>)` marks `t` holds: where a node's Approach ends, in the tree and in
+    """The `(<backend> <kind> <id>)` marks `t` holds: where a node's Approach ends, in the tree and in
     the text of a node the author deleted. Only there, so a comment that quotes another's mark in
     its own text does not make that comment known."""
-    marks = set()
+    marks, mark = set(), dfs_review.mark_re()
     for nd in t["nodes"]:
-        m = MARK.search(nd["fields"].get("Approach", "").rstrip())
+        m = mark.search(nd["fields"].get("Approach", "").rstrip())
         if m:
             marks.add(m.group(0))
     for e in t["log"]:
         if e["kind"] == "delete":
             for line in e["body"].splitlines():
-                m = MARK.search(line.rstrip()) if line.startswith("Approach:") else None
+                m = mark.search(line.rstrip()) if line.startswith("Approach:") else None
                 if m:
                     marks.add(m.group(0))
     return marks
@@ -307,16 +330,17 @@ def _known_marks(t):
 
 def watch(task):
     """Turn each comment on `task`'s pull request that the tree does not hold yet into an open
-    node, at the root as a review's finding is, which reopens the task for the work. A comment
-    is known by the `(github <kind> <id>)` its node's Approach ends with, in the tree or in the
-    text of a node the author deleted (which dismisses it). Returns the new ids.
+    node, at the root as a review's finding is, which reopens the task for the work. A comment is
+    known by the `(<backend> <kind> <id>)` its node's Approach ends with (`(github …)` for GitHub's),
+    in the tree or in the text of a node the author deleted (which dismisses it). Returns the new ids.
     A pull request merged on GitHub is landed locally (`land`) and one closed unmerged is a
     raise (`closed`), and add nothing."""
     t = dfs_tree.load(task)
     url = pr_url(t)
     if not url:
         return []
-    state, head, comments = _pull(url)
+    pull = dfs_review.backend().read(url)
+    state, head, comments = pull["state"], pull["head"], pull["comments"]
     if state == "MERGED":
         land(task, url, head)
         return []
@@ -327,10 +351,11 @@ def watch(task):
         dfs_tree.append_log(task, "pr", [url])   # reopened on GitHub: watched as before
         _settle(task, CLOSED + url)
     # A node the author deleted is dismissed: its text, mark included, is in the `delete` entry.
-    known = _known_marks(t)
+    known, name = _known_marks(t), dfs_review.backend().name
     added = []
-    for kind, cid, who, text, where, link in comments:
-        mark = "(github %s %s)" % (kind, cid)
+    for c in comments:
+        kind, cid, who, text, where, link = (c[k] for k in ("kind", "id", "who", "text", "where", "link"))
+        mark = "(%s %s %s)" % (name, kind, cid)
         if mark in known:
             continue
         gist = " ".join(text.split())

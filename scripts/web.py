@@ -969,8 +969,10 @@ def act(name, body):
         # `gh pr create`; the url is in the log entry it writes. The push can take minutes under
         # the git lock, and an accept or delete holds LOCK while it waits for that lock, so the
         # push runs outside LOCK, which is taken only afterwards for the entry (never both ways).
+        # The page may name who asked (`requested_by`, its proxy username); it goes to the backend
+        # as an unchecked claim.
         try:
-            url = dfs_github.push_pr(task)
+            url = dfs_github.push_pr(task, *([body["requested_by"]] if body.get("requested_by") else []))
             with LOCK:
                 dfs_tree.append_log(task, "pr", [url])
         except (dfs_github.GithubError, dfs_github.dfs_branch.BranchError, ValueError,

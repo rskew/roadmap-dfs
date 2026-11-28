@@ -132,6 +132,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths as dfs_paths            # noqa: E402
 import order as dfs_order            # noqa: E402
+import review as dfs_review          # noqa: E402
 
 # `parked` is an alternative not being pursued now: not determined, so it may be
 # reopened, and neither it nor anything planned under it holds the task open.
@@ -1364,14 +1365,14 @@ def delete_node(task, nid):
     return cut
 
 
-# The `(github <kind> <id>)` that ends the Approach of a node `github.watch` made from a pull
-# request comment: by it the comment is known, so the mark must outlive an edit of the node.
-GITHUB_MARK = re.compile(r"\(github \w+ [^\s)]+\)$")
+# The `(<backend> <kind> <id>)` that ends the Approach of a node `github.watch` made from a pull
+# request comment (`(github <kind> <id>)` for GitHub's): by it the comment is known, so the mark must
+# outlive an edit of the node. `review.mark_re()` is the pattern for the backends now in force.
 
 
 def edit_node(task, nid, title, approach=""):
     """Change the title and Approach of an open or parked node, in the part that holds it.
-    A pull request comment's node keeps its `(github <kind> <id>)` mark at the end of its
+    A pull request comment's node keeps its `(<backend> <kind> <id>)` mark at the end of its
     Approach, put back if the new Approach lacks it. A confirmed or refuted node is history and
     is refused, as is one whose Approach was shelved to the archive. The Approach is one paragraph: line breaks become spaces, as in
     `add_node`. An empty approach removes the field. Returns `nid`;
@@ -1397,7 +1398,7 @@ def edit_node(task, nid, title, approach=""):
                          % (nid, nd["status"]))
     if nd["fields"].get("Approach") == SHELF_STUB:
         raise ValueError("%s's Approach is in the archive" % nid)
-    mark = GITHUB_MARK.search((nd["fields"].get("Approach") or "").rstrip())
+    mark = dfs_review.mark_re().search((nd["fields"].get("Approach") or "").rstrip())
     if mark and not approach.endswith(mark.group(0)):
         approach = ("%s %s" % (approach, mark.group(0))).strip()
     kept, last, at = [], None, None

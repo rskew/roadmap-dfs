@@ -2217,6 +2217,16 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual(meanwhile, [(False, 200)])
         self.assertEqual(data["task"]["pr"], "https://github.com/o/r/pull/9")
 
+    def test_open_pr_passes_on_who_the_page_says_asked(self):
+        asked = []
+        real = dfs_web.dfs_github.push_pr
+        dfs_web.dfs_github.push_pr = lambda t, *by: asked.append(by) or "https://github.com/o/r/pull/9"
+        self.addCleanup(setattr, dfs_web.dfs_github, "push_pr", real)
+        task = self.call("POST", "/api/new", dict(name="Later, maybe"))[1]["added"]
+        self.call("POST", "/api/open_pr", dict(task=task, requested_by="ana"))
+        self.call("POST", "/api/open_pr", dict(task=task))
+        self.assertEqual(asked, [("ana",), ()])
+
     def test_a_delete_and_an_accept_during_an_open_pr_push_wait_for_it_and_nothing_deadlocks(self):
         """Open PR holds the git lock for its push and `gh`; a delete or an accept holds the web LOCK
         and then wants the git lock. Open PR must not take LOCK while it holds the git lock, or both wait

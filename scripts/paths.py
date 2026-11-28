@@ -314,10 +314,65 @@ def github_file() -> Path:
     return state() / "github"
 
 
+def review_file() -> Path:
+    return state() / "review"
+
+
+REVIEW_KEYS = ("backend", "name", "remote", "token")
+
+
+def read_review() -> dict:
+    """The review setting `.dfs/review` holds, or {} when there is no file. One `key: value` per
+    line (blank lines and `#` comments are skipped), the keys being:
+
+        backend  `github` (the built-in, through `gh`) or a command that speaks JSON (see review.py)
+        name     what the backend's marks on nodes are called; the command's first word when absent
+        remote   the git remote to push to (`origin` when absent or not a remote's name)
+        token    where the token lives: a file's path, or `$NAME` for an environment variable
+
+    Every key is present in the answer, "" when not written (`backend` is `github` then)."""
+    try:
+        lines = review_file().read_text().splitlines()
+    except OSError:
+        return {}
+    out = dict.fromkeys(REVIEW_KEYS, "")
+    for line in lines:
+        key, sep, value = line.partition(":")
+        if sep and not line.lstrip().startswith("#") and key.strip() in REVIEW_KEYS:
+            out[key.strip()] = value.strip()
+    out["backend"] = out["backend"] or "github"
+    out["remote"] = out["remote"] if _REMOTE.fullmatch(out["remote"]) else "origin"
+    return out
+
+
+def write_review(setting) -> dict:
+    """Turn the review setting on with `setting` (a dict of `REVIEW_KEYS`; a key left out is not
+    written), or remove it with None. Returns what `read_review` now says."""
+    if setting is None:
+        try:
+            review_file().unlink()
+        except FileNotFoundError:
+            pass
+        return {}
+    unknown = [k for k in setting if k not in REVIEW_KEYS]
+    if unknown:
+        raise ValueError("a review setting has the keys %s, not %s" % (", ".join(REVIEW_KEYS), ", ".join(unknown)))
+    remote = str(setting.get("remote") or "").strip()
+    if remote and not _REMOTE.fullmatch(remote):
+        raise ValueError("a remote is a git remote's name, such as origin")
+    lines = ["%s: %s" % (k, " ".join(str(setting[k]).split())) for k in REVIEW_KEYS if setting.get(k)]
+    review_file().parent.mkdir(parents=True, exist_ok=True)
+    review_file().write_text("\n".join(lines) + "\n")
+    return read_review()
+
+
 def read_github() -> str:
-    """GitHub mode's remote: the name `.dfs/github` holds, `origin` when the file is empty,
-    "" when there is no file and the roadmap merges a finished task locally. In GitHub mode a
-    finished task is held unmerged until the author opens its PR (README, "GitHub mode")."""
+    """GitHub mode's remote: the remote `.dfs/review` names when it is there (it wins), else the name
+    `.dfs/github` holds, `origin` when the file is empty, "" when there is no file and the roadmap
+    merges a finished task locally. In GitHub mode a finished task is held unmerged until the author
+    opens its PR (README, "GitHub mode"); the review backend, GitHub's or another, is `review.py`'s."""
+    if review_file().exists():
+        return read_review()["remote"]
     try:
         v = (github_file().read_text().strip().splitlines() or [""])[0].strip()
     except OSError:
@@ -775,7 +830,7 @@ def ignored() -> bool:
 def roadmap_parts():
     """What the roadmap is made of, as git should hold it when `.dfs` is committed."""
     return (roadmap(), order(), items(), state() / "archive", artefacts(), title_file(),
-            theme_file(), github_file())
+            theme_file(), github_file(), review_file())
 
 
 def hidden() -> list:

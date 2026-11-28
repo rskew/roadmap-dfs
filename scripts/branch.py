@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths as dfs_paths  # noqa: E402
+import review as dfs_review  # noqa: E402
 
 
 class BranchError(Exception):
@@ -57,12 +58,13 @@ def _git_net(*args, cwd=None):
     typing fails and is reported instead of waiting unseen while every chain waits on the lock.
     The author's ssh command (`GIT_SSH_COMMAND`, else `core.sshCommand`, else `ssh`) is kept. A
     `GIT_SSH` program of theirs, which git would drop for `GIT_SSH_COMMAND`, is left in charge
-    when neither of those is set, and ssh is then not told `BatchMode`."""
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    when neither of those is set, and ssh is then not told `BatchMode`. When `.dfs/review` names a
+    token, git is given a credential helper that answers with it (`review.git_credential_args`)."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", **dfs_review.token_env())
     ssh = os.environ.get("GIT_SSH_COMMAND") or _git("config", "core.sshCommand", cwd=cwd).stdout.strip()
     if ssh or not os.environ.get("GIT_SSH"):
         env["GIT_SSH_COMMAND"] = (ssh or "ssh") + " -o BatchMode=yes"
-    return _run_bounded(["git", *args], cwd or dfs_paths.work_root(), env)
+    return _run_bounded(["git", *dfs_review.git_credential_args(), *args], cwd or dfs_paths.work_root(), env)
 
 
 # A git call to the remote that has not finished in this many seconds is a stalled network (a TCP

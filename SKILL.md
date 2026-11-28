@@ -294,7 +294,7 @@ main checkout's current `.dfs/ROADMAP.md`, not this branch's older copy. The bra
 written. You never merge, switch branch or remove the worktree yourself: when the
 review passes (or the author accepts), the runner rebases `dfs/<task>` onto the default
 branch and merges it in with `--no-ff`, locally and without a push, and removes the worktree and the
-branch. In GitHub mode (`.dfs/github`) it holds the branch and its worktree for the item's pull
+branch. In GitHub mode (`.dfs/github`, or `.dfs/review` for another review host) it holds the branch and its worktree for the item's pull
 request instead and pushes the branch there; the author's Accept button then goes, and returns
 only for an accept held back for a chain that was killed outright. A rebase that conflicts is not done: the runner aborts it and adds an open node asking
 for `dfs/<task>` to be rebased onto the default branch and the conflicts resolved, so the next
