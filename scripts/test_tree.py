@@ -1293,6 +1293,53 @@ class Check(InARepo):
         t["nodes"][1]["fields"]["Determination"] = "yes"
         self.assertEqual(len(dfs_tree.unreverted_pruned(t)), 1)
 
+    def rebased_history(self):
+        """W1.1 and W1.3 are refuted, and each has a commit. W1.2 reverts W1.1's commit,
+        W1.4 says W1.3's stays. Then the branch is rebased, so every hash is new.
+        Returns (the old hashes of W1.1 and W1.3, the task read from the file)."""
+        who = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        git = lambda c: subprocess.run("git " + c, shell=True, cwd=self.root, check=True,
+                                       env=who, capture_output=True, text=True).stdout
+        root = self.root
+        (root / "a.txt").write_text("a\n")
+        (root / "c.txt").write_text("c\n")
+        git("add -A && git commit -qm base")
+        git("checkout -qb work")
+        (root / "a.txt").write_text("b\n")
+        git("add -A && git commit -qm 'W1.1: try'")
+        first = git("rev-parse HEAD").strip()
+        (root / "c.txt").write_text("d\n")
+        git("add -A && git commit -qm 'W1.3: try'")
+        third = git("rev-parse HEAD").strip()
+        (root / "a.txt").write_text("a\n")
+        git("add -A && git commit -qm 'W1.2: back' -m 'This reverts commit %s.'" % first)
+        git("checkout -q master")
+        (root / "other.txt").write_text("o\n")
+        git("add -A && git commit -qm other")
+        git("checkout -q work && git rebase -q master")
+        refuted = "Evidence:\n- against: b\nDetermination: no\n"
+        t = dfs_tree.parse(task(node(1, "refuted", extra=refuted)
+                                + node(2, "confirmed", extra="Determination: undone.\n")
+                                + node(3, "refuted", extra=refuted)
+                                + node(4, "confirmed",
+                                       extra="Determination: %s stays.\n" % third[:7])), "W1")
+        return (first, third), t, git
+
+    def test_a_rebase_does_not_list_settled_commits_again(self):
+        (first, third), t, _ = self.rebased_history()
+        self.assertEqual(dfs_tree.unreverted_pruned(t), [])
+        # control: take the kept note away and only W1.3's commit is unreverted
+        t["nodes"][3]["fields"]["Determination"] = "yes"
+        self.assertEqual([s for _, _, s in dfs_tree.unreverted_pruned(t)], ["W1.3: try"])
+
+    def test_a_revert_is_known_by_its_patch_when_the_old_hash_is_gone(self):
+        (first, third), t, git = self.rebased_history()
+        git("reflog expire --expire=now --all && git gc -q --prune=now")
+        self.assertNotEqual(subprocess.run(["git", "cat-file", "-e", first], cwd=self.root).returncode, 0)
+        t["nodes"][3]["fields"]["Determination"] = "yes"
+        self.assertEqual([s for _, _, s in dfs_tree.unreverted_pruned(t)], ["W1.3: try"])
+
     def test_a_move_is_judged_on_what_is_staged(self):
         arc = self.root / ".dfs" / "archive" / "items" / "W1.md"
         arc.parent.mkdir(parents=True)
