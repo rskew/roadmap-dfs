@@ -29,6 +29,29 @@ import paths as dfs_paths  # noqa: E402
 STATES = ("OPEN", "MERGED", "CLOSED")
 
 
+def token_env():
+    """What tells a child process where the review token lives, from `.dfs/review`'s `token`:
+    `DFS_REVIEW_TOKEN_ENV` naming an environment variable (`$NAME`, which the child already
+    inherits), or `DFS_REVIEW_TOKEN_FILE` with the file's path. {} when no token is set. dfs only
+    passes the location on: it never reads the token, so it cannot print or log it."""
+    token = dfs_paths.read_review().get("token", "")
+    if token.startswith("$"):
+        return {"DFS_REVIEW_TOKEN_ENV": token[1:]}
+    if token:
+        path = Path(token).expanduser()
+        return {"DFS_REVIEW_TOKEN_FILE": str(path if path.is_absolute() else dfs_paths.work_root() / path)}
+    return {}
+
+
+def git_credential_args():
+    """`git` options that make it push and fetch with the review token: a helper that prints it
+    (`review_credential.py`). [] when no token is set, so the author's own credentials apply."""
+    if not token_env():
+        return []
+    helper = "!%s %s" % (shlex.quote(sys.executable), shlex.quote(str(Path(__file__).with_name("review_credential.py"))))
+    return ["-c", "credential.helper=", "-c", "credential.helper=" + helper]
+
+
 class ReviewError(Exception):
     """A backend call failed: its message says why, for the author to read."""
 
@@ -65,7 +88,7 @@ class CommandBackend(Backend):
         who = "%s %s" % (self.name, op)
         try:
             r = subprocess.run(self.argv + [op], input=json.dumps(args), cwd=cwd, capture_output=True,
-                               text=True, timeout=REVIEW_TIMEOUT)
+                               text=True, timeout=REVIEW_TIMEOUT, env=dict(os.environ, **token_env()))
         except subprocess.TimeoutExpired:
             raise ReviewError("%s did not answer within %s seconds" % (who, REVIEW_TIMEOUT))
         except OSError as e:

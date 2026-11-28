@@ -454,6 +454,73 @@ class NetworkCalls(unittest.TestCase):
         self.assertIn("did not answer within 1 seconds", r.stderr)
 
 
+class Token(unittest.TestCase):
+    """One token reaches the backend and `git push`, and dfs never reads it."""
+    SECRET = "s3cret-token-value"
+
+    def setUp(self):
+        import review
+        self.review = review
+        self.root = Path(tempfile.mkdtemp())
+        self._wr = dfs_paths.work_root
+        dfs_paths.work_root = lambda: self.root
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop("DFS_REVIEW", None)
+        (self.root / "tok").write_text(self.SECRET + "\n")
+
+    def tearDown(self):
+        dfs_paths.work_root = self._wr
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def asked_git(self):
+        """What git's credential machinery answers for a host, through `_git_net` as a push would
+        reach it: an alias runs `git credential fill`, which asks the configured helpers."""
+        import branch as dfs_branch
+        alias = "!printf 'protocol=https\\nhost=hub.example\\n\\n' | git credential fill"
+        return dfs_branch._git_net("-c", "alias.ask=" + alias, "ask", cwd=self.root)
+
+    def test_no_token_means_no_credential_helper_and_no_location_passed(self):
+        dfs_paths.write_review({"backend": "x"})
+        self.assertEqual((self.review.token_env(), self.review.git_credential_args()), ({}, []))
+
+    def test_a_token_file_is_passed_as_a_path_and_a_variable_as_its_name(self):
+        dfs_paths.write_review({"token": "tok"})
+        self.assertEqual(self.review.token_env(), {"DFS_REVIEW_TOKEN_FILE": str(self.root / "tok")})
+        dfs_paths.write_review({"token": "$HUB_TOKEN"})
+        self.assertEqual(self.review.token_env(), {"DFS_REVIEW_TOKEN_ENV": "HUB_TOKEN"})
+        for setting in ("tok", "$HUB_TOKEN"):
+            dfs_paths.write_review({"token": setting})
+            self.assertNotIn(self.SECRET, repr(self.review.token_env()) + repr(self.review.git_credential_args()))
+
+    def test_git_gets_the_token_from_the_file_through_the_helper(self):
+        dfs_paths.write_review({"token": "tok"})
+        r = self.asked_git()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("password=" + self.SECRET, r.stdout)
+        self.assertIn("username=token", r.stdout)
+
+    def test_git_gets_the_token_from_the_environment_through_the_helper(self):
+        dfs_paths.write_review({"token": "$HUB_TOKEN"})
+        os.environ["HUB_TOKEN"], os.environ["DFS_REVIEW_USER"] = self.SECRET, "ana"
+        r = self.asked_git()
+        self.assertIn("password=" + self.SECRET, r.stdout)
+        self.assertIn("username=ana", r.stdout)
+
+    def test_git_asks_no_helper_when_no_token_is_set(self):
+        r = self.asked_git()
+        self.assertNotIn(self.SECRET, r.stdout)
+        self.assertNotEqual(r.returncode, 0)   # nothing answers, and with no prompt git fails
+
+    def test_the_backend_is_told_where_the_token_is_and_never_given_it(self):
+        dfs_paths.write_review({"token": "tok", "backend": "%s %s" % (sys.executable, self.root / "b.py")})
+        (self.root / "b.py").write_text(
+            "import json, os, sys\nsys.stdin.read()\n"
+            "print(json.dumps({'state': 'OPEN', 'head': os.environ.get('DFS_REVIEW_TOKEN_FILE', ''), 'comments': []}))\n")
+        got = self.review.backend().read("u")
+        self.assertEqual(got["head"], str(self.root / "tok"))
+        self.assertNotIn(self.SECRET, repr(got))
+
+
 class CommandBackendCalls(unittest.TestCase):
     """A backend that is a command speaking JSON (`review.CommandBackend`, named by `DFS_REVIEW`)."""
 
