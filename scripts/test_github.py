@@ -454,6 +454,39 @@ class NetworkCalls(unittest.TestCase):
         self.assertIn("did not answer within 1 seconds", r.stderr)
 
 
+class Requester(unittest.TestCase):
+    """`requested_by` goes to a backend's `open` when someone is named, and GitHub ignores it."""
+
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop("DFS_REQUESTED_BY", None)
+
+    def test_a_name_given_wins_over_the_environment_and_none_is_empty(self):
+        self.assertEqual(dfs_github.requester(), "")
+        os.environ["DFS_REQUESTED_BY"] = "session-9"
+        self.assertEqual(dfs_github.requester(), "session-9")
+        self.assertEqual(dfs_github.requester("  ana  "), "ana")
+        self.assertEqual(len(dfs_github.requester("x" * 500)), 200)
+
+    def test_the_github_backend_makes_the_same_gh_call_with_or_without_it(self):
+        calls = []
+        with mock.patch.object(dfs_github, "gh", side_effect=lambda *a, cwd=None: calls.append(a) or "https://github.com/o/r/pull/1"):
+            b = dfs_github.GithubBackend()
+            self.assertEqual(b.open("dfs/W1", "main", "t", "body"), "https://github.com/o/r/pull/1")
+            b.open("dfs/W1", "main", "t", "body", requested_by="ana")
+        self.assertEqual(calls[0], calls[1])
+
+    def test_a_command_backend_gets_requested_by_only_when_it_is_named(self):
+        import review
+        b, seen = review.CommandBackend("fake", "fake"), []
+        with mock.patch.object(review.CommandBackend, "call", autospec=True,
+                               side_effect=lambda self, op, args, cwd=None: seen.append(args) or {"url": "u"}):
+            b.open("b", "main", "t", "x")
+            b.open("b", "main", "t", "x", requested_by=dfs_github.requester("ana"))
+        self.assertNotIn("requested_by", seen[0])
+        self.assertEqual(seen[1]["requested_by"], "ana")
+
+
 class BackendMarks(unittest.TestCase):
     """A node made from a comment ends with `(<backend> <kind> <id>)`; GitHub's marks stay known."""
 

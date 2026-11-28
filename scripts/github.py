@@ -58,22 +58,29 @@ def gh(*args, cwd=None):
 pr_url = dfs_tree.pr_url
 
 
-def open_pr(task):
+def requester(requested_by=None):
+    """Who asked for the proposal, as the caller claims it (the web page's proxy username, an agent
+    session's id) or `DFS_REQUESTED_BY` says; dfs does not check it. "" when no one is named."""
+    return " ".join(str(requested_by or os.environ.get("DFS_REQUESTED_BY") or "").split())[:200]
+
+
+def open_pr(task, requested_by=None):
     """Open the pull request of a finished item GitHub mode holds, log it and return its url."""
-    url = push_pr(task)
+    url = push_pr(task, requested_by)
     dfs_tree.append_log(task, "pr", [url])
     return url
 
 
 @dfs_branch.one_at_a_time
-def push_pr(task):
+def push_pr(task, requested_by=None):
     """Open the pull request of a finished item GitHub mode holds; returns its url and writes
     nothing to the task's log. The branch is rebased onto the default branch first (a conflict
     reopens the item with a node, as a merge's does, and is a GithubError here), then pushed to
     the remote `.dfs/github` names and handed to `gh pr create` with the merge commit's details
     as its body. The push and `gh` can take minutes, all under the git lock: a caller that
     serialises writers of the task file with a lock of its own (the web server's) runs this
-    outside it and logs the url itself, so it never holds that lock while waiting for this one."""
+    outside it and logs the url itself, so it never holds that lock while waiting for this one.
+    `requested_by` (or `DFS_REQUESTED_BY`) goes to the backend's `open`, which GitHub's ignores."""
     remote = dfs_paths.read_github()
     if not remote:
         raise GithubError("GitHub mode is off: write the remote to push to into %s"
@@ -104,7 +111,8 @@ def push_pr(task):
     if r.returncode != 0:
         raise GithubError("git push %s %s failed: %s" % (remote, name, " ".join(dfs_branch.out_of(r).split())[:400]))
     title = "%s: %s" % (task, t["title"].lstrip("# ").split(" · ", 1)[-1])
-    return dfs_review.backend().open(name, default, title, dfs_branch._task_details(task), cwd=wt)
+    return dfs_review.backend().open(name, default, title, dfs_branch._task_details(task),
+                                     requested_by=requester(requested_by) or None, cwd=wt)
 
 
 def _paged(text):
