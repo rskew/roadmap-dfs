@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import paths as dfs_paths  # noqa: E402
 
 STATES = ("OPEN", "MERGED", "CLOSED")
 
@@ -109,10 +110,14 @@ def register(backend):
 
 
 def backend():
-    """The review backend in force: the command `DFS_REVIEW` names, else GitHub's."""
+    """The review backend in force: the command `DFS_REVIEW` names, else the one `.dfs/review`
+    names (`paths.read_review`), else GitHub's."""
     command = os.environ.get("DFS_REVIEW")
     if command:
         return CommandBackend(command)
+    setting = dfs_paths.read_review()
+    if setting and setting["backend"] != "github":
+        return CommandBackend(setting["backend"], setting["name"] or None)
     if "github" not in BACKENDS:
         import github  # noqa: F401  (registers the built-in GitHub backend)
     return BACKENDS["github"]

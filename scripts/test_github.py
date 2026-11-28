@@ -67,8 +67,54 @@ class Switch(unittest.TestCase):
                 dfs_paths.write_github(bad)
         self.assertFalse(dfs_paths.github_file().exists())
 
+    def test_the_review_setting_names_the_backend_the_remote_and_the_token(self):
+        self.assertEqual(dfs_paths.read_review(), {})
+        got = dfs_paths.write_review({"backend": "gardenos-review --hub x", "name": "gardenos",
+                                      "remote": "hub", "token": "$GARDENOS_TOKEN"})
+        self.assertEqual(got, {"backend": "gardenos-review --hub x", "name": "gardenos",
+                               "remote": "hub", "token": "$GARDENOS_TOKEN"})
+        self.assertEqual(dfs_paths.read_github(), "hub")   # the same switch for everything that asks
+        self.assertEqual(dfs_paths.write_review(None), {})
+        self.assertFalse(dfs_paths.review_file().exists())
+        self.assertEqual(dfs_paths.read_github(), "")
+
+    def test_a_review_setting_with_only_a_remote_is_github_and_a_blank_remote_is_origin(self):
+        dfs_paths.review_file().parent.mkdir(parents=True, exist_ok=True)
+        dfs_paths.review_file().write_text("# comment\n\nremote: up\nunknown: x\n")
+        self.assertEqual(dfs_paths.read_review(), {"backend": "github", "name": "", "remote": "up", "token": ""})
+        dfs_paths.review_file().write_text("backend: github\n")
+        self.assertEqual(dfs_paths.read_review()["remote"], "origin")
+
+    def test_the_review_setting_wins_over_github_and_github_alone_still_works(self):
+        dfs_paths.write_github("old")
+        self.assertEqual(dfs_paths.read_github(), "old")
+        dfs_paths.write_review({"remote": "hub"})
+        self.assertEqual(dfs_paths.read_github(), "hub")
+        dfs_paths.write_review(None)
+        self.assertEqual(dfs_paths.read_github(), "old")
+
+    def test_a_bad_review_setting_is_refused(self):
+        with self.assertRaises(ValueError):
+            dfs_paths.write_review({"remote": "not a remote"})
+        with self.assertRaises(ValueError):
+            dfs_paths.write_review({"colour": "red"})
+        self.assertFalse(dfs_paths.review_file().exists())
+
+    def test_the_review_setting_names_the_backend_in_force(self):
+        import review
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop("DFS_REVIEW", None)
+        self.assertEqual(review.backend().name, "github")
+        dfs_paths.write_review({"remote": "hub"})
+        self.assertEqual(review.backend().name, "github")
+        dfs_paths.write_review({"backend": "/bin/gardenos-review --x", "name": "gardenos"})
+        self.assertEqual((type(review.backend()).__name__, review.backend().name), ("CommandBackend", "gardenos"))
+        dfs_paths.write_review({"backend": "/bin/gardenos-review --x"})
+        self.assertEqual(review.backend().name, "gardenos-review")
+
     def test_the_switch_is_part_of_the_roadmap(self):
         self.assertIn(dfs_paths.github_file(), dfs_paths.roadmap_parts())
+        self.assertIn(dfs_paths.review_file(), dfs_paths.roadmap_parts())
 
 
 TASK = """# W1 · the only thing
