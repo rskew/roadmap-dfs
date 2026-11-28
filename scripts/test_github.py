@@ -536,6 +536,30 @@ class BackendMarks(unittest.TestCase):
             "## Log", "### W1.2 · old\nStatus: open\nApproach: Asked. (github line 1)\n\n## Log"))
         self.assertEqual(dfs_github.watch("W1"), ["W1.3"])   # ids are per backend: github's `line 1` is not ours
 
+    def test_the_closed_reopened_and_merged_flow_runs_through_the_command_backend(self):
+        """One fake backend command drives what GitHub's does: a comment, a close, a reopen, a merge."""
+        self.assertEqual(dfs_github.watch("W1"), ["W1.2"])                  # a comment becomes a node
+        self.say([], "CLOSED")
+        dfs_github.watch("W1")
+        dfs_github.watch("W1")                                              # closed twice, raised once
+        t = dfs_tree.load("W1")
+        self.assertEqual(len(dfs_tree.open_raises(t)), 1)
+        self.assertEqual(dfs_github._pr_marks(t)[-1], ["https://github.com/o/r/pull/7", "closed"])
+        self.say([], "OPEN")                                                # reopened: the raise is settled
+        dfs_github.watch("W1")
+        t = dfs_tree.load("W1")
+        self.assertEqual((dfs_tree.open_raises(t), dfs_github._pr_marks(t)[-1]),
+                         ([], ["https://github.com/o/r/pull/7"]))
+        self.answer.write_text(json.dumps({"state": "MERGED", "head": "abc123", "comments": []}))
+        with mock.patch.object(dfs_github, "land") as land:                  # merged: landed with its head
+            self.assertEqual(dfs_github.watch("W1"), [])
+        land.assert_called_once_with("W1", "https://github.com/o/r/pull/7", "abc123")
+
+    def test_a_backend_that_fails_is_an_error_the_callers_catch(self):
+        self.answer.write_text("not json")
+        with self.assertRaises(dfs_github.GithubError):
+            dfs_github.watch("W1")
+
     def test_three_words_in_brackets_are_not_a_mark(self):
         dfs_github.watch("W1")
         dfs_tree.add_node("W1", "plain", approach="Do it (see foo bar)")
