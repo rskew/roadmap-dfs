@@ -119,11 +119,28 @@ class CommandBackend(Backend):
         comments = out.get("comments", [])
         if not isinstance(comments, list):
             raise ReviewError("%s read: comments is not a list" % self.name)
+        kept = []
         for c in comments:
             missing = [k for k in COMMENT_KEYS if not isinstance(c, dict) or k not in c]
             if missing:
                 raise ReviewError("%s read: a comment lacks %s" % (self.name, ", ".join(missing)))
-        return {"state": out["state"], "head": out.get("head") or "", "comments": comments}
+            kind, cid = c["kind"], c["id"]
+            if isinstance(cid, int) and not isinstance(cid, bool):
+                cid = str(cid)
+            # The comment's node ends with `(<backend> <kind> <id>)`, and `mark_re` must match that
+            # mark, or `watch` would never know the comment and add its node again on every poll.
+            if not isinstance(kind, str) or not re.fullmatch(r"\w+", kind):
+                raise ReviewError("%s read: a comment's kind %r is not a single word of letters, digits "
+                                  "or _ (comment id %r)" % (self.name, kind, c["id"]))
+            if not isinstance(cid, str) or not re.fullmatch(r"[^\s)]+", cid):
+                raise ReviewError("%s read: a %s comment's id %r is empty or holds a space or a )"
+                                  % (self.name, kind, c["id"]))
+            if not isinstance(c["text"], str):
+                raise ReviewError("%s read: %s comment %s has text that is not a string"
+                                  % (self.name, kind, cid))
+            if c["text"].strip():   # a comment with no text is dropped, as the GitHub backend does
+                kept.append(dict(c, id=cid))
+        return {"state": out["state"], "head": out.get("head") or "", "comments": kept}
 
 
 BACKENDS = {}

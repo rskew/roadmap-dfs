@@ -560,6 +560,20 @@ class BackendMarks(unittest.TestCase):
         with self.assertRaises(dfs_github.GithubError):
             dfs_github.watch("W1")
 
+    def test_a_comment_whose_kind_or_id_does_not_fit_the_mark_is_refused_not_added_every_poll(self):
+        for kind, cid in (("line-comment", "5"), ("line", "a b"), ("line", "a)b"), ("line", ""), ("", "5")):
+            self.say([{"kind": kind, "id": cid, "who": "@a", "text": "Fix.", "where": "", "link": "u"}])
+            with self.assertRaises(dfs_github.GithubError, msg=(kind, cid)):
+                dfs_github.watch("W1")
+        self.assertEqual(len(self.approaches()), 1)
+
+    def test_a_numeric_id_is_known_after_and_a_comment_with_no_text_is_dropped(self):
+        self.say([{"kind": "line", "id": 9, "who": "@a", "text": "Fix.", "where": "", "link": "u"},
+                  {"kind": "line", "id": "10", "who": "@a", "text": "  ", "where": "", "link": "u"}])
+        self.assertEqual(dfs_github.watch("W1"), ["W1.2"])
+        self.assertEqual(dfs_github.watch("W1"), [])
+        self.assertEqual(len(self.approaches()), 2)
+
     def test_three_words_in_brackets_are_not_a_mark(self):
         dfs_github.watch("W1")
         dfs_tree.add_node("W1", "plain", approach="Do it (see foo bar)")
