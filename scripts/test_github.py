@@ -408,5 +408,92 @@ class NetworkCalls(unittest.TestCase):
         self.assertIn("did not answer within 1 seconds", r.stderr)
 
 
+class CommandBackendCalls(unittest.TestCase):
+    """A backend that is a command speaking JSON (`review.CommandBackend`, named by `DFS_REVIEW`)."""
+
+    def setUp(self):
+        import review
+        self.review = review
+        self.dir = Path(tempfile.mkdtemp())
+        self.seen = self.dir / "seen"
+        self._env = os.environ.get("DFS_REVIEW")
+
+    def tearDown(self):
+        if self._env is None:
+            os.environ.pop("DFS_REVIEW", None)
+        else:
+            os.environ["DFS_REVIEW"] = self._env
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def backend(self, script):
+        """A backend running `script` (python, so no exec bit is needed); it may use `op` (its
+        argument) and `args` (its stdin read as JSON), and records both in `seen`."""
+        (self.dir / "b.py").write_text(
+            "import json, sys\nop = sys.argv[1]\nargs = json.load(sys.stdin)\n"
+            "open(%r, 'a').write(json.dumps([op, args]) + '\\n')\n%s\n" % (str(self.seen), script))
+        return self.review.CommandBackend("%s %s" % (sys.executable, self.dir / "b.py"), "fake")
+
+    def test_open_sends_its_arguments_as_json_and_returns_the_url(self):
+        b = self.backend("print(json.dumps({'url': 'https://hub/p/1'}))")
+        url = b.open("dfs/W1", "main", "W1: a thing", "the body")
+        self.assertEqual(url, "https://hub/p/1")
+        self.assertEqual(json.loads(self.seen.read_text()),
+                         ["open", {"branch": "dfs/W1", "base": "main", "title": "W1: a thing", "body": "the body"}])
+
+    def test_requested_by_is_sent_only_when_given(self):
+        b = self.backend("print(json.dumps({'url': 'u'}))")
+        b.open("b", "main", "t", "x", requested_by="ana")
+        self.assertEqual(json.loads(self.seen.read_text())[1]["requested_by"], "ana")
+
+    def test_read_returns_state_head_and_comments(self):
+        c = {"kind": "line", "id": "7", "who": "@bo", "text": "hi", "where": "a.py:3", "link": "https://hub/c/7"}
+        b = self.backend("print(json.dumps({'state': 'MERGED', 'head': 'abc', 'comments': [%r]}))" % c)
+        self.assertEqual(b.read("https://hub/p/1"), {"state": "MERGED", "head": "abc", "comments": [c]})
+        self.assertEqual(json.loads(self.seen.read_text()), ["read", {"url": "https://hub/p/1"}])
+
+    def test_a_read_without_head_or_comments_still_answers(self):
+        b = self.backend("print(json.dumps({'state': 'OPEN'}))")
+        self.assertEqual(b.read("u"), {"state": "OPEN", "head": "", "comments": []})
+
+    def test_a_bad_answer_is_a_review_error_that_says_what_is_wrong(self):
+        E = self.review.ReviewError
+        cases = [("print('not json')", "printed no JSON"),
+                 ("print(json.dumps({'state': 'WAITING'}))", "state is not one of"),
+                 ("print(json.dumps({'state': 'OPEN', 'comments': [{'kind': 'line'}]}))", "lacks id, who"),
+                 ("print(json.dumps({'state': 'OPEN', 'comments': 3}))", "not a list"),
+                 ("sys.stderr.write('no token'); sys.exit(3)", "failed: no token")]
+        for script, said in cases:
+            with self.assertRaises(E, msg=script) as got:
+                self.backend(script).read("u")
+            self.assertIn(said, str(got.exception))
+        with self.assertRaises(E) as got:
+            self.backend("print(json.dumps({}))").open("b", "main", "t", "x")
+        self.assertIn("printed no url", str(got.exception))
+
+    def test_a_command_that_cannot_run_or_does_not_answer_is_a_review_error(self):
+        import time
+        with self.assertRaises(self.review.ReviewError) as got:
+            self.review.CommandBackend(str(self.dir / "missing"), "fake").read("u")
+        self.assertIn("could not run", str(got.exception))
+        b, limit = self.backend("import time; time.sleep(5)"), self.review.REVIEW_TIMEOUT
+        self.review.REVIEW_TIMEOUT = 0.5
+        started = time.time()
+        try:
+            with self.assertRaises(self.review.ReviewError) as got:
+                b.read("u")
+        finally:
+            self.review.REVIEW_TIMEOUT = limit
+        self.assertLess(time.time() - started, 4)
+        self.assertIn("did not answer", str(got.exception))
+
+    def test_dfs_review_picks_the_command_backend_and_names_it_after_the_command(self):
+        os.environ["DFS_REVIEW"] = "%s %s" % (sys.executable, self.dir / "gardenos-review")
+        b = self.review.backend()
+        self.assertIsInstance(b, self.review.CommandBackend)
+        self.assertEqual(b.name, Path(sys.executable).name)   # the command's first word, until a setting names it
+        os.environ.pop("DFS_REVIEW")
+        self.assertEqual(self.review.backend().name, "github")
+
+
 if __name__ == "__main__":
     unittest.main()
