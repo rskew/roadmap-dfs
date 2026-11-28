@@ -26,11 +26,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import branch as dfs_branch  # noqa: E402
 import paths as dfs_paths    # noqa: E402
+import review as dfs_review  # noqa: E402
 import tree as dfs_tree      # noqa: E402
 
-
-class GithubError(Exception):
-    pass
+# Every backend fails with the one error, so the callers (tui, web, work) catch it for all of them.
+GithubError = dfs_review.ReviewError
 
 
 # A `gh` call that has not answered in this many seconds is a stalled network: `open_pr` runs one
@@ -104,12 +104,7 @@ def push_pr(task):
     if r.returncode != 0:
         raise GithubError("git push %s %s failed: %s" % (remote, name, " ".join(dfs_branch.out_of(r).split())[:400]))
     title = "%s: %s" % (task, t["title"].lstrip("# ").split(" · ", 1)[-1])
-    out = gh("pr", "create", "--base", default, "--head", name, "--title", title,
-             "--body", dfs_branch._task_details(task), cwd=wt)
-    url = next((w for w in out.split() if w.startswith("http")), "")
-    if not url:
-        raise GithubError("gh pr create printed no url: %s" % " ".join(out.split())[:200])
-    return url
+    return dfs_review.backend().open(name, default, title, dfs_branch._task_details(task), cwd=wt)
 
 
 def _paged(text):
@@ -131,10 +126,10 @@ def _paged(text):
 
 
 def _pull(url):
-    """The pull request at `url` as (state, head, comments): its state (OPEN, MERGED or CLOSED),
-    the sha of its head commit as GitHub has it, and every comment on it that asks something of the work, oldest first, as (kind, id, who, text,
-    where, link): its conversation comments and reviews with a body (`gh pr view`) and its line
-    comments (`gh api .../pulls/<n>/comments`, every page of them)."""
+    """The pull request at `url` as `review.Backend.read` answers: its state (OPEN, MERGED or
+    CLOSED), the sha of its head commit as GitHub has it, and every comment on it that asks
+    something of the work, oldest first: its conversation comments and reviews with a body
+    (`gh pr view`) and its line comments (`gh api .../pulls/<n>/comments`, every page of them)."""
     m = re.fullmatch(r"https://([^/]+)/([^/]+)/([^/]+)/pull/(\d+)/?", url)
     if not m:
         raise GithubError("%s is not a pull request's url" % url)
@@ -148,7 +143,29 @@ def _pull(url):
     out += [("line", c.get("id"), who(c, "user"), c.get("body"),
              "%s:%s" % (c.get("path"), c.get("line") or c.get("original_line") or "?"),
              c.get("html_url") or url) for c in lines]
-    return view.get("state") or "OPEN", view.get("headRefOid") or "", [c for c in out if c[1] and (c[3] or "").strip()]
+    keys = ("kind", "id", "who", "text", "where", "link")
+    return {"state": view.get("state") or "OPEN", "head": view.get("headRefOid") or "",
+            "comments": [dict(zip(keys, c)) for c in out if c[1] and (c[3] or "").strip()]}
+
+
+class GithubBackend(dfs_review.Backend):
+    """The built-in backend: GitHub through `gh` (or `DFS_GH`)."""
+    name = "github"
+
+    def open(self, branch, base, title, body, requested_by=None, cwd=None):
+        """`gh pr create`; GitHub has no use for `requested_by`."""
+        out = gh("pr", "create", "--base", base, "--head", branch, "--title", title,
+                 "--body", body, cwd=cwd)
+        url = next((w for w in out.split() if w.startswith("http")), "")
+        if not url:
+            raise GithubError("gh pr create printed no url: %s" % " ".join(out.split())[:200])
+        return url
+
+    def read(self, url):
+        return _pull(url)
+
+
+dfs_review.register(GithubBackend())
 
 
 def _pr_marks(t):
@@ -316,7 +333,8 @@ def watch(task):
     url = pr_url(t)
     if not url:
         return []
-    state, head, comments = _pull(url)
+    pull = dfs_review.backend().read(url)
+    state, head, comments = pull["state"], pull["head"], pull["comments"]
     if state == "MERGED":
         land(task, url, head)
         return []
@@ -329,7 +347,8 @@ def watch(task):
     # A node the author deleted is dismissed: its text, mark included, is in the `delete` entry.
     known = _known_marks(t)
     added = []
-    for kind, cid, who, text, where, link in comments:
+    for c in comments:
+        kind, cid, who, text, where, link = (c[k] for k in ("kind", "id", "who", "text", "where", "link"))
         mark = "(github %s %s)" % (kind, cid)
         if mark in known:
             continue
