@@ -69,6 +69,9 @@
 #                      given to the engine as `--device nvidia.com/gpu=<index>` (a CDI
 #                      device, so the host needs the NVIDIA Container Toolkit's CDI spec,
 #                      `nvidia-ctk cdi generate`; "all" gives every GPU). Default: none.
+#   CONTAINER_HOME     the home inside the container       (default: /tmp/<repo>-home)
+#   CONTAINER_HOME_PERSIST  1: the home is <repo>/.container-state/home, so history, logs and
+#                      caches are there in the next run; 0: a fresh tmpfs each run (default: 1)
 #   CONTAINER_SHM_SIZE                                   (default: 1g)
 #   CONTAINER_APPARMOR_MODE  default|unconfined          (default: default)
 #   KIRO_API_KEY       passed through when set, so kiro-cli runs headless without
@@ -155,6 +158,8 @@ CONTAINER_DAEMON=0
 
 CONTAINER_NAME="${CONTAINER_NAME:-${REPO_NAME}-dev}"
 CONTAINER_HOME="${CONTAINER_HOME:-/tmp/${REPO_NAME}-home}"
+# 1: the home is .container-state/home, kept between runs. 0: a fresh tmpfs each run.
+CONTAINER_HOME_PERSIST="${CONTAINER_HOME_PERSIST:-1}"
 CONTAINER_WORKDIR="/workspace/${REPO_NAME}"
 CONTAINER_STATE_DIR="${REPO_ROOT}/.container-state"
 
@@ -311,7 +316,6 @@ run_in_container() {
     --shm-size "${CONTAINER_SHM_SIZE}"
     --tmpfs /tmp
     --tmpfs /run
-    --tmpfs "${CONTAINER_HOME}:uid=$(id -u),gid=$(id -g),mode=700"
     --cap-drop ALL
     -e HOME="${CONTAINER_HOME}"
     -e XDG_CACHE_HOME="${CONTAINER_HOME}/.cache"
@@ -329,7 +333,6 @@ run_in_container() {
     -e CONTAINER_APP_READY_TIMEOUT="${CONTAINER_APP_READY_TIMEOUT}"
     -e DFS_WEB_HOST=0.0.0.0
     -v "${REPO_ROOT}:${CONTAINER_WORKDIR}"
-    --tmpfs "${CONTAINER_HOME}/.cache:uid=$(id -u),gid=$(id -g),mode=700"
     -v "${CONTAINER_STATE_DIR}/nix-cache:${CONTAINER_HOME}/.cache/nix"
     -v /nix/store:/nix/store:ro
     -v "${nix_bin_dir}:/host-nix-bin:ro"
@@ -337,6 +340,21 @@ run_in_container() {
     -v "${locale_archive}:/usr/lib/locale/locale-archive:ro"
     -v "${NIX_PROXY_DIR}:/nix/var/nix/daemon-socket"
   )
+
+  # The home. By default it is a directory of the repo's state dir, so shell history,
+  # logs and tool caches are still there in the next run. CONTAINER_HOME_PERSIST=0 makes
+  # it a fresh tmpfs each run instead. The directories that others are mounted under are
+  # made here, as the host user: the engine would create them as root.
+  local -a home_tmpfs=("uid=$(id -u),gid=$(id -g),mode=700")
+  if [[ "${CONTAINER_HOME_PERSIST}" == "1" ]]; then
+    mkdir -p "${CONTAINER_STATE_DIR}/home/.cache" "${CONTAINER_STATE_DIR}/home/.config" \
+      "${CONTAINER_STATE_DIR}/home/.local/share"
+    chmod 700 "${CONTAINER_STATE_DIR}/home"
+    docker_args+=(-v "${CONTAINER_STATE_DIR}/home:${CONTAINER_HOME}")
+  else
+    docker_args+=(--tmpfs "${CONTAINER_HOME}:${home_tmpfs[0]}"
+                  --tmpfs "${CONTAINER_HOME}/.cache:${home_tmpfs[0]}")
+  fi
 
   # "8006" publishes 8006:8006; "8080:80" is passed through as given.
   for port in ${CONTAINER_PORTS}; do
@@ -398,9 +416,11 @@ run_in_container() {
       esac
     fi
   done
-  for d in $(printf '%s\n' ${parents[@]+"${parents[@]}"} | awk '!seen[$0]++'); do
-    docker_args+=(--tmpfs "${CONTAINER_HOME}/${d}:uid=$(id -u),gid=$(id -g),mode=700")
-  done
+  if [[ "${CONTAINER_HOME_PERSIST}" != "1" ]]; then
+    for d in $(printf '%s\n' ${parents[@]+"${parents[@]}"} | awk '!seen[$0]++'); do
+      docker_args+=(--tmpfs "${CONTAINER_HOME}/${d}:${home_tmpfs[0]}")
+    done
+  fi
   for d in ${deep[@]+"${deep[@]}"}; do
     docker_args+=(-v "${HOME}/${d}:${CONTAINER_HOME}/${d}")
   done
