@@ -59,8 +59,10 @@
 # More than one run from the same repo at once is fine. A throwaway run takes the first
 # free slot: the first is the container <repo>-dev (sidecar <repo>-dev-nix, app log
 # app.log), the next <repo>-dev-2 (<repo>-dev-2-nix, app-2.log), and so on. A slot is held
-# for as long as its run is; a daemon holds the first. Naming the container (CONTAINER_NAME)
-# turns this off: the name is used as given, so a second run with it is refused by the
+# for as long as its run is; a daemon takes the first by name, so `sandbox daemon` while a
+# throwaway run holds the first is refused (it would remove that run): stop the run, or set
+# CONTAINER_NAME. The other order is fine: the run takes the next slot. Naming the
+# container (CONTAINER_NAME) turns this off: the name is used as given, so a second run with it is refused by the
 # engine. The first run has the host's published ports; for a later one a bare port in
 # CONTAINER_PORTS ("8006") gets a host port chosen by the engine (`docker port <name>`
 # shows it), and a host:container pair ("8080:80") is used as given.
@@ -319,6 +321,25 @@ NIX_PROXY_DIR=""
 # Whether the engine has a container of this name, running or not.
 engine_has() {
   "${CONTAINER_ENGINE}" container inspect "$1" >/dev/null 2>&1
+}
+
+# A daemon always takes the repo's own name, <repo>-dev, and replaces what has it: an earlier
+# daemon, which holds no slot lock. A throwaway run in slot 1 is not to be replaced, as that
+# would kill a run that is going. So the daemon tries slot 1's lock and, if a run holds it,
+# stops and says so. It lets the lock go at once: a daemon's engine processes could inherit
+# it and hold it for good. A run that starts in the moment between is not seen. Without flock
+# there is no telling a run from an earlier daemon, and the daemon replaces.
+check_daemon_slot() {
+  command -v flock >/dev/null 2>&1 || return 0
+  local fd lock="${CONTAINER_STATE_DIR}/slots/1"
+  [[ -e "${lock}" ]] || return 0
+  exec {fd}<"${lock}"
+  if ! flock -n "${fd}"; then
+    exec {fd}<&-
+    echo "sandbox daemon: ${CONTAINER_NAME} is a throwaway run that is still going, and the daemon would remove it. Stop that run, or set CONTAINER_NAME to give the daemon a name of its own." >&2
+    exit 1
+  fi
+  exec {fd}<&-
 }
 
 # Lets more than one throwaway run of a repo go at once. The first free slot N is
@@ -738,8 +759,12 @@ main() {
   resolve_nix_mode
   require_prereqs
   # A daemon keeps the repo's own name, so that `stop` and a replacing `daemon` find it.
-  if [[ "${CONTAINER_NAME_SET}" == "0" && "${mode}" != "daemon" ]]; then
-    claim_slot
+  if [[ "${CONTAINER_NAME_SET}" == "0" ]]; then
+    if [[ "${mode}" == "daemon" ]]; then
+      check_daemon_slot
+    else
+      claim_slot
+    fi
   fi
 
   # Modes that want the app running alongside them opt in here.

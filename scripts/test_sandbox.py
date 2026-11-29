@@ -215,6 +215,35 @@ class Daemon(Base):
         self.assertEqual(self.names(calls), ["app-dev-nix", "app-dev"])
         self.assertFalse((self.repo / ".container-state" / "slots").exists())
 
+    def test_a_daemon_is_refused_while_a_run_holds_its_name_and_removes_nothing(self):
+        hold = subprocess.Popen(["bash", "-c", HOLD, "sandbox", str(self.repo / ".container-state" / "slots" / "1")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(hold.stdout.readline().strip(), "held")
+            p, calls = self.sandbox("daemon", config="CONTAINER_APP_CMD=true\n", extra={"ENGINE_HAVE": "app-dev"})
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("app-dev is a throwaway run that is still going", p.stderr)
+            self.assertEqual([c for c in calls if not c.startswith("container inspect")], [], calls)
+            # A name set by hand is not a slot: the daemon goes ahead under it.
+            p, calls = self.sandbox("daemon", config="CONTAINER_APP_CMD=true\nCONTAINER_NAME=mine\n")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("rm -f mine", calls)
+        finally:
+            hold.communicate("\n")
+
+    def test_a_daemon_replaces_an_earlier_one_when_no_run_holds_the_name(self):
+        # The slot's file is left over from an earlier run that has ended: nobody holds its lock.
+        slot = self.repo / ".container-state" / "slots" / "1"
+        slot.parent.mkdir(parents=True)
+        slot.touch()
+        p, calls = self.sandbox("daemon", config="CONTAINER_APP_CMD=true\n", extra={"ENGINE_HAVE": "app-dev"})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("rm -f app-dev", calls)
+        self.assertEqual(self.names(calls), ["app-dev-nix", "app-dev"])
+        # It let the lock go: a run can still take the slot.
+        p, calls = self.sandbox("run", "true")
+        self.assertEqual(self.names(calls), ["app-dev-nix", "app-dev"])
+
     def test_a_run_beside_a_daemon_does_not_take_its_name(self):
         p, calls = self.sandbox("run", "true", extra={"ENGINE_HAVE": "app-dev app-dev-nix"})
         self.assertEqual(self.names(calls), ["app-dev-2-nix", "app-dev-2"])
