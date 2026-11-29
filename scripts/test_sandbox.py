@@ -4,6 +4,7 @@
 Run:  python3 <scripts>/test_sandbox.py
 """
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,11 @@ DRIVER = r'''
 source "$SANDBOX"
 docker() {
   echo "${*//$'\n'/ }" >> "$ENGINE_LOG"
+  # A container the engine already has: the names in $ENGINE_HAVE.
+  if [[ "$1 $2" == "container inspect" ]]; then
+    [[ " ${ENGINE_HAVE:-} " == *" $3 "* ]]
+    return
+  fi
   [[ -z "${ENGINE_FAIL:-}" || "$*" != *"$ENGINE_FAIL"* ]] || return 1
   # The sidecar's nix daemon would make its socket in the directory mounted as /proxy.
   if [[ -z "${ENGINE_NO_SOCKET:-}" && "$*" =~ -v\ ([^ ]+):/proxy ]]; then
@@ -33,6 +39,16 @@ host_has_nix() { [[ -z "${NO_HOST_NIX:-}" ]]; }
 host_ca_bundle() { echo /etc/ca; }
 host_locale_archive() { echo /etc/locale; }
 main "$@"
+'''
+
+
+# A process that holds a slot's lock the way a run does, until it is told to go.
+HOLD = r'''
+mkdir -p "$(dirname "$1")"
+exec {fd}>"$1"
+flock -n "$fd" || exit 1
+echo held
+read -r _
 '''
 
 
@@ -154,6 +170,54 @@ class Daemon(Base):
             self.assertTrue((state / "home" / d).is_dir(), d)
         # The nested mounts still go on top of it.
         self.assertIn(f"-v {state}/nix-cache:/home/agent/.cache/nix", main)
+
+    def main_of(self, calls):
+        return [c for c in calls if c.startswith("run ")][-1]
+
+    def names(self, calls):
+        return [re.search(r"--name (\S+)", c).group(1) for c in calls if c.startswith("run ")]
+
+    def test_a_run_takes_the_first_name_and_log_when_nothing_else_is_running(self):
+        p, calls = self.sandbox("run", "true")
+        self.assertEqual(self.names(calls), ["app-dev-nix", "app-dev"])
+        self.assertIn("-e CONTAINER_APP_LOG_NAME=app.log", self.main_of(calls))
+
+    def test_a_second_run_at_the_same_time_gets_a_name_of_its_own(self):
+        # The first run is a live process holding slot 1. It reads a line from a pipe, so it is
+        # still running while the second starts.
+        hold = subprocess.Popen(["bash", "-c", HOLD, "sandbox", str(self.repo / ".container-state" / "slots" / "1")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(hold.stdout.readline().strip(), "held")
+            p, calls = self.sandbox("run", "true")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(self.names(calls), ["app-dev-2-nix", "app-dev-2"])
+            self.assertIn("-e CONTAINER_APP_LOG_NAME=app-2.log", self.main_of(calls))
+            self.assertIn("app-dev is in use: this one is app-dev-2", p.stderr)
+        finally:
+            hold.communicate("\n")
+        # The first run has ended, and its slot is free again.
+        p, calls = self.sandbox("run", "true")
+        self.assertEqual(self.names(calls), ["app-dev-nix", "app-dev"])
+
+    def test_a_name_the_engine_already_has_is_skipped(self):
+        p, calls = self.sandbox("run", "true", extra={"ENGINE_HAVE": "app-dev app-dev-2-nix"})
+        self.assertEqual(self.names(calls), ["app-dev-3-nix", "app-dev-3"])
+        self.assertIn("-e CONTAINER_APP_LOG_NAME=app-3.log", self.main_of(calls))
+
+    def test_a_named_container_is_used_as_given(self):
+        p, calls = self.sandbox("run", "true", config="CONTAINER_NAME=mine\n", extra={"ENGINE_HAVE": "mine"})
+        self.assertEqual(self.names(calls), ["mine-nix", "mine"])
+        self.assertFalse(any(c.startswith("container inspect") for c in calls), calls)
+
+    def test_a_daemon_keeps_the_repos_name_and_asks_for_no_slot(self):
+        p, calls = self.sandbox("daemon", config="CONTAINER_APP_CMD=true\n", extra={"ENGINE_HAVE": "app-dev"})
+        self.assertEqual(self.names(calls), ["app-dev-nix", "app-dev"])
+        self.assertFalse((self.repo / ".container-state" / "slots").exists())
+
+    def test_a_run_beside_a_daemon_does_not_take_its_name(self):
+        p, calls = self.sandbox("run", "true", extra={"ENGINE_HAVE": "app-dev app-dev-nix"})
+        self.assertEqual(self.names(calls), ["app-dev-2-nix", "app-dev-2"])
 
     def test_the_home_is_home_agent_whatever_the_repo_is_called(self):
         main = self.main_run()
