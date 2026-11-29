@@ -59,15 +59,17 @@
 # More than one run from the same repo at once is fine. A throwaway run takes the first
 # free slot: the first is the container <repo>-dev (sidecar <repo>-dev-nix, app log
 # app.log), the next <repo>-dev-2 (<repo>-dev-2-nix, app-2.log), and so on. A slot is held
-# for as long as its run is; a daemon takes the first by name, so `sandbox daemon` while a
+# for as long as its run is. A daemon takes the first by name, so `sandbox daemon` while a
 # throwaway run holds the first is refused (it would remove that run): stop the run, or set
-# CONTAINER_NAME. The other order is fine: the run takes the next slot. Naming the
-# container (CONTAINER_NAME) turns this off: the name is used as given, so a second run with it is refused by the
-# engine, and its app log is app-<name>.log. The first run has the host's published ports; for a later one a bare port in
+# CONTAINER_NAME. Without `flock` the daemon cannot tell a run from an earlier daemon and
+# replaces what has the name. The other order is fine: a run takes the next slot.
+# Naming the container (CONTAINER_NAME) turns this off: the name is used as given, so a
+# second run with it is refused by the engine, and its app log is app-<name>.log.
+# The first run has the host's published ports. For a later one, a bare port in
 # CONTAINER_PORTS ("8006") gets a host port chosen by the engine (`docker port <name>`
 # shows it), and a host:container pair ("8080:80") is used as given.
-# Runs in the own nix mode share one store, which is as safe to use at once as nix makes it:
-# tested here only with several nix processes on a local disk, not on a network drive.
+# Runs in the own nix mode share one store, which is as safe to use at once as nix makes
+# it: tested only with several nix processes on a local disk, not on a network drive.
 #
 # Environment:
 #   CONTAINER_ENGINE   docker|podman                     (default: docker)
