@@ -136,6 +136,28 @@ class Daemon(unittest.TestCase):
             self.assertIn("--rm", run.split())
             self.assertNotIn("--restart", run)
 
+    def main_run(self, **kw):
+        p, calls = self.sandbox("run", "true", **kw)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return [c for c in calls if c.startswith("run ")][1]
+
+    def test_the_home_is_a_directory_of_the_state_dir_that_outlives_the_run(self):
+        main = self.main_run()
+        state = self.repo / ".container-state"
+        self.assertIn(f"-v {state}/home:/tmp/app-home", main)
+        self.assertNotIn("--tmpfs /tmp/app-home", main)
+        # The directories that others are mounted under are the host user's, not the engine's.
+        for d in (".cache", ".config", ".local/share"):
+            self.assertTrue((state / "home" / d).is_dir(), d)
+        # The nested mounts still go on top of it.
+        self.assertIn(f"-v {state}/nix-cache:/tmp/app-home/.cache/nix", main)
+
+    def test_the_home_is_throwaway_again_when_asked(self):
+        main = self.main_run(extra={"CONTAINER_HOME_PERSIST": "0"})
+        self.assertIn("--tmpfs /tmp/app-home:", main)
+        self.assertIn("--tmpfs /tmp/app-home/.cache:", main)
+        self.assertNotIn(".container-state/home", main)
+
     def test_gpu_indices_become_cdi_devices_on_the_container_alone(self):
         p, calls = self.sandbox("run", "true", extra={"CONTAINER_GPU": "0 2"})
         self.assertEqual(p.returncode, 0, p.stderr)
