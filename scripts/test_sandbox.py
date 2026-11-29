@@ -265,6 +265,22 @@ class Daemon(Base):
         finally:
             hold.communicate("\n")
 
+    def test_stop_is_refused_while_a_run_holds_the_name_and_removes_nothing(self):
+        hold = subprocess.Popen(["bash", "-c", HOLD, "sandbox", str(self.repo / ".container-state" / "slots" / "1")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(hold.stdout.readline().strip(), "held")
+            p, calls = self.sandbox("stop")
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("sandbox stop: app-dev is a throwaway run that is still going", p.stderr)
+            self.assertEqual(calls, [], calls)
+            # A name set by hand is no slot: stop removes it.
+            p, calls = self.sandbox("stop", config="CONTAINER_NAME=mine\n")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(calls, ["rm -f mine mine-nix"])
+        finally:
+            hold.communicate("\n")
+
     def test_a_daemon_replaces_an_earlier_one_when_no_run_holds_the_name(self):
         # The slot's file is left over from an earlier run that has ended: nobody holds its lock.
         slot = self.repo / ".container-state" / "slots" / "1"

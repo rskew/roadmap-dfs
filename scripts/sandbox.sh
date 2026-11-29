@@ -60,9 +60,10 @@
 # free slot: the first is the container <repo>-dev (sidecar <repo>-dev-nix, app log
 # app.log), the next <repo>-dev-2 (<repo>-dev-2-nix, app-2.log), and so on. A slot is held
 # for as long as its run is. A daemon takes the first by name, so `sandbox daemon` while a
-# throwaway run holds the first is refused (it would remove that run): stop the run, or set
-# CONTAINER_NAME. Without `flock` the daemon cannot tell a run from an earlier daemon and
-# replaces what has the name. The other order is fine: a run takes the next slot.
+# throwaway run holds the first is refused, and so is `sandbox stop` (either would remove
+# that run): stop the run, or set CONTAINER_NAME. Without `flock` the daemon cannot tell a
+# run from an earlier daemon and replaces what has the name. The other order is fine: a run
+# takes the next slot.
 # Naming the container (CONTAINER_NAME) turns this off: the name is used as given, so a
 # second run with it is refused by the engine, and its app log is app-<name>.log.
 # The first run has the host's published ports. For a later one, a bare port in
@@ -83,7 +84,7 @@
 #                      its profile at /nix/var/nix/profiles/default, and coreutils
 #                      (default: nixos/nix:2.35.4)
 #   CONTAINER_REPO     repo root to mount                (default: git toplevel of cwd)
-#   CONTAINER_NAME     container name, as given          (default: <repo>-dev, or the first free <repo>-dev-N)
+#   CONTAINER_NAME     container name, as given          (default: <repo>-dev[-N])
 #   CONTAINER_CONFIG   repo config file to read          (default: <repo>/.container.env)
 #   CONTAINER_APP_CMD  how to start the app, run via bash -lc. Defaults to
 #                      ./scripts/start-dev.sh when that exists in the repo;
@@ -340,13 +341,14 @@ engine_has() {
 # it and hold it for good. A run that starts in the moment between is not seen. Without flock
 # there is no telling a run from an earlier daemon, and the daemon replaces.
 check_daemon_slot() {
+  local verb="${1:-daemon}"
   command -v flock >/dev/null 2>&1 || return 0
   local fd lock="${CONTAINER_STATE_DIR}/slots/1"
   [[ -e "${lock}" ]] || return 0
   exec {fd}<"${lock}"
   if ! flock -n "${fd}"; then
     exec {fd}<&-
-    echo "sandbox daemon: ${CONTAINER_NAME} is a throwaway run that is still going, and the daemon would remove it. Stop that run, or set CONTAINER_NAME to give the daemon a name of its own." >&2
+    echo "sandbox ${verb}: ${CONTAINER_NAME} is a throwaway run that is still going, and ${verb} would remove it. Stop that run, or set CONTAINER_NAME to name the daemon you mean." >&2
     exit 1
   fi
   exec {fd}<&-
@@ -763,6 +765,7 @@ main() {
 
   if [[ "${mode}" == "stop" ]]; then
     command -v "${CONTAINER_ENGINE}" >/dev/null 2>&1 || { echo "${CONTAINER_ENGINE} not found" >&2; exit 1; }
+    [[ "${CONTAINER_NAME_SET}" == "0" ]] && check_daemon_slot stop
     stop_daemon
     exit 0
   fi
