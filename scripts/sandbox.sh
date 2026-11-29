@@ -66,6 +66,8 @@
 # engine, and its app log is app-<name>.log. The first run has the host's published ports; for a later one a bare port in
 # CONTAINER_PORTS ("8006") gets a host port chosen by the engine (`docker port <name>`
 # shows it), and a host:container pair ("8080:80") is used as given.
+# Runs in the own nix mode share one store, which is as safe to use at once as nix makes it:
+# tested here only with several nix processes on a local disk, not on a network drive.
 #
 # Environment:
 #   CONTAINER_ENGINE   docker|podman                     (default: docker)
