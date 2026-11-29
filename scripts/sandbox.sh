@@ -70,6 +70,10 @@
 # shows it), and a host:container pair ("8080:80") is used as given.
 # Runs in the own nix mode share one store, which is as safe to use at once as nix makes
 # it: tested only with several nix processes on a local disk, not on a network drive.
+# Runs also share the home (<repo>/.container-state/home) and the nix cache under it: shell
+# history and sqlite caches take several writers, but a file one tool rewrites whole (a
+# config or session file) is last-writer-wins, as for two terminals. Not tried with two
+# containers. CONTAINER_HOME_PERSIST=0 gives each run a home of its own.
 #
 # Environment:
 #   CONTAINER_ENGINE   docker|podman                     (default: docker)
