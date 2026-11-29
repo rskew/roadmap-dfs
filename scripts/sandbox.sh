@@ -69,7 +69,7 @@
 #                      given to the engine as `--device nvidia.com/gpu=<index>` (a CDI
 #                      device, so the host needs the NVIDIA Container Toolkit's CDI spec,
 #                      `nvidia-ctk cdi generate`; "all" gives every GPU). Default: none.
-#   CONTAINER_HOME     the home inside the container       (default: /tmp/<repo>-home)
+#   CONTAINER_HOME     the home inside the container       (default: /home/agent)
 #   CONTAINER_HOME_PERSIST  1: the home is <repo>/.container-state/home, so history, logs and
 #                      caches are there in the next run; 0: a fresh tmpfs each run (default: 1)
 #   CONTAINER_SHM_SIZE                                   (default: 1g)
@@ -157,7 +157,7 @@ CONTAINER_START_APP=0
 CONTAINER_DAEMON=0
 
 CONTAINER_NAME="${CONTAINER_NAME:-${REPO_NAME}-dev}"
-CONTAINER_HOME="${CONTAINER_HOME:-/tmp/${REPO_NAME}-home}"
+CONTAINER_HOME="${CONTAINER_HOME:-/home/agent}"
 # 1: the home is .container-state/home, kept between runs. 0: a fresh tmpfs each run.
 CONTAINER_HOME_PERSIST="${CONTAINER_HOME_PERSIST:-1}"
 CONTAINER_WORKDIR="/workspace/${REPO_NAME}"
