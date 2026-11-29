@@ -63,7 +63,7 @@
 # throwaway run holds the first is refused (it would remove that run): stop the run, or set
 # CONTAINER_NAME. The other order is fine: the run takes the next slot. Naming the
 # container (CONTAINER_NAME) turns this off: the name is used as given, so a second run with it is refused by the
-# engine. The first run has the host's published ports; for a later one a bare port in
+# engine, and its app log is app-<name>.log. The first run has the host's published ports; for a later one a bare port in
 # CONTAINER_PORTS ("8006") gets a host port chosen by the engine (`docker port <name>`
 # shows it), and a host:container pair ("8080:80") is used as given.
 #
@@ -126,7 +126,7 @@
 # then `sandbox claude` from the repo runs claude with the app already up.
 #
 # The app's output goes to $HOME/app.log inside the container (app-N.log for a run that is
-# not the first, see below). In these modes it has
+# not the first, app-<name>.log when CONTAINER_NAME is set, see below). In these modes it has
 # no terminal (no stdin, no controlling tty, PC_DISABLE_TUI=1 for process-compose),
 # because the agent or shell owns it; `app` mode runs it in the foreground, with one.
 
@@ -195,6 +195,8 @@ CONTAINER_NAME_SET=0
 CONTAINER_NAME="${CONTAINER_NAME:-${REPO_NAME}-dev}"
 # The app's log, in the home. Slot 2 and up each have a log of their own.
 CONTAINER_APP_LOG_NAME="app.log"
+# A name given by hand is no slot, and two runs sharing a home must not share a log.
+[[ "${CONTAINER_NAME_SET}" == "1" ]] && CONTAINER_APP_LOG_NAME="app-${CONTAINER_NAME}.log"
 # The slot this run holds, see claim_slot. 1 is the repo's own name.
 CONTAINER_SLOT=1
 CONTAINER_HOME="${CONTAINER_HOME:-/home/agent}"
@@ -353,6 +355,7 @@ claim_slot() {
   local base="${CONTAINER_NAME}" n=1 name fd
   mkdir -p "${CONTAINER_STATE_DIR}/slots"
   while :; do
+    fd=""
     name="${base}"
     [[ "${n}" -gt 1 ]] && name="${base}-${n}"
     if command -v flock >/dev/null 2>&1; then
@@ -364,7 +367,7 @@ claim_slot() {
       fi
     fi
     if engine_has "${name}" || engine_has "${name}-nix"; then
-      [[ -n "${fd:-}" ]] && exec {fd}>&-
+      [[ -z "${fd}" ]] || exec {fd}>&-
       n=$((n + 1))
       continue
     fi
@@ -547,7 +550,7 @@ run_in_container() {
 
   # "8006" publishes 8006:8006; "8080:80" is passed through as given. The first run
   # of a repo has the host's port; a later one (slot 2 and up) cannot have it as well,
-  # so it lets the engine choose a free host port, and says where to look.
+  # so it lets the engine choose a free host port and says how to ask for it once it is up.
   local chosen=0
   for port in ${CONTAINER_PORTS}; do
     if [[ "${port}" == *:* ]]; then
@@ -560,7 +563,7 @@ run_in_container() {
     fi
   done
   if [[ "${chosen}" == "1" ]]; then
-    echo "[container] the host's ports are taken by the first run, so ${CONTAINER_NAME} got others: ${CONTAINER_ENGINE} port ${CONTAINER_NAME}" >&2
+    echo "[container] the host's ports are taken by the first run, so ${CONTAINER_NAME} gets host ports the engine chooses; once it is up, see them with: ${CONTAINER_ENGINE} port ${CONTAINER_NAME}" >&2
   fi
 
   for mount in ${CONTAINER_MOUNTS}; do

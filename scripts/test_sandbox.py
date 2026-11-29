@@ -33,6 +33,10 @@ docker() {
   fi
 }
 sleep() { :; }
+# A host without flock: `command -v flock` finds nothing.
+if [[ -n "${NO_FLOCK:-}" ]]; then
+  command() { [[ "$1 $2" == "-v flock" ]] && return 1; builtin command "$@"; }
+fi
 require_prereqs() { mkdir -p "${CONTAINER_STATE_DIR}/nix-cache"; }
 host_nix_bin_dir() { echo /host/nix/bin; }
 host_has_nix() { [[ -z "${NO_HOST_NIX:-}" ]]; }
@@ -205,6 +209,36 @@ class Daemon(Base):
         self.assertEqual(self.names(calls), ["app-dev-3-nix", "app-dev-3"])
         self.assertIn("-e CONTAINER_APP_LOG_NAME=app-3.log", self.main_of(calls))
 
+    def test_a_named_container_has_a_log_of_its_own(self):
+        p, calls = self.sandbox("run", "true", config="CONTAINER_NAME=mine\n")
+        self.assertIn("-e CONTAINER_APP_LOG_NAME=app-mine.log", self.main_of(calls))
+
+    def test_without_flock_a_run_asks_only_the_engine_for_a_slot(self):
+        hold = subprocess.Popen(["bash", "-c", HOLD, "sandbox", str(self.repo / ".container-state" / "slots" / "1")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(hold.stdout.readline().strip(), "held")
+            # The held lock is not looked at, so slot 1 is taken unless the engine has it.
+            p, calls = self.sandbox("run", "true", extra={"NO_FLOCK": "1"})
+            self.assertEqual(self.names(calls), ["app-dev-nix", "app-dev"])
+            p, calls = self.sandbox("run", "true", extra={"NO_FLOCK": "1", "ENGINE_HAVE": "app-dev"})
+            self.assertEqual(self.names(calls), ["app-dev-2-nix", "app-dev-2"])
+        finally:
+            hold.communicate("\n")
+
+    def test_without_flock_a_daemon_replaces_and_the_own_store_fills_with_no_lock(self):
+        hold = subprocess.Popen(["bash", "-c", HOLD, "sandbox", str(self.repo / ".container-state" / "slots" / "1")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(hold.stdout.readline().strip(), "held")
+            p, calls = self.sandbox("daemon", config="CONTAINER_APP_CMD=true\n",
+                                    extra={"NO_FLOCK": "1", "NO_HOST_NIX": "1"})
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertTrue(any("/seed" in c for c in calls), calls)       # it filled the store
+            self.assertFalse((self.repo / ".container-state" / "nix.lock").exists())
+        finally:
+            hold.communicate("\n")
+
     def test_a_named_container_is_used_as_given(self):
         p, calls = self.sandbox("run", "true", config="CONTAINER_NAME=mine\n", extra={"ENGINE_HAVE": "mine"})
         self.assertEqual(self.names(calls), ["mine-nix", "mine"])
@@ -253,7 +287,7 @@ class Daemon(Base):
                                 extra={"ENGINE_HAVE": "app-dev"})
         main = self.main_of(calls)
         self.assertEqual(re.findall(r"(?<= -p )\S+(?= -)", main), ["8006", "8080:80"], main)
-        self.assertIn("docker port app-dev-2", p.stderr)
+        self.assertIn("docker port app-dev-2", p.stderr)  # said once, how to ask for them
 
     def test_the_first_run_keeps_the_host_port(self):
         p, calls = self.sandbox("run", "true", config="CONTAINER_PORTS=8006\n")
