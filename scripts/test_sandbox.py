@@ -293,7 +293,7 @@ class OwnStore(Base):
 
     def test_the_seed_image_can_be_named(self):
         p, calls = self.own("run", "true", extra={"CONTAINER_NIX_IMAGE": "example/nix:1"})
-        self.assertIn("example/nix:1 sh -c", calls[0])
+        self.assertIn("example/nix:1 sh -c", [c for c in calls if c.startswith("run ")][0])
 
     def test_a_store_that_is_seeded_is_not_seeded_again(self):
         nix = self.repo / ".container-state" / "nix"
@@ -301,6 +301,43 @@ class OwnStore(Base):
         (nix / ".seeded").touch()
         p, calls = self.own("run", "true")
         self.assertEqual(len([c for c in calls if c.startswith("run ")]), 1, calls)   # only the container
+
+    def test_a_run_waits_for_a_fill_already_going_and_does_not_start_another(self):
+        state = self.repo / ".container-state"
+        hold = subprocess.Popen(["bash", "-c", HOLD, "sandbox", str(state / "nix.lock")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(hold.stdout.readline().strip(), "held")
+            (self.repo / ".container.env").write_text("")
+            self.log.write_text("")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("CONTAINER_")}
+            env.update(SANDBOX=str(HERE / "sandbox.sh"), ENGINE_LOG=str(self.log), CONTAINER_REPO=str(self.repo),
+                       CONTAINER_ENGINE="docker", NO_HOST_NIX="1")
+            second = subprocess.Popen(["bash", "-c", DRIVER, "sandbox", "run", "true"], env=env, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                second.wait(timeout=1)             # held at the lock: it has started nothing
+            self.assertFalse(any(c.startswith("run ") for c in self.log.read_text().splitlines()))
+            # The first run finishes its fill, then lets go.
+            nix = state / "nix"
+            nix.mkdir(parents=True)
+            (nix / ".seeded").touch()
+            hold.communicate("\n")
+            out, err = second.communicate(timeout=30)
+        finally:
+            hold.kill()
+            hold.stdout.close()
+        self.assertEqual(second.returncode, 0, err)
+        calls = self.log.read_text().splitlines()
+        self.assertFalse(any("/seed" in c for c in calls), calls)            # it did not fill again
+        self.assertEqual(len([c for c in calls if c.startswith("run ")]), 1, calls)
+
+    def test_a_fill_takes_the_lock_and_gives_it_back(self):
+        p, calls = self.own("run", "true")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue((self.repo / ".container-state" / "nix.lock").exists())
+        # The lock is free again once the run has ended.
+        subprocess.run(["flock", "-n", str(self.repo / ".container-state" / "nix.lock"), "true"], check=True)
 
     def test_a_cut_short_seed_is_thrown_away_and_made_again(self):
         nix = self.repo / ".container-state" / "nix"
@@ -338,8 +375,6 @@ class OwnStore(Base):
         self.assertIn("--restart unless-stopped", main)
         self.assertNotIn("--rm", main.split())
         self.assertFalse((self.repo / ".container-state" / "nix-proxy").exists())
-
-    unittest.main()
 
 
 if __name__ == "__main__":

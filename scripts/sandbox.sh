@@ -276,8 +276,20 @@ require_prereqs() {
 # is written last, so a copy that was cut short is thrown away and made again. The
 # store's directories are read-only, hence the chmod before the rm.
 seed_own_store() {
-  local dir="${CONTAINER_STATE_DIR}/nix"
+  local dir="${CONTAINER_STATE_DIR}/nix" fd=""
   [[ -f "${dir}/.seeded" ]] && return
+  # One fill at a time: a second run started meanwhile waits here, then finds the marker.
+  # Without the lock it would see no marker, throw the half-made store away and start over.
+  # (No flock, no lock: the same hazard as before.)
+  if command -v flock >/dev/null 2>&1; then
+    mkdir -p "${CONTAINER_STATE_DIR}"
+    exec {fd}>"${CONTAINER_STATE_DIR}/nix.lock"
+    flock "${fd}"
+    if [[ -f "${dir}/.seeded" ]]; then
+      exec {fd}>&-
+      return
+    fi
+  fi
   echo "[container] filling ${dir} from ${CONTAINER_NIX_IMAGE} (once)..." >&2
   if [[ -e "${dir}" ]]; then
     chmod -R u+w "${dir}" 2>/dev/null || true
@@ -294,6 +306,7 @@ seed_own_store() {
     "${CONTAINER_NIX_IMAGE}" \
     sh -c 'cp -a /nix/. /seed/ && touch /seed/.seeded' >&2 \
     || { echo "[container] could not fill ${dir} from ${CONTAINER_NIX_IMAGE}" >&2; exit 1; }
+  [[ -z "${fd}" ]] || exec {fd}>&-
 }
 
 NIX_PROXY_NAME="${CONTAINER_NAME}-nix"
