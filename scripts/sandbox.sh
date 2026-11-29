@@ -3,16 +3,28 @@
 # Run any app (or agent) in a throwaway container against the current repo,
 # alongside a Claude Code session running on the host.
 #
-# The container gets the host's nix store and nix daemon, so `nix develop` and
-# flakes work inside it exactly as they do on the host. The repo is bind
-# mounted, so edits made on the host are visible immediately.
+# The container gets nix, so `nix develop` and flakes work inside it. The repo is
+# bind mounted, so edits made on the host are visible immediately. Where that nix
+# comes from depends on the host (CONTAINER_NIX):
 #
-# The daemon is reached through a proxy sidecar, never directly. The container
-# runs as the host user, whom the host daemon may trust, and a trusted nix user
-# is root-equivalent (unsigned store paths, `--option sandbox false`, arbitrary
-# substituters). The sidecar runs `nix daemon --force-untrusted`: it serves the
-# container as an untrusted client and forwards only what that allows to the
-# host daemon. The real socket is mounted into the sidecar alone.
+#   host  The host's nix store and nix daemon, exactly as on the host. The daemon is
+#         reached through a proxy sidecar, never directly. The container runs as the
+#         host user, whom the host daemon may trust, and a trusted nix user is
+#         root-equivalent (unsigned store paths, `--option sandbox false`, arbitrary
+#         substituters). The sidecar runs `nix daemon --force-untrusted`: it serves
+#         the container as an untrusted client and forwards only what that allows to
+#         the host daemon. The real socket is mounted into the sidecar alone.
+#   own   For a host with no nix (or no running nix daemon): a store of the sandbox's
+#         own, <repo>/.container-state/nix, mounted as the container's /nix and used
+#         single-user, by the host user, with no daemon and no sidecar. The first run
+#         fills it from the CONTAINER_NIX_IMAGE image (a few hundred MB, once);
+#         after that it only grows, as nix fetches (from cache.nixos.org, so the
+#         container needs the network). It is the host's own and shares nothing with
+#         the host's store: delete the directory to start it over. The host needs
+#         only the container engine.
+#
+# Which one is `auto` (the default): host when the host has `nix` on PATH and its
+# daemon socket, else own.
 #
 # The agent modes (and shell) start the app in the background first, so the
 # agent works against a running backend. A repo declares how in a .container.env
@@ -47,6 +59,10 @@
 # Environment:
 #   CONTAINER_ENGINE   docker|podman                     (default: docker)
 #   CONTAINER_IMAGE    base image                        (default: ubuntu:24.04)
+#   CONTAINER_NIX      host|own|auto: where the container's nix comes from, see above (default: auto)
+#   CONTAINER_NIX_IMAGE  image whose /nix seeds the own store, once: it must hold nix,
+#                      its profile at /nix/var/nix/profiles/default, and coreutils
+#                      (default: nixos/nix:2.35.4)
 #   CONTAINER_REPO     repo root to mount                (default: git toplevel of cwd)
 #   CONTAINER_NAME     container name                    (default: <repo>-dev)
 #   CONTAINER_CONFIG   repo config file to read          (default: <repo>/.container.env)
@@ -141,6 +157,10 @@ fi
 
 CONTAINER_ENGINE="${CONTAINER_ENGINE:-docker}"
 CONTAINER_IMAGE="${CONTAINER_IMAGE:-ubuntu:24.04}"
+CONTAINER_NIX="${CONTAINER_NIX:-auto}"
+CONTAINER_NIX_IMAGE="${CONTAINER_NIX_IMAGE:-nixos/nix:2.35.4}"
+# host or own, once resolve_nix_mode has run.
+NIX_MODE=""
 CONTAINER_SHM_SIZE="${CONTAINER_SHM_SIZE:-1g}"
 CONTAINER_APPARMOR_MODE="${CONTAINER_APPARMOR_MODE:-default}"
 CONTAINER_PORTS="${CONTAINER_PORTS:-}"
@@ -170,6 +190,29 @@ fi
 
 host_nix_bin_dir() {
   dirname "$(command -v nix)"
+}
+
+# Whether the host can lend the container its nix: a client, and a daemon to talk to.
+host_has_nix() {
+  command -v nix >/dev/null 2>&1 && [[ -S /nix/var/nix/daemon-socket/socket ]]
+}
+
+resolve_nix_mode() {
+  case "${CONTAINER_NIX}" in
+    host|own) NIX_MODE="${CONTAINER_NIX}" ;;
+    auto)
+      if host_has_nix; then
+        NIX_MODE=host
+      else
+        NIX_MODE=own
+        echo "[container] the host has no running nix daemon (no nix client, or a single-user install): using the sandbox's own nix store, ${CONTAINER_STATE_DIR}/nix" >&2
+      fi
+      ;;
+    *)
+      echo "CONTAINER_NIX takes host, own or auto, not \"${CONTAINER_NIX}\"" >&2
+      exit 1
+      ;;
+  esac
 }
 
 host_ca_bundle() {
@@ -207,9 +250,36 @@ host_locale_archive() {
 require_prereqs() {
   [[ "$(uname -s)" == "Linux" ]] || { echo "This container workflow is Linux-only" >&2; exit 1; }
   command -v "${CONTAINER_ENGINE}" >/dev/null 2>&1 || { echo "${CONTAINER_ENGINE} not found" >&2; exit 1; }
-  command -v nix >/dev/null 2>&1 || { echo "Host nix client not found on PATH" >&2; exit 1; }
-  [[ -S /nix/var/nix/daemon-socket/socket ]] || { echo "Nix daemon socket not found at /nix/var/nix/daemon-socket/socket" >&2; exit 1; }
+  if [[ "${NIX_MODE}" == "host" ]]; then
+    command -v nix >/dev/null 2>&1 || { echo "Host nix client not found on PATH (CONTAINER_NIX=own runs without it)" >&2; exit 1; }
+    [[ -S /nix/var/nix/daemon-socket/socket ]] || { echo "Nix daemon socket not found at /nix/var/nix/daemon-socket/socket (CONTAINER_NIX=own runs without it)" >&2; exit 1; }
+  fi
   mkdir -p "${CONTAINER_STATE_DIR}/nix-cache"
+}
+
+# The own store: <state>/nix, filled once from CONTAINER_NIX_IMAGE's /nix by the host
+# user, so that it is theirs to write (nix runs single-user on it, as them). The marker
+# is written last, so a copy that was cut short is thrown away and made again. The
+# store's directories are read-only, hence the chmod before the rm.
+seed_own_store() {
+  local dir="${CONTAINER_STATE_DIR}/nix"
+  [[ -f "${dir}/.seeded" ]] && return
+  echo "[container] filling ${dir} from ${CONTAINER_NIX_IMAGE} (once)..." >&2
+  if [[ -e "${dir}" ]]; then
+    chmod -R u+w "${dir}" 2>/dev/null || true
+    rm -rf "${dir}"
+  fi
+  mkdir -p "${dir}"
+  "${CONTAINER_ENGINE}" run --rm \
+    --user "$(id -u):$(id -g)" \
+    --read-only \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --network none \
+    -v "${dir}:/seed" \
+    "${CONTAINER_NIX_IMAGE}" \
+    sh -c 'cp -a /nix/. /seed/ && touch /seed/.seeded' >&2 \
+    || { echo "[container] could not fill ${dir} from ${CONTAINER_NIX_IMAGE}" >&2; exit 1; }
 }
 
 NIX_PROXY_NAME="${CONTAINER_NAME}-nix"
@@ -287,13 +357,46 @@ stop_daemon() {
 
 run_in_container() {
   local ca_bundle locale_archive nix_bin_dir port mount env_pair gpu
-  local -a docker_args
-  ca_bundle="$(host_ca_bundle)"
-  locale_archive="$(host_locale_archive)"
-  nix_bin_dir="$(host_nix_bin_dir)"
+  local -a docker_args nix_args
+  local base_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-  start_nix_proxy
+  if [[ "${NIX_MODE}" == "host" ]]; then
+    ca_bundle="$(host_ca_bundle)"
+    locale_archive="$(host_locale_archive)"
+    nix_bin_dir="$(host_nix_bin_dir)"
 
+    start_nix_proxy
+
+    nix_args=(
+      -e LOCALE_ARCHIVE="/usr/lib/locale/locale-archive"
+      -e SSL_CERT_FILE="/etc/ssl/certs/host-ca-bundle.crt"
+      -e NIX_SSL_CERT_FILE="/etc/ssl/certs/host-ca-bundle.crt"
+      -e PATH="${CONTAINER_PATH_PREFIX:+${CONTAINER_PATH_PREFIX}:}/host-nix-bin:${base_path}"
+      -e NIX_CONFIG="experimental-features = nix-command flakes"
+      -v /nix/store:/nix/store:ro
+      -v "${nix_bin_dir}:/host-nix-bin:ro"
+      -v "${ca_bundle}:/etc/ssl/certs/host-ca-bundle.crt:ro"
+      -v "${locale_archive}:/usr/lib/locale/locale-archive:ro"
+      -v "${NIX_PROXY_DIR}:/nix/var/nix/daemon-socket"
+    )
+  else
+    seed_own_store
+
+    # The profile's directory goes last: the image's own tools win, and nix, git and
+    # the rest are found after them. No daemon: NIX_REMOTE=local is the store itself,
+    # which the host user owns. Builds are not sandboxed, as no namespace can be made
+    # with every capability dropped (fetching from the cache needs none).
+    local own_ca="/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt"
+    nix_args=(
+      -e SSL_CERT_FILE="${own_ca}"
+      -e NIX_SSL_CERT_FILE="${own_ca}"
+      -e GIT_SSL_CAINFO="${own_ca}"
+      -e PATH="${CONTAINER_PATH_PREFIX:+${CONTAINER_PATH_PREFIX}:}${base_path}:/nix/var/nix/profiles/default/bin"
+      -e NIX_REMOTE=local
+      -e NIX_CONFIG=$'experimental-features = nix-command flakes\nsandbox = false\nbuild-users-group ='
+      -v "${CONTAINER_STATE_DIR}/nix:/nix"
+    )
+  fi
   if [[ "${CONTAINER_DAEMON}" == "1" ]]; then
     # --rm and a restart policy do not go together: the engine would delete the
     # container when it exits instead of starting it again.
@@ -322,11 +425,6 @@ run_in_container() {
     -e XDG_CONFIG_HOME="${CONTAINER_HOME}/.config"
     -e LANG="C.UTF-8"
     -e LC_ALL="C.UTF-8"
-    -e LOCALE_ARCHIVE="/usr/lib/locale/locale-archive"
-    -e SSL_CERT_FILE="/etc/ssl/certs/host-ca-bundle.crt"
-    -e NIX_SSL_CERT_FILE="/etc/ssl/certs/host-ca-bundle.crt"
-    -e PATH="${CONTAINER_PATH_PREFIX:+${CONTAINER_PATH_PREFIX}:}/host-nix-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-    -e NIX_CONFIG="experimental-features = nix-command flakes"
     -e CONTAINER_START_APP="${CONTAINER_START_APP}"
     -e CONTAINER_APP_CMD="${CONTAINER_APP_CMD}"
     -e CONTAINER_APP_READY_PORT="${CONTAINER_APP_READY_PORT}"
@@ -334,11 +432,7 @@ run_in_container() {
     -e DFS_WEB_HOST=0.0.0.0
     -v "${REPO_ROOT}:${CONTAINER_WORKDIR}"
     -v "${CONTAINER_STATE_DIR}/nix-cache:${CONTAINER_HOME}/.cache/nix"
-    -v /nix/store:/nix/store:ro
-    -v "${nix_bin_dir}:/host-nix-bin:ro"
-    -v "${ca_bundle}:/etc/ssl/certs/host-ca-bundle.crt:ro"
-    -v "${locale_archive}:/usr/lib/locale/locale-archive:ro"
-    -v "${NIX_PROXY_DIR}:/nix/var/nix/daemon-socket"
+    ${nix_args[@]+"${nix_args[@]}"}
   )
 
   # The home. By default it is a directory of the repo's state dir, so shell history,
@@ -556,6 +650,7 @@ main() {
     exit 0
   fi
 
+  resolve_nix_mode
   require_prereqs
 
   # Modes that want the app running alongside them opt in here.

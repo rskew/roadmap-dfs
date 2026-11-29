@@ -29,13 +29,14 @@ docker() {
 sleep() { :; }
 require_prereqs() { mkdir -p "${CONTAINER_STATE_DIR}/nix-cache"; }
 host_nix_bin_dir() { echo /host/nix/bin; }
+host_has_nix() { [[ -z "${NO_HOST_NIX:-}" ]]; }
 host_ca_bundle() { echo /etc/ca; }
 host_locale_archive() { echo /etc/locale; }
 main "$@"
 '''
 
 
-class Daemon(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.repo = self.tmp / "app"
@@ -60,6 +61,8 @@ class Daemon(unittest.TestCase):
     def test_the_script_parses(self):
         subprocess.run(["bash", "-n", str(HERE / "sandbox.sh")], check=True)
 
+
+class Daemon(Base):
     def test_daemon_runs_detached_with_a_restart_policy_and_no_rm(self):
         p, calls = self.sandbox("daemon", config="CONTAINER_APP_CMD=./serve --port 80\nCONTAINER_PORTS=8080\n")
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -189,6 +192,90 @@ class Daemon(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("CONTAINER_GPU takes GPU indices", p.stderr)
         self.assertEqual(len([c for c in calls if c.startswith("run ")]), 1, calls)  # only the sidecar
+
+
+class OwnStore(Base):
+    """A host with no nix: the container's /nix is a store of its own under the state dir."""
+
+    def own(self, *args, **kw):
+        kw.setdefault("extra", {})["NO_HOST_NIX"] = "1"
+        return self.sandbox(*args, **kw)
+
+    def test_a_host_with_nix_keeps_the_host_store_and_a_sidecar(self):
+        p, calls = self.sandbox("run", "true")
+        main = [c for c in calls if c.startswith("run ")][1]
+        self.assertIn("-v /nix/store:/nix/store:ro", main)
+        self.assertNotIn("NIX_REMOTE", main)
+        self.assertNotIn("no running nix daemon", p.stderr)
+
+    def test_a_host_without_nix_seeds_a_store_then_runs_with_it_and_no_sidecar(self):
+        p, calls = self.own("run", "true")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("no running nix daemon", p.stderr)
+        seed, main = [c for c in calls if c.startswith("run ")]
+        state = self.repo / ".container-state"
+        self.assertIn(f"-v {state}/nix:/seed nixos/nix:2.35.4 sh -c cp -a /nix/. /seed/ && touch /seed/.seeded", seed)
+        self.assertIn(f"--user {os.getuid()}:{os.getgid()}", seed)
+        self.assertIn("--network none", seed)
+        self.assertIn(f"-v {state}/nix:/nix ", main + " ")
+        for host_only in ("/nix/store:/nix/store", "/host-nix-bin", "daemon-socket", "app-dev-nix", "host-ca-bundle"):
+            self.assertNotIn(host_only, main)
+        self.assertIn("-e NIX_REMOTE=local", main)
+        self.assertIn("sandbox = false", main)
+        self.assertIn(":/bin:/nix/var/nix/profiles/default/bin ", main)   # last: the image's own tools come first
+        self.assertIn("NIX_SSL_CERT_FILE=/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt", main)
+        self.assertIn("--rm", main.split())
+        self.assertTrue(main.endswith("-- true"), main)
+
+    def test_the_seed_image_can_be_named(self):
+        p, calls = self.own("run", "true", extra={"CONTAINER_NIX_IMAGE": "example/nix:1"})
+        self.assertIn("example/nix:1 sh -c", calls[0])
+
+    def test_a_store_that_is_seeded_is_not_seeded_again(self):
+        nix = self.repo / ".container-state" / "nix"
+        nix.mkdir(parents=True)
+        (nix / ".seeded").touch()
+        p, calls = self.own("run", "true")
+        self.assertEqual(len([c for c in calls if c.startswith("run ")]), 1, calls)   # only the container
+
+    def test_a_cut_short_seed_is_thrown_away_and_made_again(self):
+        nix = self.repo / ".container-state" / "nix"
+        (nix / "store" / "dir").mkdir(parents=True)
+        (nix / "store" / "dir" / "f").touch()
+        (nix / "store" / "dir").chmod(0o555)   # as a store's directories are
+        p, calls = self.own("run", "true")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(len([c for c in calls if c.startswith("run ")]), 2, calls)
+        self.assertEqual(list(nix.iterdir()), [])
+
+    def test_a_failed_seed_stops_before_the_container(self):
+        p, calls = self.own("run", "true", fail="/seed")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("could not fill", p.stderr)
+        self.assertEqual(len([c for c in calls if c.startswith("run ")]), 1, calls)
+
+    def test_own_can_be_asked_for_where_the_host_has_nix(self):
+        p, calls = self.sandbox("run", "true", extra={"CONTAINER_NIX": "own"})
+        self.assertNotIn("no running nix daemon", p.stderr)   # asked for, not fallen back to
+        self.assertEqual(len([c for c in calls if c.startswith("run ")]), 2, calls)
+        self.assertIn("-e NIX_REMOTE=local", calls[-1])
+
+    def test_a_bad_nix_setting_is_refused_before_anything_starts(self):
+        p, calls = self.sandbox("run", "true", extra={"CONTAINER_NIX": "maybe"})
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("CONTAINER_NIX takes host, own or auto", p.stderr)
+        self.assertEqual(calls, [])
+
+    def test_the_daemon_runs_alone_and_restarts_without_a_sidecar(self):
+        p, calls = self.own("daemon", config="CONTAINER_APP_CMD=true\n")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        seed, main = [c for c in calls if c.startswith("run ")]
+        self.assertIn("--rm", seed.split())          # the seed is a throwaway, the daemon is not
+        self.assertIn("--restart unless-stopped", main)
+        self.assertNotIn("--rm", main.split())
+        self.assertFalse((self.repo / ".container-state" / "nix-proxy").exists())
+
+    unittest.main()
 
 
 if __name__ == "__main__":
