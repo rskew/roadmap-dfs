@@ -144,18 +144,27 @@ class Daemon(unittest.TestCase):
     def test_the_home_is_a_directory_of_the_state_dir_that_outlives_the_run(self):
         main = self.main_run()
         state = self.repo / ".container-state"
-        self.assertIn(f"-v {state}/home:/tmp/app-home", main)
-        self.assertNotIn("--tmpfs /tmp/app-home", main)
+        self.assertIn(f"-v {state}/home:/home/agent", main)
+        self.assertNotIn("--tmpfs /home/agent", main)
         # The directories that others are mounted under are the host user's, not the engine's.
         for d in (".cache", ".config", ".local/share"):
             self.assertTrue((state / "home" / d).is_dir(), d)
         # The nested mounts still go on top of it.
-        self.assertIn(f"-v {state}/nix-cache:/tmp/app-home/.cache/nix", main)
+        self.assertIn(f"-v {state}/nix-cache:/home/agent/.cache/nix", main)
+
+    def test_the_home_is_home_agent_whatever_the_repo_is_called(self):
+        main = self.main_run()
+        self.assertIn("-e HOME=/home/agent ", main)
+        self.assertIn("-e XDG_CACHE_HOME=/home/agent/.cache", main)
+        other = self.tmp / "other-repo"
+        other.mkdir()
+        self.repo = other
+        self.assertIn("-e HOME=/home/agent ", self.main_run())
 
     def test_the_home_is_throwaway_again_when_asked(self):
         main = self.main_run(extra={"CONTAINER_HOME_PERSIST": "0"})
-        self.assertIn("--tmpfs /tmp/app-home:", main)
-        self.assertIn("--tmpfs /tmp/app-home/.cache:", main)
+        self.assertIn("--tmpfs /home/agent:", main)
+        self.assertIn("--tmpfs /home/agent/.cache:", main)
         self.assertNotIn(".container-state/home", main)
 
     def test_gpu_indices_become_cdi_devices_on_the_container_alone(self):
