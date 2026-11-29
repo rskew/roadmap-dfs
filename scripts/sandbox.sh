@@ -56,6 +56,26 @@
 # The store paths it runs from (nix, the tool's commands) must survive garbage
 # collection, or the restart fails.
 #
+# More than one run from the same repo at once is fine. A throwaway run takes the first
+# free slot: the first is the container <repo>-dev (sidecar <repo>-dev-nix, app log
+# app.log), the next <repo>-dev-2 (<repo>-dev-2-nix, app-2.log), and so on. A slot is held
+# for as long as its run is. A daemon takes the first by name, so `sandbox daemon` while a
+# throwaway run holds the first is refused, and so is `sandbox stop` (either would remove
+# that run): stop the run, or set CONTAINER_NAME. Without `flock` the daemon cannot tell a
+# run from an earlier daemon and replaces what has the name. The other order is fine: a run
+# takes the next slot.
+# Naming the container (CONTAINER_NAME) turns this off: the name is used as given, so a
+# second run with it is refused by the engine, and its app log is app-<name>.log.
+# The first run has the host's published ports. For a later one, a bare port in
+# CONTAINER_PORTS ("8006") gets a host port chosen by the engine (`docker port <name>`
+# shows it), and a host:container pair ("8080:80") is used as given.
+# Runs in the own nix mode share one store, which is as safe to use at once as nix makes
+# it: tested only with several nix processes on a local disk, not on a network drive.
+# Runs also share the home (<repo>/.container-state/home) and the nix cache under it: shell
+# history and sqlite caches take several writers, but a file one tool rewrites whole (a
+# config or session file) is last-writer-wins, as for two terminals. Not tried with two
+# containers. CONTAINER_HOME_PERSIST=0 gives each run a home of its own.
+#
 # Environment:
 #   CONTAINER_ENGINE   docker|podman                     (default: docker)
 #   CONTAINER_IMAGE    base image                        (default: ubuntu:24.04)
@@ -64,7 +84,7 @@
 #                      its profile at /nix/var/nix/profiles/default, and coreutils
 #                      (default: nixos/nix:2.35.4)
 #   CONTAINER_REPO     repo root to mount                (default: git toplevel of cwd)
-#   CONTAINER_NAME     container name                    (default: <repo>-dev)
+#   CONTAINER_NAME     container name, as given          (default: <repo>-dev[-N])
 #   CONTAINER_CONFIG   repo config file to read          (default: <repo>/.container.env)
 #   CONTAINER_APP_CMD  how to start the app, run via bash -lc. Defaults to
 #                      ./scripts/start-dev.sh when that exists in the repo;
@@ -114,7 +134,8 @@
 #   CONTAINER_APP_READY_PORT=8006
 # then `sandbox claude` from the repo runs claude with the app already up.
 #
-# The app's output goes to $HOME/app.log inside the container. In these modes it has
+# The app's output goes to $HOME/app.log inside the container (app-N.log for a run that is
+# not the first, app-<name>.log when CONTAINER_NAME is set, see below). In these modes it has
 # no terminal (no stdin, no controlling tty, PC_DISABLE_TUI=1 for process-compose),
 # because the agent or shell owns it; `app` mode runs it in the foreground, with one.
 
@@ -176,7 +197,17 @@ CONTAINER_START_APP=0
 # Set by `daemon`: detached, restarted by the engine, outliving this script.
 CONTAINER_DAEMON=0
 
+# 1 when the caller (environment or .container.env) named the container: it is then used as
+# given. Otherwise a throwaway run takes the first free slot, see claim_slot.
+CONTAINER_NAME_SET=0
+[[ -n "${CONTAINER_NAME:-}" ]] && CONTAINER_NAME_SET=1
 CONTAINER_NAME="${CONTAINER_NAME:-${REPO_NAME}-dev}"
+# The app's log, in the home. Slot 2 and up each have a log of their own.
+CONTAINER_APP_LOG_NAME="app.log"
+# A name given by hand is no slot, and two runs sharing a home must not share a log.
+[[ "${CONTAINER_NAME_SET}" == "1" ]] && CONTAINER_APP_LOG_NAME="app-${CONTAINER_NAME}.log"
+# The slot this run holds, see claim_slot. 1 is the repo's own name.
+CONTAINER_SLOT=1
 CONTAINER_HOME="${CONTAINER_HOME:-/home/agent}"
 # 1: the home is .container-state/home, kept between runs. 0: a fresh tmpfs each run.
 CONTAINER_HOME_PERSIST="${CONTAINER_HOME_PERSIST:-1}"
@@ -262,8 +293,20 @@ require_prereqs() {
 # is written last, so a copy that was cut short is thrown away and made again. The
 # store's directories are read-only, hence the chmod before the rm.
 seed_own_store() {
-  local dir="${CONTAINER_STATE_DIR}/nix"
+  local dir="${CONTAINER_STATE_DIR}/nix" fd=""
   [[ -f "${dir}/.seeded" ]] && return
+  # One fill at a time: a second run started meanwhile waits here, then finds the marker.
+  # Without the lock it would see no marker, throw the half-made store away and start over.
+  # (No flock, no lock: the same hazard as before.)
+  if command -v flock >/dev/null 2>&1; then
+    mkdir -p "${CONTAINER_STATE_DIR}"
+    exec {fd}>"${CONTAINER_STATE_DIR}/nix.lock"
+    flock "${fd}"
+    if [[ -f "${dir}/.seeded" ]]; then
+      exec {fd}>&-
+      return
+    fi
+  fi
   echo "[container] filling ${dir} from ${CONTAINER_NIX_IMAGE} (once)..." >&2
   if [[ -e "${dir}" ]]; then
     chmod -R u+w "${dir}" 2>/dev/null || true
@@ -280,10 +323,74 @@ seed_own_store() {
     "${CONTAINER_NIX_IMAGE}" \
     sh -c 'cp -a /nix/. /seed/ && touch /seed/.seeded' >&2 \
     || { echo "[container] could not fill ${dir} from ${CONTAINER_NIX_IMAGE}" >&2; exit 1; }
+  [[ -z "${fd}" ]] || exec {fd}>&-
 }
 
 NIX_PROXY_NAME="${CONTAINER_NAME}-nix"
 NIX_PROXY_DIR=""
+
+# Whether the engine has a container of this name, running or not.
+engine_has() {
+  "${CONTAINER_ENGINE}" container inspect "$1" >/dev/null 2>&1
+}
+
+# A daemon always takes the repo's own name, <repo>-dev, and replaces what has it: an earlier
+# daemon, which holds no slot lock. A throwaway run in slot 1 is not to be replaced, as that
+# would kill a run that is going. So the daemon tries slot 1's lock and, if a run holds it,
+# stops and says so. It lets the lock go at once: a daemon's engine processes could inherit
+# it and hold it for good. A run that starts in the moment between is not seen. Without flock
+# there is no telling a run from an earlier daemon, and the daemon replaces.
+check_daemon_slot() {
+  local verb="${1:-daemon}"
+  command -v flock >/dev/null 2>&1 || return 0
+  local fd lock="${CONTAINER_STATE_DIR}/slots/1"
+  [[ -e "${lock}" ]] || return 0
+  exec {fd}<"${lock}"
+  if ! flock -n "${fd}"; then
+    exec {fd}<&-
+    echo "sandbox ${verb}: ${CONTAINER_NAME} is a throwaway run that is still going, and ${verb} would remove it. Stop that run, or set CONTAINER_NAME to name the daemon you mean." >&2
+    exit 1
+  fi
+  exec {fd}<&-
+}
+
+# Lets more than one throwaway run of a repo go at once. The first free slot N is
+# the run's own: slot 1 is <repo>-dev, slot N is <repo>-dev-N, and the sidecar and the
+# app log follow the name. A slot is free when no other run holds its lock (a flock on
+# <state>/slots/N, held until this script exits, so it is let go even if it is killed)
+# and the engine has no container of that name or its sidecar's (a daemon holds
+# <repo>-dev). Without flock only the engine is asked, which two runs started in the same
+# instant can both pass: the engine then refuses the second one's name.
+claim_slot() {
+  local base="${CONTAINER_NAME}" n=1 name fd
+  mkdir -p "${CONTAINER_STATE_DIR}/slots"
+  while :; do
+    fd=""
+    name="${base}"
+    [[ "${n}" -gt 1 ]] && name="${base}-${n}"
+    if command -v flock >/dev/null 2>&1; then
+      exec {fd}>"${CONTAINER_STATE_DIR}/slots/${n}"
+      if ! flock -n "${fd}"; then
+        exec {fd}>&-
+        n=$((n + 1))
+        continue
+      fi
+    fi
+    if engine_has "${name}" || engine_has "${name}-nix"; then
+      [[ -z "${fd}" ]] || exec {fd}>&-
+      n=$((n + 1))
+      continue
+    fi
+    break
+  done
+  CONTAINER_NAME="${name}"
+  NIX_PROXY_NAME="${name}-nix"
+  CONTAINER_SLOT="${n}"
+  if [[ "${n}" -gt 1 ]]; then
+    CONTAINER_APP_LOG_NAME="app-${n}.log"
+    echo "[container] ${base} is in use: this one is ${name}, its app log ${CONTAINER_HOME}/${CONTAINER_APP_LOG_NAME}" >&2
+  fi
+}
 
 # Starts the sidecar and sets NIX_PROXY_DIR to the host directory holding the
 # socket it serves. Its own nix config is pinned empty: the host daemon trusts
@@ -426,6 +533,7 @@ run_in_container() {
     -e LANG="C.UTF-8"
     -e LC_ALL="C.UTF-8"
     -e CONTAINER_START_APP="${CONTAINER_START_APP}"
+    -e CONTAINER_APP_LOG_NAME="${CONTAINER_APP_LOG_NAME}"
     -e CONTAINER_APP_CMD="${CONTAINER_APP_CMD}"
     -e CONTAINER_APP_READY_PORT="${CONTAINER_APP_READY_PORT}"
     -e CONTAINER_APP_READY_TIMEOUT="${CONTAINER_APP_READY_TIMEOUT}"
@@ -450,14 +558,23 @@ run_in_container() {
                   --tmpfs "${CONTAINER_HOME}/.cache:${home_tmpfs[0]}")
   fi
 
-  # "8006" publishes 8006:8006; "8080:80" is passed through as given.
+  # "8006" publishes 8006:8006; "8080:80" is passed through as given. The first run
+  # of a repo has the host's port; a later one (slot 2 and up) cannot have it as well,
+  # so it lets the engine choose a free host port and says how to ask for it once it is up.
+  local chosen=0
   for port in ${CONTAINER_PORTS}; do
     if [[ "${port}" == *:* ]]; then
       docker_args+=(-p "${port}")
+    elif [[ "${CONTAINER_SLOT}" -gt 1 ]]; then
+      docker_args+=(-p "${port}")
+      chosen=1
     else
       docker_args+=(-p "${port}:${port}")
     fi
   done
+  if [[ "${chosen}" == "1" ]]; then
+    echo "[container] the host's ports are taken by the first run, so ${CONTAINER_NAME} gets host ports the engine chooses; once it is up, see them with: ${CONTAINER_ENGINE} port ${CONTAINER_NAME}" >&2
+  fi
 
   for mount in ${CONTAINER_MOUNTS}; do
     docker_args+=(-v "${mount}")
@@ -576,6 +693,8 @@ read -r -d '' CONTAINER_BOOTSTRAP <<'BOOTSTRAP' || true
 set -euo pipefail
 mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
 
+app_log="$HOME/${CONTAINER_APP_LOG_NAME:-app.log}"
+
 if [[ "${CONTAINER_START_APP:-0}" == "1" && -n "${CONTAINER_APP_CMD:-}" ]]; then
   echo "[container] starting app: ${CONTAINER_APP_CMD}" >&2
   # ⚠️ NOT ON THE TERMINAL. The agent or shell that follows owns it, and an app that
@@ -585,7 +704,7 @@ if [[ "${CONTAINER_START_APP:-0}" == "1" && -n "${CONTAINER_APP_CMD:-}" ]]; then
   # process-compose told to run headless, its output going to app.log with the rest.
   # `dfs-sandbox app` still gives an app the terminal, in the foreground.
   export PC_DISABLE_TUI="${PC_DISABLE_TUI:-1}"
-  setsid bash -lc "${CONTAINER_APP_CMD}" </dev/null >"$HOME/app.log" 2>&1 &
+  setsid bash -lc "${CONTAINER_APP_CMD}" </dev/null >"$app_log" 2>&1 &
   app_pid=$!
 
   if [[ -n "${CONTAINER_APP_READY_PORT:-}" ]]; then
@@ -594,18 +713,18 @@ if [[ "${CONTAINER_START_APP:-0}" == "1" && -n "${CONTAINER_APP_CMD:-}" ]]; then
     for _ in $(seq 1 "${CONTAINER_APP_READY_TIMEOUT:-300}"); do
       if ! kill -0 "$app_pid" 2>/dev/null; then
         echo "[container] app exited before opening the port; last output:" >&2
-        tail -n 40 "$HOME/app.log" >&2 || true
+        tail -n 40 "$app_log" >&2 || true
         break
       fi
       if (exec 3<>"/dev/tcp/127.0.0.1/${CONTAINER_APP_READY_PORT}") 2>/dev/null; then
         exec 3>&- 3<&- || true
-        echo "[container] port ${CONTAINER_APP_READY_PORT} is up (app.log at \$HOME/app.log)" >&2
+        echo "[container] port ${CONTAINER_APP_READY_PORT} is up (app log at ${app_log})" >&2
         ready=1
         break
       fi
       sleep 1
     done
-    [[ "$ready" == "1" ]] || echo "[container] carrying on without a confirmed port; check \$HOME/app.log" >&2
+    [[ "$ready" == "1" ]] || echo "[container] carrying on without a confirmed port; check ${app_log}" >&2
   fi
 fi
 
@@ -646,12 +765,21 @@ main() {
 
   if [[ "${mode}" == "stop" ]]; then
     command -v "${CONTAINER_ENGINE}" >/dev/null 2>&1 || { echo "${CONTAINER_ENGINE} not found" >&2; exit 1; }
+    [[ "${CONTAINER_NAME_SET}" == "0" ]] && check_daemon_slot stop
     stop_daemon
     exit 0
   fi
 
   resolve_nix_mode
   require_prereqs
+  # A daemon keeps the repo's own name, so that `stop` and a replacing `daemon` find it.
+  if [[ "${CONTAINER_NAME_SET}" == "0" ]]; then
+    if [[ "${mode}" == "daemon" ]]; then
+      check_daemon_slot
+    else
+      claim_slot
+    fi
+  fi
 
   # Modes that want the app running alongside them opt in here.
   case "${mode}" in
