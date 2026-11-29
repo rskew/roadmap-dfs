@@ -61,7 +61,9 @@
 # app.log), the next <repo>-dev-2 (<repo>-dev-2-nix, app-2.log), and so on. A slot is held
 # for as long as its run is; a daemon holds the first. Naming the container (CONTAINER_NAME)
 # turns this off: the name is used as given, so a second run with it is refused by the
-# engine.
+# engine. The first run has the host's published ports; for a later one a bare port in
+# CONTAINER_PORTS ("8006") gets a host port chosen by the engine (`docker port <name>`
+# shows it), and a host:container pair ("8080:80") is used as given.
 #
 # Environment:
 #   CONTAINER_ENGINE   docker|podman                     (default: docker)
@@ -191,6 +193,8 @@ CONTAINER_NAME_SET=0
 CONTAINER_NAME="${CONTAINER_NAME:-${REPO_NAME}-dev}"
 # The app's log, in the home. Slot 2 and up each have a log of their own.
 CONTAINER_APP_LOG_NAME="app.log"
+# The slot this run holds, see claim_slot. 1 is the repo's own name.
+CONTAINER_SLOT=1
 CONTAINER_HOME="${CONTAINER_HOME:-/home/agent}"
 # 1: the home is .container-state/home, kept between runs. 0: a fresh tmpfs each run.
 CONTAINER_HOME_PERSIST="${CONTAINER_HOME_PERSIST:-1}"
@@ -347,6 +351,7 @@ claim_slot() {
   done
   CONTAINER_NAME="${name}"
   NIX_PROXY_NAME="${name}-nix"
+  CONTAINER_SLOT="${n}"
   if [[ "${n}" -gt 1 ]]; then
     CONTAINER_APP_LOG_NAME="app-${n}.log"
     echo "[container] ${base} is in use: this one is ${name}, its app log ${CONTAINER_HOME}/${CONTAINER_APP_LOG_NAME}" >&2
@@ -519,14 +524,23 @@ run_in_container() {
                   --tmpfs "${CONTAINER_HOME}/.cache:${home_tmpfs[0]}")
   fi
 
-  # "8006" publishes 8006:8006; "8080:80" is passed through as given.
+  # "8006" publishes 8006:8006; "8080:80" is passed through as given. The first run
+  # of a repo has the host's port; a later one (slot 2 and up) cannot have it as well,
+  # so it lets the engine choose a free host port, and says where to look.
+  local chosen=0
   for port in ${CONTAINER_PORTS}; do
     if [[ "${port}" == *:* ]]; then
       docker_args+=(-p "${port}")
+    elif [[ "${CONTAINER_SLOT}" -gt 1 ]]; then
+      docker_args+=(-p "${port}")
+      chosen=1
     else
       docker_args+=(-p "${port}:${port}")
     fi
   done
+  if [[ "${chosen}" == "1" ]]; then
+    echo "[container] the host's ports are taken by the first run, so ${CONTAINER_NAME} got others: ${CONTAINER_ENGINE} port ${CONTAINER_NAME}" >&2
+  fi
 
   for mount in ${CONTAINER_MOUNTS}; do
     docker_args+=(-v "${mount}")

@@ -219,6 +219,18 @@ class Daemon(Base):
         p, calls = self.sandbox("run", "true", extra={"ENGINE_HAVE": "app-dev app-dev-nix"})
         self.assertEqual(self.names(calls), ["app-dev-2-nix", "app-dev-2"])
 
+    def test_a_later_run_lets_the_engine_choose_the_host_port(self):
+        p, calls = self.sandbox("run", "true", config="CONTAINER_PORTS=8006 8080:80\n",
+                                extra={"ENGINE_HAVE": "app-dev"})
+        main = self.main_of(calls)
+        self.assertEqual(re.findall(r"(?<= -p )\S+(?= -)", main), ["8006", "8080:80"], main)
+        self.assertIn("docker port app-dev-2", p.stderr)
+
+    def test_the_first_run_keeps_the_host_port(self):
+        p, calls = self.sandbox("run", "true", config="CONTAINER_PORTS=8006\n")
+        self.assertEqual(re.findall(r"(?<= -p )\S+(?= -)", self.main_of(calls)), ["8006:8006"])
+        self.assertNotIn("docker port", p.stderr)
+
     def test_the_home_is_home_agent_whatever_the_repo_is_called(self):
         main = self.main_run()
         self.assertIn("-e HOME=/home/agent ", main)
