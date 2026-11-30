@@ -691,7 +691,10 @@ class Check(InARepo):
                          "a missing page is check_assumptions's to refuse")
 
     RULES = "<script>fetch('/artefact-state/a1.html', {body: JSON.stringify({verdict: 'refuted', answer: 'x'})})</script>"
-    PAGE = "<button>decide</button><script>b.addEventListener('click', f)</script>" + RULES
+    # The template's Confirm and Refute buttons, each used by the script: the buttons that send a ruling.
+    SEND = ('<button id="dfs-confirm">Confirm</button><button id="dfs-refute">Refute</button>'
+            "<script>$('dfs-confirm').addEventListener('click', f);$('dfs-refute').addEventListener('click', f)</script>")
+    PAGE = SEND + RULES
 
     def test_a_hypothesis_must_name_an_interactive_artefact(self):
         def hyp(ref):
@@ -710,14 +713,24 @@ class Check(InARepo):
                      "<button onclick=\"go()\">x</button>",
                      "<script>var b = document.createElement('button');"
                      "b.addEventListener('click', f)</script>"):
-            self.assertEqual(self.assumed(hyp(art), pages={"a1.html": page + self.RULES}), "", page)
+            self.assertEqual(self.assumed(hyp(art), pages={"a1.html": page + self.SEND + self.RULES}), "", page)
         # a page that can be operated and can rule, but has nothing to press to send the ruling, cannot stand alone
         for page in ("<textarea id=a></textarea><script>a.addEventListener('input', f)</script>",
                      "<details>x</details><script>d.addEventListener('toggle', f)</script>",
                      "<!-- <button>Send</button> --><textarea id=a></textarea><script>a.addEventListener('input', f)</script>"):
             self.assertIn("no submit button", self.assumed(hyp(art), pages={"a1.html": page + self.RULES}), page)
         self.assertEqual(self.assumed(hyp(art), pages={"a1.html": "<input type=submit value=Send>"
-                                                        "<script>a.addEventListener('click', f)</script>" + self.RULES}), "")
+                                                        "<script>a.addEventListener('click', f)</script>" + self.SEND + self.RULES}), "")
+        # buttons that only pick an option are not buttons that send: nothing on the page sends the ruling
+        pick = ('<button id="a">Option A</button><button id="b">Option B</button>'
+                "<script>a.addEventListener('click', f);b.addEventListener('click', f)</script>")
+        for page in (pick,
+                     # a send button in a comment, or never used by the script, is not one
+                     pick + "<!-- " + self.SEND + " -->",
+                     pick + '<button id="dfs-confirm">Confirm</button><button id="dfs-refute">Refute</button>',
+                     # one of the two is not enough
+                     pick + '<button id="dfs-confirm">Confirm</button><script>$("dfs-confirm").onclick=f</script>'):
+            self.assertIn("none that sends a ruling", self.assumed(hyp(art), pages={"a1.html": page + self.RULES}), page)
         # a page the reader can operate that cannot rule on its node is a picture of a decision
         for page in ("<button onclick=\"go()\">x</button>",
                      "<button onclick=\"go()\">x</button><script>fetch('/artefact-state/a1.html', "
