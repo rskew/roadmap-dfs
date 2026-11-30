@@ -11,7 +11,9 @@
   caption: a drawing the reader switches between options beats paragraphs.
   The answer form at the end is the one shared part. Keep it as it is and edit only its
   options (replace the two placeholder ones: a page that keeps them is refused); it is
-  what posts the author's answer or ruling. The drawing rules (.dg, .box, .link) are in
+  what posts the author's answer or ruling.
+  Its buttons (dfs-send, dfs-confirm, dfs-refute) are the ones the commit and the log look for:
+  a page whose only buttons pick an option is refused. The drawing rules (.dg, .box, .link) are in
   _TEMPLATE.html: copy them if the page draws boxes and arrows.
   SELF-CONTAINED: no CDN, no fonts, no fetch but the form's own to /artefact-state (the
   web page serves the page sandboxed, scripts allowed, the network off).

@@ -961,12 +961,26 @@ def has_submit_button(page):
     return bool(SUBMIT_BUTTON.search(_COMMENT.sub("", page)))
 
 
+# Any button is not a send button: a page's own buttons may only pick an option. The button that
+# sends is the one the template's answer form carries, found by its id.
+SEND_ID = "dfs-send"
+RULE_IDS = ("dfs-confirm", "dfs-refute")
+
+
+def has_send_button(page, ids):
+    """Whether every id is a `<button id=...>` outside HTML comments that the page's script
+    also uses (a second mention of the id), so the button is wired to something."""
+    live = _COMMENT.sub("", page)
+    return all(re.search(r"<button\b[^>]*\bid\s*=\s*[\"']?%s\b" % re.escape(i), live, re.I)
+               and live.count(i) >= 2 for i in ids)
+
+
 def can_answer(page):
     """Whether a page has a form that records an answer to a raise: a control, a handler,
     a submit button, and the route and field the answer is posted with."""
     return ("/artefact-state/" in page and bool(re.search(r"\banswer\b", page))
             and bool(CONTROL.search(page)) and bool(HANDLER.search(page))
-            and has_submit_button(page))
+            and has_submit_button(page) and has_send_button(page, (SEND_ID,)))
 
 
 # ⚠ In the logs of 2026-10-09 to 2026-10-28, 25 of 97 `review · issues` and 4 of 14
@@ -1015,9 +1029,10 @@ def append_log(task, kind, args=(), body="", at=None):
                          "decisions the author chooses between" % page)
     if page and not can_answer(dfs_paths.artefact_file(page).read_text(errors="replace")):
         raise ValueError("the raise says to answer with %s, which cannot answer: the page needs a form, "
-                         "a control, a submit button and a handler that POSTs {answer: <text>} to "
-                         "/artefact-state/<its file name> (templates/_TEMPLATE_ANSWER.html's "
-                         "answer form does)" % page)
+                         "a control, a submit button (a <button id=\"dfs-send\"> that the script uses: "
+                         "buttons that only pick an option do not send) and a handler that POSTs "
+                         "{answer: <text>} to /artefact-state/<its file name> "
+                         "(templates/_TEMPLATE_ANSWER.html's answer form does)" % page)
     if kind == "review" and args[:1] == ["issues"]:
         seen = load(task)
         if incomplete(seen) is None and not open_raises(seen):

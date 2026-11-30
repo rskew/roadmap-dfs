@@ -382,8 +382,8 @@ class Web(unittest.TestCase):
     def put_artefact(self, name="0a1b2c.html", title="How the limiter is wired"):
         d = self.root / ".dfs" / "artefacts"
         d.mkdir(parents=True, exist_ok=True)
-        (d / name).write_text("<!doctype html><title>%s</title><p>hello</p><button id=send>Send</button><script>"
-                              "send.addEventListener('click', () => "
+        (d / name).write_text("<!doctype html><title>%s</title><p>hello</p><button id=dfs-send>Send</button><script>"
+                              "document.getElementById('dfs-send').addEventListener('click', () => "
                               "fetch('/artefact-state/%s', {body: JSON.stringify({answer: 'x'})}))</script>"
                               % (title, name))
         (d / "_TEMPLATE.html").write_text("<title>template</title>")
@@ -559,6 +559,16 @@ class Web(unittest.TestCase):
             "<script>document.getElementById('a').addEventListener('input', function () {})</script>")
         with self.assertRaisesRegex(ValueError, "submit button"):
             dfs_tree.append_log("W1", "raise", (), "Which?\nAnswer with: .dfs/artefacts/nobutton.html")
+        # Buttons that only pick an option are not the button that sends the answer.
+        picks = ("<textarea id=a></textarea><button id=x>Option A</button><button id=y>Option B</button>"
+                 "<script>x.addEventListener('click', f);y.addEventListener('click', f);"
+                 "fetch('/artefact-state/pick.html', {body: JSON.stringify({answer: 'x'})})</script>")
+        for name, page in (("pick.html", picks),
+                           ("incomment.html", picks + "<!-- <button id=dfs-send>Send</button> $('dfs-send').onclick=f -->"),
+                           ("unused.html", picks + "<button id=dfs-send>Send</button>")):
+            (self.root / ".dfs" / "artefacts" / name).write_text(page)
+            with self.assertRaisesRegex(ValueError, "do not send"):
+                dfs_tree.append_log("W1", "raise", (), "Which?\nAnswer with: .dfs/artefacts/%s" % name)
         dfs_tree.append_log("W1", "raise", (), "Which?\nAnswer with: .dfs/artefacts/0a1b2c.html")
         # The template's own options are placeholders: the author would send one as their answer.
         shutil.copy(Path(__file__).resolve().parent.parent / "templates" / "_TEMPLATE_ANSWER.html",

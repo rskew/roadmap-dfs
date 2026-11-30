@@ -43,8 +43,9 @@ edited log line or a rewritten determination erases what the author reviews. So:
       Hypothesis naming no interactive artefact: a `.dfs/artefacts/<name>.html` that
       exists and has an input, button, select, textarea or details with a handler
       (addEventListener or onclick and the like) answering it, a submit button (a
-      `<button>` or `<input type="submit">` outside an HTML comment) and a verdict posted to
-      `/artefact-state/` (`check_assumptions`).
+      `<button>` or `<input type="submit">` outside an HTML comment), the template's
+      `dfs-confirm` and `dfs-refute` buttons used by its script (buttons that only pick an
+      option do not send) and a verdict posted to `/artefact-state/` (`check_assumptions`).
       A node already at HEAD is judged as committed, and a merge commit judges none
       (the other branch's commits were judged there)
     - a task file or an archive HEAD holds, deleted (the limit case of the two
@@ -574,6 +575,10 @@ def check_assumptions(task, text, head, read, archive="", head_archive=""):
                 why.append("%s has no submit button (a <button> or an <input type=\"submit\"> "
                            "outside an HTML comment), so the author cannot send a ruling from it: "
                            "templates/_TEMPLATE_ANSWER.html's Confirm and Refute buttons do" % name)
+            elif not dfs_tree.has_send_button(page, dfs_tree.RULE_IDS):
+                why.append("%s has buttons but none that sends a ruling: it needs <button id=\"dfs-confirm\"> "
+                           "and <button id=\"dfs-refute\"> that its script uses (buttons that only pick "
+                           "an option do not send), as templates/_TEMPLATE_ANSWER.html's do" % name)
             else:
                 break
         else:
