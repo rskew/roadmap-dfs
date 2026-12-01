@@ -684,7 +684,7 @@ const FLOWS = {
     await page.evaluate(() => { location.hash = "#/chats"; });
     await page.waitForSelector("[data-act=chat][data-scope=project]");
     await page.click("[data-act=chat][data-scope=project]"); await page.waitForSelector("#chat[open]");
-    assert(await page.isVisible("#chat-form .attach button"), "the chat box has an Attach button");
+    assert(await page.isVisible("#chat-form .attach button"), "the chat box has a paperclip button");
     const box = () => page.inputValue("#chat-input");
     const refs = () => box().then(v => (v.match(/!\[[^\]]*\]\(\.dfs\/artefacts\/[0-9a-f-]+\.png\)/g) || []).length);
     await page.fill("#chat-input", "Look at this:");
@@ -711,7 +711,12 @@ const FLOWS = {
     await page.waitForFunction(() => /is not a picture/.test(document.querySelector("#toast").textContent));
     same(await box(), before, "a file that is not a picture is not attached");
     const room = await page.evaluate(() => { const f = document.querySelector("#chat-form").getBoundingClientRect(); return f.bottom <= innerHeight + 1 && f.width <= innerWidth + 1; });
-    assert(room, "the box with its Attach bar fits the phone's screen");
+    assert(room, "the box with its paperclip fits the phone's screen");
+    const row = await page.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), c = r("#chat-form .attach button"), x = r("#chat-send"), t = r("#chat-input");
+      return { sameRow: Math.abs((c.top + c.bottom) / 2 - (x.top + x.bottom) / 2) < 4 || (c.top < x.bottom && c.bottom > x.top), before: c.right <= x.left + 1, after: c.left >= t.right - 1, high: c.height, send: x.height, form: r("#chat-form").height, text: t.height }; });
+    assert(row.sameRow && row.before && row.after, "the paperclip sits beside Send on the box's row: " + JSON.stringify(row));
+    assert(row.form < row.text + 40, "the Attach line is gone: the form is no taller than the box and its padding: " + JSON.stringify(row));
+    assert(!await page.$("#chat-form .attach .hint"), "the chat's attach has no hint line");
     if (process.env.DFS_SHOT) await page.screenshot({ path: process.env.DFS_SHOT });
     await page.click("#chat-send");
     await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.you a.chatimg img").length === 3);
