@@ -513,6 +513,9 @@ class Flows(unittest.TestCase):
     def test_prose_is_drawn_as_markdown_and_stays_inert(self):
         self.flow("richtext")
 
+    def test_a_chat_reply_draws_tables_headings_quotes_and_italics(self):
+        self.flow("chat_markdown")
+
     def test_a_slow_read_shows_loading_and_clears_it(self):
         self.flow("loading")
 
