@@ -398,6 +398,15 @@ a.shot { display: block; margin: var(--s2) 0; } a.shot img { display: block; max
 .msg.wait, .msg.note, .msg.prompt { color: var(--muted); }
 pre { margin: var(--s2) 0; padding: var(--s2) var(--s3); background: var(--paper); border: var(--rule) solid var(--line); overflow-x: auto; font-size: var(--fs-small); white-space: pre; }
 ul.md, ol.md { margin: var(--s1) 0; padding-left: 1.4em; white-space: normal; } ul.md li, ol.md li { margin: 0 0 2px; overflow-wrap: anywhere; }
+.msg .what table.md, .msg .what blockquote.md, .msg .what h4.md, .msg .what hr.md { white-space: normal; }
+.mdtable { max-width: 100%; margin: var(--s2) 0; overflow-x: auto; }
+table.md { border-collapse: collapse; font-size: var(--fs-small); }
+table.md th, table.md td { padding: var(--s1) var(--s2); border: var(--rule) solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; white-space: normal; }
+table.md th { background: var(--paper); font-weight: 700; }
+table.md .r { text-align: right; } table.md .c { text-align: center; }
+h4.md { margin: var(--s2) 0 var(--s1); font-size: 1em; font-weight: 700; }
+blockquote.md { margin: var(--s2) 0; padding: 0 var(--s3); border-left: var(--rule-status) solid var(--line); color: var(--muted); white-space: pre-wrap; }
+hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line); }
 .msg pre { margin: var(--s2) 0; padding: var(--s2) var(--s3); background: var(--paper); border: var(--rule) solid var(--line); overflow-x: auto; font-size: var(--fs-small); white-space: pre; }
 /* "Newest": a zero-height row stuck to the bottom of the log, so its button floats just above the input; shown only while scrolled away from the end. */
 .chat-newest { position: sticky; bottom: 0; height: 0; text-align: center; pointer-events: none; }
@@ -1587,8 +1596,8 @@ function rich(text) {
     return `<a class="art" href="${href}">${alt || esc(a.title)}</a>`;
   });
 }
-/* Prose is markdown as the task files and chat replies write it: fenced blocks, `code`, **bold**,
-   [text](https://url) and "-"/"1." lists. Text is escaped before any markup is added, so nothing
+/* Prose is markdown as the task files and chat replies write it: fenced blocks, `code`, **bold**, *italic*,
+   [text](https://url), "-"/"1." lists, pipe tables, `#` headings, `>` quotes and rules. Text is escaped before any markup is added, so nothing
    the file holds can become an element; the markup that comes out is only what is made here.
    Known limits, kept for simplicity: nothing nests (a `code` span inside **bold** or inside a link's
    text is not drawn as one); a link's URL ends at its first ")", so one with parentheses is cut; and
@@ -1597,19 +1606,57 @@ function inline(text) {
   return String(text).split(/(`[^`\n]+`)/).map((part, i) => i % 2
     ? `<code>${esc(part.slice(1, -1))}</code>`
     : rich(part).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+        .replace(/(^|[^*\w])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![*\w])/g, "$1<i>$2</i>")
         .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)"<]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')).join("");
 }
-function lists(text) {                   // list lines become <ul>/<ol>; the rest is inline text, newlines kept
+/* Block lines: a pipe table (header row, a `|---|:-:|` row, body rows), a `#` heading, `>` quote lines and a rule
+   (`---`, `***`) are drawn as elements; list lines become <ul>/<ol>; any other line is inline text, newlines kept.
+   Every cell and line goes through inline(), so it is escaped first, as everything else here is. A cell holding a
+   pipe writes it `\|`. A table is only one when the row under the header is a separator with as many cells as the header. */
+const tableCells = line => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
+const tableSep = cells => cells.length > 0 && cells.every(c => /^:?-+:?$/.test(c));
+function mdTable(head, sep, rows) {
+  const al = sep.map(c => c.startsWith(":") ? (c.endsWith(":") ? " class=\"c\"" : " class=\"l\"") : c.endsWith(":") ? " class=\"r\"" : "");
+  const cell = (tag, c, i) => `<${tag}${al[i] || ""}>${inline(c)}</${tag}>`;
+  const row = (tag, cells) => `<tr>${head.map((_, i) => cell(tag, cells[i] || "", i)).join("")}</tr>`;
+  return `<div class="mdtable"><table class="md"><thead>${row("th", head)}</thead>${rows.length ? `<tbody>${rows.map(r => row("td", r)).join("")}</tbody>` : ""}</table></div>`;
+}
+function lists(text) {
   const out = []; let open = "";
   const close = () => { if (open) out.push(`</${open}>`); open = ""; };
-  text.split("\n").forEach((line, i, all) => {
-    const m = line.match(/^\s*(?:([-*])|\d+[.)])\s+(\S.*)$/);
-    if (m) {
+  // A block (table, heading, quote, rule) has its own margins: the newlines of the text before it, and the blank lines after it, would only double them.
+  let after = false;
+  const block = html => { close(); while (out.length && /\n$/.test(out[out.length - 1])) out.push(out.pop().replace(/\n+$/, "")); out.push(html); after = true; };
+  const all = text.split("\n");
+  for (let i = 0; i < all.length; i++) {
+    const line = all[i], last = i === all.length - 1;
+    if (after && !line.trim()) continue;
+    after = false;
+    if (line.includes("|") && i + 1 < all.length) {
+      const head = tableCells(line), sep = tableCells(all[i + 1]);
+      if (all[i + 1].includes("-") && tableSep(sep) && sep.length === head.length) {
+        const rows = [];
+        let j = i + 2;
+        while (j < all.length && all[j].trim() && all[j].includes("|")) rows.push(tableCells(all[j++]));
+        block(mdTable(head, sep, rows)); i = j - 1;
+        continue;
+      }
+    }
+    let m;
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { block(`<hr class="md">`); continue; }
+    if ((m = line.match(/^\s{0,3}#{1,6}\s+(\S.*?)(?:\s+#+)?\s*$/))) { block(`<h4 class="md">${inline(m[1])}</h4>`); continue; }
+    if (/^\s{0,3}>/.test(line)) {
+      const quote = [];
+      while (i < all.length && /^\s{0,3}>/.test(all[i])) quote.push(all[i++].replace(/^\s{0,3}>\s?/, ""));
+      i--; block(`<blockquote class="md">${quote.map(inline).join("\n")}</blockquote>`);
+      continue;
+    }
+    if ((m = line.match(/^\s*(?:([-*])|\d+[.)])\s+(\S.*)$/))) {
       const tag = m[1] ? "ul" : "ol";
       if (open !== tag) { close(); open = tag; out.push(`<${tag} class="md">`); }
       out.push(`<li>${inline(m[2])}</li>`);
-    } else { close(); out.push(inline(line) + (i < all.length - 1 ? "\n" : "")); }
-  });
+    } else { close(); out.push(inline(line) + (last ? "" : "\n")); }
+  }
   close();
   return out.join("");
 }
@@ -1619,7 +1666,7 @@ function md(raw) {
     ? `<pre>${esc(part.replace(/\n$/, ""))}</pre>`
     : lists(part.replace(i > 0 ? /^\n/ : /^$/, "").replace(i < parts.length - 1 ? /\n$/ : /^$/, ""))).join("");
 }
-const hasBlock = html => /<(pre|ul|ol)[ >]/.test(html);
+const hasBlock = html => /<(pre|ul|ol|table|h4|blockquote|hr)[ >]/.test(html);
 /* The artefacts a task names are previewed: a screenshot as itself, a page as its first screen in a
    sandboxed frame scaled to the card (the server's CSP holds it to its own state route, as when opened), tap for the
    whole. */

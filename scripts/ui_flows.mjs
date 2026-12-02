@@ -560,6 +560,34 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // An agent's reply is markdown: a pipe table is drawn as a table (aligned, scrolling on a phone), with headings, quotes,
+  // rules and italics; what the reply holds can never become an element.
+  async chat_markdown(b) {
+    const { page, errors } = await open(b, PHONE);
+    const reply = "## Status\n\nSome *italic* and **bold** text.\n\n| Task | Open | Note |\n|:--|--:|:-:|\n| W9 | 2 | `x\\|y` |\n| <script>window.hacked=1</script> | 10 |\n\n> quoted\n\n---\n- last";
+    const state = { messages: [{ role: "you", text: "status?" }, { role: "agent", text: reply }], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "claude" };
+    await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
+    await task(page, "W9");
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    const msg = page.locator("#chat-log .msg.agent .what");
+    await msg.locator("table.md").waitFor();
+    same(await msg.locator("table.md th").allTextContents(), ["Task", "Open", "Note"], "the header cells");
+    same(await msg.locator("table.md tbody tr").count(), 2, "the body rows");
+    same(await msg.locator("table.md tbody tr").first().locator("td").allTextContents(), ["W9", "2", "x|y"], "a row's cells, an escaped pipe kept");
+    same(await msg.locator("table.md tbody tr").nth(1).locator("td").count(), 3, "a short row is padded to the header");
+    same(await msg.locator("table.md th").nth(1).evaluate(e => getComputedStyle(e).textAlign), "right", "a `--:` column is right-aligned");
+    assert((await msg.textContent()).includes("<script>window.hacked=1</script>"), "markup in a cell is shown, not run");
+    assert(!(await page.evaluate(() => window.hacked || document.querySelector("#chat-log script"))), "and never becomes an element");
+    same(await msg.locator("h4.md").textContent(), "Status", "heading");
+    same(await msg.locator("i").textContent(), "italic", "italic");
+    same(await msg.locator("blockquote.md").textContent(), "quoted", "quote");
+    same(await msg.locator("hr.md").count(), 1, "rule");
+    same(await msg.locator("ul.md li").count(), 1, "the list after the rule");
+    const w = await page.evaluate(() => { const l = document.querySelector("#chat-log"); return [l.scrollWidth, l.clientWidth]; });
+    assert(w[0] <= w[1], "the table does not widen the log: " + w);
+    same(errors, [], "no page errors");
+  },
+
   // A chat can be given a title, in its header: it is saved when Enter is pressed, drawn in the list of chats, and the list
   // can be filtered by it, so a chat is found by what it is for.
   async chat_title(b) {
