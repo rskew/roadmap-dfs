@@ -564,7 +564,7 @@ const FLOWS = {
   // rules and italics; what the reply holds can never become an element.
   async chat_markdown(b) {
     const { page, errors } = await open(b, PHONE);
-    const reply = "## Status\n\nSome *italic* and **bold** text.\n\n| Task | Open | Note |\n|:--|--:|:-:|\n| W9 | 2 | `x\\|y` |\n| <script>window.hacked=1</script> | 10 |\n\n> quoted\n\n---\n- last";
+    const reply = "## Status\n\nSome *italic*, _under_ and **bold** text, and [a link](https://example.com/*b*).\n\n| Task | Open | Note |\n|:--|--:|:-:|\n| W9 | 2 | `x\\|y` |\n| <script>window.hacked=1</script> | 10 |\n\n> quoted\n\n---\n- last";
     const state = { messages: [{ role: "you", text: "status?" }, { role: "agent", text: reply }], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "claude" };
     await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
     await task(page, "W9");
@@ -579,7 +579,8 @@ const FLOWS = {
     assert((await msg.textContent()).includes("<script>window.hacked=1</script>"), "markup in a cell is shown, not run");
     assert(!(await page.evaluate(() => window.hacked || document.querySelector("#chat-log script"))), "and never becomes an element");
     same(await msg.locator("h4.md").textContent(), "Status", "heading");
-    same(await msg.locator("i").textContent(), "italic", "italic");
+    same(await msg.locator("i").allTextContents(), ["italic", "under"], "italic, in both forms; a * in a link's URL is not one");
+    same(await msg.locator("a[href='https://example.com/*b*']").textContent(), "a link", "a link whose URL holds *b* is still a link");
     same(await msg.locator("blockquote.md").textContent(), "quoted", "quote");
     same(await msg.locator("hr.md").count(), 1, "rule");
     same(await msg.locator("ul.md li").count(), 1, "the list after the rule");

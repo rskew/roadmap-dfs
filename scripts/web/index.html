@@ -1599,14 +1599,24 @@ function rich(text) {
 /* Prose is markdown as the task files and chat replies write it: fenced blocks, `code`, **bold**, *italic*,
    [text](https://url), "-"/"1." lists, pipe tables, `#` headings, `>` quotes and rules. Text is escaped before any markup is added, so nothing
    the file holds can become an element; the markup that comes out is only what is made here.
+   *italic* and _italic_ are both drawn (the `_` form only between non-word characters, so snake_case stays as it is),
+   never inside a link's URL.
    Known limits, kept for simplicity: nothing nests (a `code` span inside **bold** or inside a link's
-   text is not drawn as one); a link's URL ends at its first ")", so one with parentheses is cut; and
-   md() splits on every triple backtick, so a stray inline one flips the rest of the text into a block. */
+   text is not drawn as one); a link's URL ends at its first ")", so one with parentheses is cut;
+   md() splits on every triple backtick, so a stray inline one flips the rest of the text into a block;
+   and a setext heading (`Title` over a `---` line) is drawn as the text and a rule, not a heading: only `#` headings are. */
+/* Whether the text at `at` is inside a link's URL, `[a](...)`, or inside an element's tag (an artefact link's href or alt),
+   where a `*` or `_` is part of the address and not a mark. */
+const inMarkup = (s, at) => {
+  const url = s.lastIndexOf("](", at), tag = s.lastIndexOf("<", at);
+  return (url >= 0 && !s.slice(url, at).includes(")")) || (tag >= 0 && !s.slice(tag, at).includes(">"));
+};
 function inline(text) {
   return String(text).split(/(`[^`\n]+`)/).map((part, i) => i % 2
     ? `<code>${esc(part.slice(1, -1))}</code>`
     : rich(part).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
-        .replace(/(^|[^*\w])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![*\w])/g, "$1<i>$2</i>")
+        .replace(/(^|[^*\w])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![*\w])/g, (m, pre, body, off, all) => inMarkup(all, off + pre.length) ? m : `${pre}<i>${body}</i>`)
+        .replace(/(^|[^_\w])_([^\s_](?:[^_\n]*[^\s_])?)_(?![_\w])/g, (m, pre, body, off, all) => inMarkup(all, off + pre.length) ? m : `${pre}<i>${body}</i>`)
         .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)"<]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')).join("");
 }
 /* Block lines: a pipe table (header row, a `|---|:-:|` row, body rows), a `#` heading, `>` quote lines and a rule
@@ -1616,7 +1626,7 @@ function inline(text) {
 const tableCells = line => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
 const tableSep = cells => cells.length > 0 && cells.every(c => /^:?-+:?$/.test(c));
 function mdTable(head, sep, rows) {
-  const al = sep.map(c => c.startsWith(":") ? (c.endsWith(":") ? " class=\"c\"" : " class=\"l\"") : c.endsWith(":") ? " class=\"r\"" : "");
+  const al = sep.map(c => c.endsWith(":") ? (c.startsWith(":") ? " class=\"c\"" : " class=\"r\"") : "");
   const cell = (tag, c, i) => `<${tag}${al[i] || ""}>${inline(c)}</${tag}>`;
   const row = (tag, cells) => `<tr>${head.map((_, i) => cell(tag, cells[i] || "", i)).join("")}</tr>`;
   return `<div class="mdtable"><table class="md"><thead>${row("th", head)}</thead>${rows.length ? `<tbody>${rows.map(r => row("td", r)).join("")}</tbody>` : ""}</table></div>`;
