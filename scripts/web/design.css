@@ -95,6 +95,8 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 var(--fs-body)/1.5 var(--font); letter-spacing: var(--track-body); }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; letter-spacing: inherit; }
+/* pressed: held down, any button (and a row that opens, a choice, a link under a card) takes the --sel fill, so a press always shows; the tap flash is off above. `.pressed` is the same look at rest, for design.html. */
+:is(button:not(:disabled), summary, .seg label, a.from):is(:active, .pressed) { background: var(--sel); }
 :is(button, a, textarea, input, select):focus-visible { outline: var(--rule) solid var(--ink); outline-offset: 3px; }
 .muted { color: var(--muted); }
 .cap { font-size: var(--fs-label); font-weight: 500; letter-spacing: var(--track-label); color: var(--muted); }
@@ -108,8 +110,7 @@ a.btn { color: var(--ink); text-decoration: none; }
 .btn.primary { background: var(--ink); color: var(--paper); }
 .btn.danger { border-color: var(--attention); color: var(--attention); }
 .btn:disabled { opacity: .45; }
-.btn:not(:disabled):active { background: var(--sel); }
-.btn.primary:not(:disabled):active { opacity: .85; background: var(--ink); }
+.btn.primary:not(:disabled):is(:active, .pressed) { opacity: .85; background: var(--ink); }
 /* a button that is only words: the bar's, the sheet's */
 .textbtn { min-height: var(--hit); display: inline-flex; align-items: center; padding: 0 var(--s1); font-size: calc(14px * var(--z)); font-weight: 500; letter-spacing: .08em; }
 .textbtn:disabled { color: var(--muted); opacity: .45; cursor: default; }
