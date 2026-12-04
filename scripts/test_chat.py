@@ -2031,11 +2031,24 @@ class ClaudeActivity(unittest.TestCase):
         os.utime(home / ".claude" / "projects" / "p" / "sid1.jsonl", (time.time() - 30, time.time() - 30))
         self.addCleanup(os.environ.__setitem__, "HOME", os.environ["HOME"])
         os.environ["HOME"] = str(home)
-        got = dfs_chat.activity("sid1", "claude", self.t0)
+        began = time.time() - 100   # the records are stamped later than this, so they count as this turn's
+        got = dfs_chat.activity("sid1", "claude", began)
         self.assertEqual((got["tool"], got["running"]), ("Bash", True))
         self.assertTrue(30 <= got["quiet"] < 40)
-        self.assertEqual(dfs_chat.activity("nope", "claude", self.t0), None)
-        self.assertIsNone(dfs_chat.activity("sid1", "codex", self.t0), "a claude transcript is not codex's record")
+        self.assertEqual(dfs_chat.activity("nope", "claude", began), None)
+        self.assertIsNone(dfs_chat.activity("sid1", "codex", began), "a claude transcript is not codex's record")
+
+    def test_quiet_never_counts_from_before_the_turn_began(self):
+        self.write(self.call(1, "a", "Bash", {"command": "ls"}))
+        home = self.dir / "home"
+        (home / ".claude" / "projects" / "p").mkdir(parents=True)
+        old = home / ".claude" / "projects" / "p" / "sid1.jsonl"
+        shutil.copy(self.path, old)
+        os.utime(old, (time.time() - 7200, time.time() - 7200))   # a resumed chat: the record is two hours old
+        self.addCleanup(os.environ.__setitem__, "HOME", os.environ["HOME"])
+        os.environ["HOME"] = str(home)
+        got = dfs_chat.activity("sid1", "claude", time.time() - 12)
+        self.assertTrue(12 <= got["quiet"] < 20, got)
 
 
 class OtherAgentsActivity(unittest.TestCase):
@@ -2155,9 +2168,21 @@ class OtherAgentsActivity(unittest.TestCase):
             os.utime(path, (time.time() - 30, time.time() - 30))
         self.opencode((1, [{"type": "tool", "name": "read", "state": {"status": "running", "input": {"filePath": "/w/a"}}}]))
         for sid, agent, tool in (("sidc", "codex", "exec_command"), ("sidk", "kiro", "read_file"), ("ses_1", "opencode", "read")):
-            got = dfs_chat.activity(sid, agent, self.t0)
+            got = dfs_chat.activity(sid, agent, time.time() - 100)
             self.assertEqual((agent, got["tool"], got["calls"]), (agent, tool, 1))
             self.assertTrue(20 <= got["quiet"] < 40, got)
+
+    def test_quiet_never_counts_from_before_the_turn_began_for_a_store_agent(self):
+        kr = self.jsonl(".kiro/sessions/b/sidk/messages.jsonl", [self.kr(1, "tool_call", "t", toolName="read_file", args={})])
+        os.utime(kr, (time.time() - 7200, time.time() - 7200))
+        self.opencode((1, [{"type": "tool", "name": "read", "state": {"status": "running", "input": {}}}]))
+        db = sqlite3.connect(self.dir / ".local" / "share" / "opencode" / "opencode.db")
+        db.execute("update session_v2 set time_updated = ?", (int((time.time() - 7200) * 1000),))
+        db.commit()
+        db.close()
+        for sid, agent in (("sidk", "kiro"), ("ses_1", "opencode")):
+            got = dfs_chat.activity(sid, agent, time.time() - 12)
+            self.assertTrue(12 <= got["quiet"] < 20, (agent, got))
 
     def test_an_agent_with_no_tool_call_this_turn_has_only_the_quiet_time(self):
         kr = self.jsonl(".kiro/sessions/b/sidk/messages.jsonl", [self.kr(1, "tool_call", "t", toolName="read_file", args={})])

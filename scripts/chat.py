@@ -610,8 +610,10 @@ def opencode_activity(sid, since):
 
 def activity(sid, agent, since):
     """What the agent answering a turn begun at `since` is doing, for the status under "Working on it": {tool, target,
-    calls, running} for the latest tool call, with `quiet`, the seconds since the transcript last changed. Without a tool
-    call this turn (or an agent whose record cannot be read) it is just `quiet`; None when nothing has been written yet."""
+    calls, running} for the latest tool call, with `quiet`, the seconds since the transcript last changed. `quiet` never
+    counts from before the turn began: a resumed chat's record may be hours old and the agent slow to write its first
+    line, so it is capped at the seconds since `since`. Without a tool call this turn (or an agent whose record cannot
+    be read) it is just `quiet`; None when nothing has been written yet."""
     changed = transcript_mtime(sid, agent)
     if changed is None:
         return None
@@ -621,7 +623,8 @@ def activity(sid, agent, since):
         path = transcript_file(sid, agent)
         reader = dict(claude=claude_activity, codex=codex_activity, kiro=kiro_activity).get(agent)
         found = reader(path, since) if reader and path else None
-    return dict(found or {}, quiet=max(0, int(time.time() - changed)))
+    now = time.time()
+    return dict(found or {}, quiet=max(0, int(now - max(changed, since))))
 
 
 def codex_result(lines, sid=""):
