@@ -400,6 +400,11 @@ def check_shape(task, text, archive="", tag="", whole=None, logtext=""):
                     elif i not in below:
                         bad.append("%s says Prunes %s, which is not below %s, the node the "
                                    "correction at %s corrected" % (nd["id"], i, corrected, c))
+                    elif i in dfs_tree.lineage(w, nd["id"]):
+                        bad.append("%s says Prunes %s, which is %s: the node that carries a "
+                                   "correction out cannot cut itself or an ancestor of itself"
+                                   % (nd["id"], i, "itself" if i == nd["id"]
+                                      else "an ancestor of it"))
                 if not ids:
                     bad.append("%s says Prunes with no node id" % nd["id"])
     raises = {e["ts"] for e in w["log"] if e["kind"] == "raise"}

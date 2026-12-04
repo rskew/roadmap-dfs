@@ -129,6 +129,23 @@ class Derivation(unittest.TestCase):
         # W1.5 is live but waits under a refuted node: only Prunes frees the task of it.
         self.assertEqual({n["id"] for n in dfs_tree.frontier(t)}, {"W1.6", "W1.7"})
 
+    def test_the_carrying_node_cannot_prune_itself_or_an_ancestor_of_itself(self):
+        # W1.1 is refuted, the author corrects it to confirmed, and W1.2 (under it) carries that out.
+        # Were W1.2 or its parent W1.3 cut by its own Prunes, the work would be pruned and the task would read as done.
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n"
+        for prunes in ("W1.2", "W1.3", "W1.2, W1.3"):
+            t = self.t(node(1, "refuted"), node(3, "confirmed", 1),
+                       node(2, parent=3, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: %s\n" % prunes),
+                       log=log)
+            self.assertEqual(dfs_tree.effective(t)[1], set(), prunes)
+            self.assertEqual({n["id"] for n in dfs_tree.frontier(t)}, {"W1.2"}, prunes)
+            self.assertNotEqual(dfs_tree.status_of(t)[0], "done", prunes)
+        # a node under it that is not on its own path is still cut
+        t = self.t(node(1, "refuted"), node(3, "confirmed", 1), node(4, parent=3),
+                   node(2, parent=3, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.4, W1.2\n"),
+                   log=log)
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.4"})
+
     def test_an_open_node_left_under_a_corrected_refuted_node_holds_the_task_open(self):
         t = self.t(node(1, "confirmed"), node(2, parent=1),
                    log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n")
@@ -724,6 +741,19 @@ class Check(InARepo):
         self.assertIn("not an author's correction", found(task(
             base + node(4, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2\n"),
             "- 2026-09-25T09:00:00Z · backtrack · W1.1\n  thin\n")))
+
+    def test_prunes_refuses_the_carrying_node_itself_and_its_ancestors(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n"
+        base = node(1, "refuted") + node(2, parent=1)
+        def carrier(prunes):
+            return task(base + node(3, parent=2, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: %s\n" % prunes), log)
+        found = lambda text: " | ".join(self.problems(text))
+        self.assertIn("W1.3 says Prunes W1.3, which is itself", found(carrier("W1.3")))
+        self.assertIn("W1.3 says Prunes W1.2, which is an ancestor of it", found(carrier("W1.2")))
+        self.assertIn("cannot cut itself or an ancestor", found(carrier("W1.2, W1.3")))
+        other = task(base + node(3, parent=2, extra="Corrects: 2026-09-25T09:00:00Z\n") + node(4, parent=2)
+                     + node(5, parent=4, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.3\n"), log)
+        self.assertEqual(self.problems(other), [], "a node off its own path may be cut")
 
     def test_a_clean_tree_has_no_problems(self):
         self.assertEqual(self.problems(task(node(1, "confirmed"), )), [])

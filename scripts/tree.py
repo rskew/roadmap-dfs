@@ -1530,6 +1530,16 @@ def descendants(t, nid):
     return out
 
 
+def lineage(t, nid):
+    """`nid` and each of its ancestors, as a set of ids: the path up from a node to the task."""
+    nodes = by_id(t)
+    out = set()
+    while nid in nodes and nid not in out:
+        out.add(nid)
+        nid = nodes[nid]["parent"]
+    return out
+
+
 def keeps(verdict, was):
     """Whether a correction to `verdict` of a node that stands `was` prunes nothing: confirming
     what already stands confirmed only adds the author's words. The one rule, for the
@@ -1627,8 +1637,11 @@ def _effective(t):
         for carrier in t["nodes"]:
             if carrier["fields"].get("Corrects") == c["ts"]:
                 # What the node carrying the correction out names, below the corrected node.
+                # It cannot cut itself or an ancestor of itself: that would cut the very work
+                # that carries the correction out, and the task would read as done.
+                own = lineage(t, carrier["id"])
                 for nid in re.findall(r"[\w@.]+", carrier["fields"].get("Prunes", "")):
-                    if nid in below:
+                    if nid in below and nid not in own:
                         cut.add(nid)
         if c["keeps"]:
             continue
