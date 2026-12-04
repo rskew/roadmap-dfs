@@ -64,6 +64,8 @@
 <p>Only the Pull request link is something the task changed. The run row and the card are navigation to a page,
   and they showed nothing when pressed before the task. Adding them would widen the Goal ("buttons") to
   every link; a card's picture covers the fill, so it would show little.</p>
+<p><b>Wrong if</b> you count a run row or an artefact card as a button, or want every link to show a press.
+  Refute the node then, and the run row and card get the same fill.</p>
 <script>
   var sw = [["s1","d1"],["s2","runs"],["s3","tiles"]];
   sw.forEach(function (p) { document.getElementById(p[0]).onclick = function () {
