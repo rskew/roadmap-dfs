@@ -425,18 +425,27 @@ def iso_time(text):
 
 def tail_records(path):
     """The JSON lines in the last TAIL_BYTES of a transcript file, as dicts, oldest first; none if it cannot be read.
-    A long conversation's transcript is large and a turn's tool calls are at its end, so only that end is read, and a
-    first line cut by the read is dropped."""
-    try:
-        with open(path, "rb") as fh:
-            size = fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, size - TAIL_BYTES))
-            data = fh.read()
-    except OSError:
-        return []
-    lines = data.decode("utf-8", errors="replace").splitlines()
-    if size > TAIL_BYTES:
-        lines = lines[1:]
+    A long conversation's transcript is large and a turn's tool calls are at its end, so only that end is read. A first
+    line cut by the read is dropped (one the read starts exactly at is whole and kept). If one record, such as a big
+    tool result, is larger than the read, so that no whole line is left, the read goes back further, up to 16 times
+    TAIL_BYTES."""
+    window = TAIL_BYTES
+    while True:
+        try:
+            with open(path, "rb") as fh:
+                size = fh.seek(0, os.SEEK_END)
+                start = max(0, size - window)
+                fh.seek(max(0, start - 1))
+                data = fh.read()
+        except OSError:
+            return []
+        cut = start > 0 and data[:1] != b"\n"   # the byte before the read is a newline when the first line is whole
+        lines = data[1:].decode("utf-8", errors="replace").splitlines() if start > 0 else data.decode("utf-8", errors="replace").splitlines()
+        if cut:
+            lines = lines[1:]
+        if lines or start == 0 or window >= 16 * TAIL_BYTES:
+            break
+        window *= 2
     out = []
     for line in lines:
         try:
@@ -450,7 +459,9 @@ def tail_records(path):
 
 def activity_of(calls, answered):
     """{tool, target, calls, running} from a turn's tool calls, oldest first, each (id, tool, target), and the ids that
-    have a result; None when there are none. The latest call is the one shown, and it is `running` when it has no result."""
+    have a result; None when there are none. The latest call is the one shown, and it is `running` when it has no result.
+    `calls` counts only the calls the reader saw: a reader of a transcript sees its last TAIL_BYTES, so a very long turn
+    is undercounted."""
     if not calls:
         return None
     cid, tool, target = calls[-1]

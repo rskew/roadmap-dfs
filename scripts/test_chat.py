@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures" / "kiro"          # output a real kiro-cli 2.27.1 wrote
@@ -2021,6 +2022,22 @@ class ClaudeActivity(unittest.TestCase):
         got = dfs_chat.claude_activity(self.path, self.t0)
         self.assertEqual((got["tool"], got["target"]), ("Bash", "last"))
         self.assertLess(got["calls"], 31)
+
+    def test_a_line_the_read_starts_exactly_at_is_kept(self):
+        one = self.call(1, "a", "Read", {"file_path": "/x"})
+        self.write(one, self.call(2, "b", "Bash", {"command": "ls"}))
+        first = len(json.dumps(one)) + 1
+        with mock.patch.object(dfs_chat, "TAIL_BYTES", self.path.stat().st_size - first):
+            self.assertEqual(len(dfs_chat.tail_records(self.path)), 1)   # the cut is on the line start: the second line is whole
+        with mock.patch.object(dfs_chat, "TAIL_BYTES", self.path.stat().st_size - first + 5):
+            self.assertEqual(len(dfs_chat.tail_records(self.path)), 1)   # the cut is inside the first line: it is dropped
+
+    def test_a_record_bigger_than_the_read_does_not_hide_the_calls_before_it(self):
+        self.write(self.call(1, "a", "Bash", {"command": "ls"}), self.result(2, "a"))
+        with self.path.open("a") as fh:
+            fh.write(json.dumps(self.result(3, "a") | {"pad": "x" * 3000}) + "\n")
+        with mock.patch.object(dfs_chat, "TAIL_BYTES", 1000):
+            self.assertEqual(dfs_chat.claude_activity(self.path, self.t0), dict(tool="Bash", target="ls", calls=1, running=False))
 
     def test_activity_adds_the_quiet_time_and_is_none_for_a_chat_with_no_record(self):
         self.write(self.call(1, "a", "Bash", {"command": "ls"}))
