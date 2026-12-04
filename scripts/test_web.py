@@ -1143,7 +1143,7 @@ class Web(unittest.TestCase):
         css += "".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S))
         css = css.replace("@media (hover: hover)", "@media all").replace(":active", ".P").replace(":hover", ".H")
         cases = {
-            "btn": '<button class="btn">x</button>', "primary": '<button class="btn primary">x</button>',
+            "btn": '<button class="btn">x</button>', "link btn": '<a class="btn" href="#">x</a>', "primary": '<button class="btn primary">x</button>',
             "textbtn": '<button class="textbtn">x</button>', "iconbtn": '<button class="iconbtn">x</button>',
             "fold": '<div class="row"><button class="fold">x</button></div>',
             "grip": '<button class="grip">x</button>', "rename": '<button class="rename">x</button>',
