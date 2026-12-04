@@ -252,6 +252,7 @@ dl.keys kbd { font: inherit; font-weight: 600; white-space: pre; }
   top: calc(env(safe-area-inset-top, 0px) + var(--bar-h, calc(var(--bar) + var(--s1) + var(--rule)))); }
 .work[open] { max-height: 55dvh; overflow-y: auto; overscroll-behavior: contain; }
 .work[open] > summary { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+.work[open] > summary:is(:active, .pressed) { background: var(--sel); }
 :root:has(#workbox) { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + var(--bar-h, calc(var(--bar) + var(--s1) + var(--rule))) - 1px); }
 :root:has(#workbox) :is(.item, .item :is(button, a, select), .arow > button) { scroll-margin-top: calc(var(--pin-h, 0px) + var(--s3) + 1px); }
 .work > summary { min-height: calc(52px * var(--z)); display: flex; align-items: baseline; gap: var(--s3); padding: var(--s3) 0; cursor: pointer; list-style: none; flex-wrap: wrap; }

@@ -1132,7 +1132,8 @@ class Web(unittest.TestCase):
     def test_every_kind_of_button_looks_different_when_pressed(self):
         """design.css and index.html's style, run in headless chromium (skipped when there is none): one of
         each control, with `:active` swapped for a class, changes its computed background (or, for the
-        primary button, its opacity) when pressed, also with `:hover` forced on every control (only rows have a hover fill to beat). A Reorder row, whose button is pressed, keeps its look."""
+        primary button, its opacity) when pressed, also with `:hover` forced on every control (only rows have
+        a hover fill to beat). A Reorder row, whose button is pressed, keeps its look."""
         chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
                   or shutil.which("google-chrome"))
         if not chrome:
@@ -1154,6 +1155,8 @@ class Web(unittest.TestCase):
             "sheet-nav": '<div class="sheet-nav"><button>x</button></div>',
             "ctx": '<div id="ctx"><button>x</button></div>',
             "summary": '<details><summary>x</summary></details>',
+            "work summary": '<details class="work"><summary>x</summary></details>',
+            "work summary open": '<details class="work" open><summary>x</summary></details>',
             "seg": '<div class="seg"><label>x</label></div>', "from": '<a class="from" href="#">x</a>',
         }
         # the reverse: a browser sets :active on every ancestor of the pressed button, so pressing a button inside a
