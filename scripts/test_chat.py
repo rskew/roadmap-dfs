@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures" / "kiro"          # output a real kiro-cli 2.27.1 wrote
@@ -1617,6 +1618,35 @@ class Chat(unittest.TestCase):
         self.assertIn("reading the roadmap", log)
         self.assertIn("waiting on a dialog", log)
 
+    def test_a_turn_in_flight_reports_what_the_agent_is_on(self):
+        sid = "5b1f0c9e-0000-4000-8000-000000000001"
+        self.chats.save_sid("W1", sid, "claude")
+        proj = self.root / "home" / ".claude" / "projects" / "p"
+        proj.mkdir(parents=True)
+        began = time.time()
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(began + 1))
+        (proj / (sid + ".jsonl")).write_text(json.dumps({"type": "assistant", "timestamp": stamp, "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "make test"}}]}}) + "\n")
+        self.assertIsNone(self.chats.state("W1")["activity"], "no turn answering: nothing to say")
+        self.chats.busy["W1"] = began
+        got = self.chats.state("W1")["activity"]
+        self.chats.busy.clear()                      # no turn really runs: tearDown waits for the busy ones
+        self.assertEqual((got["tool"], got["target"], got["calls"], got["running"]), ("Bash", "make test", 1, True))
+        self.assertIn("quiet", got)
+
+    def test_a_kiro_turn_in_flight_reports_its_tool_in_the_state_too(self):
+        sid = "sess_5b1f0c9e"
+        self.chats.save_sid("W1", sid, "kiro")
+        began = time.time()
+        d = self.root / "home" / ".kiro" / "sessions" / "b1" / sid
+        d.mkdir(parents=True)
+        (d / "messages.jsonl").write_text(json.dumps({"id": "t-call", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(began + 1)),
+            "payload": {"type": "tool_call", "toolCallId": "t", "toolName": "execute_bash", "args": {"command": "make test"}}}) + "\n")
+        self.chats.busy["W1"] = began
+        got = self.chats.state("W1")["activity"]
+        self.chats.busy.clear()
+        self.assertEqual((got["tool"], got["target"], got["calls"], got["running"]), ("execute_bash", "make test", 1, True))
+
     def test_a_refused_send_and_a_new_chat_are_recorded(self):
         self.addCleanup(setattr, dfs_chat, "STEERED", dfs_chat.STEERED)
         dfs_chat.STEERED = ()                                # an agent whose turn reads no inbox: a send during it is refused
@@ -1926,6 +1956,257 @@ class TurnTimeout(unittest.TestCase):
         t = time.time()
         self.run_turn("trap '' TERM; while :; do sleep 0.1; done")
         self.assertLess(time.time() - t, 4)
+
+
+class ClaudeActivity(unittest.TestCase):
+    """What a claude turn is doing, read from the end of its transcript while it answers."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = self.dir / "s.jsonl"
+        self.t0 = 1_800_000_000.0
+
+    def stamp(self, n):
+        return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.t0 + n))
+
+    def write(self, *recs):
+        self.path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+
+    def call(self, n, tid, name, args):
+        return {"type": "assistant", "timestamp": self.stamp(n), "message": {"content": [{"type": "tool_use", "id": tid, "name": name, "input": args}]}}
+
+    def result(self, n, tid):
+        return {"type": "user", "timestamp": self.stamp(n), "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}}
+
+    def test_the_latest_call_without_a_result_is_running(self):
+        self.write(self.call(1, "a", "Read", {"file_path": "/x/y.py"}), self.result(2, "a"),
+                   self.call(3, "b", "Bash", {"command": "pytest scripts/test_chat.py\nsecond line"}))
+        self.assertEqual(dfs_chat.claude_activity(self.path, self.t0),
+                         dict(tool="Bash", target="pytest scripts/test_chat.py second line", calls=2, running=True))
+
+    def test_a_call_with_its_result_is_the_last_that_ran(self):
+        self.write(self.call(1, "a", "Grep", {"pattern": "busy_for"}), self.result(2, "a"))
+        self.assertEqual(dfs_chat.claude_activity(self.path, self.t0),
+                         dict(tool="Grep", target="busy_for", calls=1, running=False))
+
+    def test_only_this_turns_calls_count(self):
+        self.write(self.call(1, "a", "Read", {"file_path": "/old"}), self.result(2, "a"),
+                   self.call(10, "b", "Edit", {"file_path": "/new"}))
+        self.assertEqual(dfs_chat.claude_activity(self.path, self.t0 + 5),
+                         dict(tool="Edit", target="/new", calls=1, running=True))
+
+    def test_no_call_this_turn_is_none(self):
+        self.write(self.call(1, "a", "Read", {"file_path": "/old"}))
+        self.assertIsNone(dfs_chat.claude_activity(self.path, self.t0 + 5))
+        self.assertIsNone(dfs_chat.claude_activity(self.dir / "missing.jsonl", self.t0))
+
+    def test_a_subagents_calls_are_not_the_turns(self):
+        side = self.call(2, "s", "Bash", {"command": "inner"})
+        side["isSidechain"] = True
+        self.write(self.call(1, "a", "Agent", {"description": "look around"}), side)
+        self.assertEqual(dfs_chat.claude_activity(self.path, self.t0),
+                         dict(tool="Agent", target="look around", calls=1, running=True))
+
+    def test_a_long_target_is_cut(self):
+        self.write(self.call(1, "a", "Bash", {"command": "x" * 200}))
+        target = dfs_chat.claude_activity(self.path, self.t0)["target"]
+        self.assertEqual(len(target), dfs_chat.TARGET_CHARS)
+        self.assertTrue(target.endswith("…"))
+
+    def test_only_the_end_of_a_large_transcript_is_read(self):
+        old = [self.call(1, "o%d" % i, "Read", {"file_path": "/f"}) for i in range(30)]
+        self.write(*old, self.call(5, "z", "Bash", {"command": "last"}))
+        self.addCleanup(setattr, dfs_chat, "TAIL_BYTES", dfs_chat.TAIL_BYTES)
+        dfs_chat.TAIL_BYTES = 400       # a few lines: the first of them is cut, and is dropped
+        got = dfs_chat.claude_activity(self.path, self.t0)
+        self.assertEqual((got["tool"], got["target"]), ("Bash", "last"))
+        self.assertLess(got["calls"], 31)
+
+    def test_a_line_the_read_starts_exactly_at_is_kept(self):
+        one = self.call(1, "a", "Read", {"file_path": "/x"})
+        self.write(one, self.call(2, "b", "Bash", {"command": "ls"}))
+        first = len(json.dumps(one)) + 1
+        with mock.patch.object(dfs_chat, "TAIL_BYTES", self.path.stat().st_size - first):
+            self.assertEqual(len(dfs_chat.tail_records(self.path)), 1)   # the cut is on the line start: the second line is whole
+        with mock.patch.object(dfs_chat, "TAIL_BYTES", self.path.stat().st_size - first + 5):
+            self.assertEqual(len(dfs_chat.tail_records(self.path)), 1)   # the cut is inside the first line: it is dropped
+
+    def test_a_record_bigger_than_the_read_does_not_hide_the_calls_before_it(self):
+        self.write(self.call(1, "a", "Bash", {"command": "ls"}), self.result(2, "a"))
+        with self.path.open("a") as fh:
+            fh.write(json.dumps(self.result(3, "a") | {"pad": "x" * 3000}) + "\n")
+        with mock.patch.object(dfs_chat, "TAIL_BYTES", 1000):
+            self.assertEqual(dfs_chat.claude_activity(self.path, self.t0), dict(tool="Bash", target="ls", calls=1, running=False))
+
+    def test_activity_adds_the_quiet_time_and_is_none_for_a_chat_with_no_record(self):
+        self.write(self.call(1, "a", "Bash", {"command": "ls"}))
+        os.utime(self.path, (time.time() - 30, time.time() - 30))
+        home = self.dir / "home"
+        (home / ".claude" / "projects" / "p").mkdir(parents=True)
+        shutil.copy(self.path, home / ".claude" / "projects" / "p" / "sid1.jsonl")
+        os.utime(home / ".claude" / "projects" / "p" / "sid1.jsonl", (time.time() - 30, time.time() - 30))
+        self.addCleanup(os.environ.__setitem__, "HOME", os.environ["HOME"])
+        os.environ["HOME"] = str(home)
+        began = time.time() - 100   # the records are stamped later than this, so they count as this turn's
+        got = dfs_chat.activity("sid1", "claude", began)
+        self.assertEqual((got["tool"], got["running"]), ("Bash", True))
+        self.assertTrue(30 <= got["quiet"] < 40)
+        self.assertEqual(dfs_chat.activity("nope", "claude", began), None)
+        self.assertIsNone(dfs_chat.activity("sid1", "codex", began), "a claude transcript is not codex's record")
+
+    def test_quiet_never_counts_from_before_the_turn_began(self):
+        self.write(self.call(1, "a", "Bash", {"command": "ls"}))
+        home = self.dir / "home"
+        (home / ".claude" / "projects" / "p").mkdir(parents=True)
+        old = home / ".claude" / "projects" / "p" / "sid1.jsonl"
+        shutil.copy(self.path, old)
+        os.utime(old, (time.time() - 7200, time.time() - 7200))   # a resumed chat: the record is two hours old
+        self.addCleanup(os.environ.__setitem__, "HOME", os.environ["HOME"])
+        os.environ["HOME"] = str(home)
+        got = dfs_chat.activity("sid1", "claude", time.time() - 12)
+        self.assertTrue(12 <= got["quiet"] < 20, got)
+
+
+class OtherAgentsActivity(unittest.TestCase):
+    """What a codex, kiro or opencode turn is doing, from each one's own record, in the shapes real ones were seen to write
+    (codex-cli 0.164 rollout, kiro-cli 3.5 `messages.jsonl`; opencode's from its event stream, as no store was at hand)."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.t0 = 1_800_000_000.0
+        self.addCleanup(os.environ.__setitem__, "HOME", os.environ["HOME"])
+        self.addCleanup(os.environ.__setitem__, "XDG_DATA_HOME", os.environ.get("XDG_DATA_HOME", ""))
+        os.environ["HOME"] = str(self.dir)
+        os.environ.pop("XDG_DATA_HOME", None)
+        os.environ.pop("KIRO_HOME", None)
+
+    def stamp(self, n):
+        return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.t0 + n))
+
+    def jsonl(self, name, recs):
+        path = self.dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+        return path
+
+    # codex
+    def cx(self, n, kind, **payload):
+        return {"timestamp": self.stamp(n), "type": "response_item", "payload": dict(type=kind, **payload)}
+
+    def cx_exec(self, n, cid, script):
+        return self.cx(n, "custom_tool_call", call_id=cid, name="exec", input=script)
+
+    def cx_out(self, n, cid):
+        return self.cx(n, "custom_tool_call_output", call_id=cid, output=[{"type": "input_text", "text": "done"}])
+
+    def test_codex_names_the_tool_and_command_inside_the_exec_script(self):
+        path = self.jsonl("c.jsonl", [
+            self.cx_exec(1, "a", 'const result = await tools.exec_command({"cmd":"git status --short","workdir":"/w"});\ntext(result.output);\n'),
+            self.cx_out(2, "a"),
+            self.cx_exec(3, "b", 'const r = await tools.exec_command({\n  cmd: `set -e\nscripts/stop.sh`,\n  workdir: "/w"\n});\n')])
+        self.assertEqual(dfs_chat.codex_activity(path, self.t0),
+                         dict(tool="exec_command", target="set -e scripts/stop.sh", calls=2, running=True))
+        self.assertEqual(dfs_chat.codex_activity(path, self.t0 + 1.5)["calls"], 1, "only this turn's calls")
+
+    def test_codex_call_with_its_output_has_run_and_a_patch_names_its_file(self):
+        path = self.jsonl("c.jsonl", [
+            self.cx_exec(1, "a", 'const patch = "*** Begin Patch\\n*** Update File: /w/src/a.py\\n@@\\n-x\\n+y\\n*** End Patch";\nawait tools.apply_patch(patch);\n'),
+            self.cx_out(2, "a")])
+        self.assertEqual(dfs_chat.codex_activity(path, self.t0),
+                         dict(tool="apply_patch", target="/w/src/a.py", calls=1, running=False))
+
+    def test_codex_function_call_keeps_its_name_and_a_wait_has_no_target(self):
+        path = self.jsonl("c.jsonl", [self.cx(1, "function_call", call_id="w", name="wait", arguments='{"cell_id":"8","yield_time_ms":10000}')])
+        self.assertEqual(dfs_chat.codex_activity(path, self.t0), dict(tool="wait", target="", calls=1, running=True))
+
+    def test_codex_with_no_call_this_turn_is_none(self):
+        path = self.jsonl("c.jsonl", [self.cx(1, "message", role="assistant")])
+        self.assertIsNone(dfs_chat.codex_activity(path, self.t0))
+
+    # kiro
+    def kr(self, n, kind, cid, **payload):
+        return {"id": cid + "-" + kind, "timestamp": self.stamp(n), "payload": dict(type=kind, toolCallId=cid, **payload)}
+
+    def test_kiro_reads_the_tool_call_and_result_by_their_id(self):
+        path = self.jsonl("k.jsonl", [
+            self.kr(1, "tool_call", "t1", toolName="read_file", args={"path": "/w/a.py", "offset": None}),
+            self.kr(2, "tool_result", "t1", content="x"),
+            self.kr(3, "tool_call", "t2", toolName="execute_bash", args={"command": "pytest -q", "run_in_background": False})])
+        self.assertEqual(dfs_chat.kiro_activity(path, self.t0),
+                         dict(tool="execute_bash", target="pytest -q", calls=2, running=True))
+        self.assertEqual(dfs_chat.kiro_activity(path, self.t0 + 5), None)
+
+    def test_kiro_call_with_its_result_has_run(self):
+        path = self.jsonl("k.jsonl", [self.kr(1, "tool_call", "t1", toolName="grep_search", args={"query": "busy_for"}),
+                                      self.kr(2, "tool_result", "t1", content="x")])
+        self.assertEqual(dfs_chat.kiro_activity(path, self.t0), dict(tool="grep_search", target="busy_for", calls=1, running=False))
+
+    def test_kiro_fixture_of_a_real_session_has_a_call(self):
+        got = dfs_chat.kiro_activity(Path(__file__).parent / "fixtures" / "kiro" / "messages.jsonl", 0)
+        self.assertEqual(got and got["calls"] >= 1, True)
+
+    # opencode
+    def opencode(self, *messages):
+        d = self.dir / ".local" / "share" / "opencode"
+        d.mkdir(parents=True)
+        db = sqlite3.connect(d / "opencode.db")
+        db.execute("create table session_v2 (id text primary key, time_updated integer not null)")
+        db.execute("create table session_message (id text primary key, session_id text not null, type text not null, seq integer not null, time_created integer not null, time_updated integer not null, data text not null)")
+        db.execute("insert into session_v2 values ('ses_1', ?)", (int((time.time() - 20) * 1000),))
+        for i, (n, content) in enumerate(messages):
+            db.execute("insert into session_message values (?, 'ses_1', 'assistant', ?, ?, ?, ?)",
+                       ("m%d" % i, i, int((self.t0 + n) * 1000), int((self.t0 + n) * 1000), json.dumps({"agent": "build", "content": content})))
+        db.commit()
+        db.close()
+
+    def test_opencode_reads_the_tool_items_of_this_turns_assistant_messages(self):
+        self.opencode((1, [{"type": "tool", "name": "read", "state": {"status": "completed", "input": {"filePath": "/w/old.py"}}}]),
+                      (10, [{"type": "text", "text": "..."},
+                            {"type": "tool", "name": "bash", "state": {"status": "completed", "input": {"command": "ls"}}},
+                            {"type": "tool", "name": "edit", "state": {"status": "running", "input": {"filePath": "/w/new.py"}}}]))
+        self.assertEqual(dfs_chat.opencode_activity("ses_1", self.t0 + 5),
+                         dict(tool="edit", target="/w/new.py", calls=2, running=True))
+        self.assertEqual(dfs_chat.opencode_activity("ses_1", self.t0 + 50), None)
+
+    def test_opencode_item_with_only_a_name_has_run(self):
+        self.opencode((1, [{"type": "tool", "name": "read"}]))
+        self.assertEqual(dfs_chat.opencode_activity("ses_1", self.t0), dict(tool="read", target="", calls=1, running=False))
+
+    def test_opencode_with_no_store_is_none(self):
+        self.assertIsNone(dfs_chat.opencode_activity("ses_1", self.t0))
+
+    # all
+    def test_activity_adds_the_quiet_time_for_each_agent(self):
+        cx = self.jsonl(".codex/sessions/2026/12/04/rollout-2026-12-04T00-00-00-sidc.jsonl", [self.cx_exec(1, "a", "await tools.exec_command({\"cmd\":\"ls\"});")])
+        kr = self.jsonl(".kiro/sessions/b/sidk/messages.jsonl", [self.kr(1, "tool_call", "t", toolName="read_file", args={"path": "/w/a"})])
+        for path in (cx, kr):
+            os.utime(path, (time.time() - 30, time.time() - 30))
+        self.opencode((1, [{"type": "tool", "name": "read", "state": {"status": "running", "input": {"filePath": "/w/a"}}}]))
+        for sid, agent, tool in (("sidc", "codex", "exec_command"), ("sidk", "kiro", "read_file"), ("ses_1", "opencode", "read")):
+            got = dfs_chat.activity(sid, agent, time.time() - 100)
+            self.assertEqual((agent, got["tool"], got["calls"]), (agent, tool, 1))
+            self.assertTrue(20 <= got["quiet"] < 40, got)
+
+    def test_quiet_never_counts_from_before_the_turn_began_for_a_store_agent(self):
+        kr = self.jsonl(".kiro/sessions/b/sidk/messages.jsonl", [self.kr(1, "tool_call", "t", toolName="read_file", args={})])
+        os.utime(kr, (time.time() - 7200, time.time() - 7200))
+        self.opencode((1, [{"type": "tool", "name": "read", "state": {"status": "running", "input": {}}}]))
+        db = sqlite3.connect(self.dir / ".local" / "share" / "opencode" / "opencode.db")
+        db.execute("update session_v2 set time_updated = ?", (int((time.time() - 7200) * 1000),))
+        db.commit()
+        db.close()
+        for sid, agent in (("sidk", "kiro"), ("ses_1", "opencode")):
+            got = dfs_chat.activity(sid, agent, time.time() - 12)
+            self.assertTrue(12 <= got["quiet"] < 20, (agent, got))
+
+    def test_an_agent_with_no_tool_call_this_turn_has_only_the_quiet_time(self):
+        kr = self.jsonl(".kiro/sessions/b/sidk/messages.jsonl", [self.kr(1, "tool_call", "t", toolName="read_file", args={})])
+        os.utime(kr, (time.time() - 12, time.time() - 12))
+        got = dfs_chat.activity("sidk", "kiro", self.t0 + 100)
+        self.assertEqual(sorted(got), ["quiet"])
+        self.assertIsNone(dfs_chat.activity("none", "kiro", self.t0))
 
 
 if __name__ == "__main__":

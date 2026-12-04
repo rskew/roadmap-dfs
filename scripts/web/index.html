@@ -1957,6 +1957,16 @@ function chatButtons(st) {
    reference alone and no task, so the project chat draws them too; the text is escaped first. */
 const CHAT_PICTURE = /!\[([^\]\n]*)\]\(\.dfs\/artefacts\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|gif|webp))\)/g;
 const chatText = text => esc(text).replace(CHAT_PICTURE, (m, alt, file) => `<a class="chatimg" href="artefacts/${file}" target="_blank" rel="noopener"><img src="artefacts/${file}" alt="${alt}" loading="lazy"></a>`);
+// The line under a turn that is answering: how long, and (when the server could read it from the agent's transcript) what the agent is on:
+// the tool it is running or ran last and what it is about, how many tools it has called this turn, and how long the transcript has been quiet.
+function chatWaitText(st) {
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`, a = st.activity;
+  const parts = [`Working on it (${n(st.busy_for, "second", "seconds")})`];
+  if (a && a.tool) parts.push(`${a.running ? "running" : "last ran"} ${a.tool}${a.target ? ": " + a.target : ""}`);
+  if (a && a.calls) parts.push(n(a.calls, "tool call", "tool calls"));
+  if (a && a.quiet >= 10) parts.push(`quiet for ${n(a.quiet, "second", "seconds")}`);
+  return parts.join(" · ");
+}
 function chatDraw(st) {
   // The title is read before the early return below: it changes with nothing else in the state. A box being typed in is left alone.
   if (typeof st.title === "string") { CHAT.title = st.title; if (document.activeElement !== $("#chat-titlebox")) { $("#chat-titlebox").value = st.title; chatTitleGrow(); } }
@@ -1964,16 +1974,17 @@ function chatDraw(st) {
   const log = $("#chat-log"), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const who = { prompt: "Prompt", you: "You", agent: "Agent", error: "Not answered" };
   const from = { prompt: "the prompt", you: "you", agent: "the agent", error: "the error line" };   // each Copy button's name says whose message it is
-  const sig = JSON.stringify([st.messages, st.busy, st.busy_for, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend]);
+  const sig = JSON.stringify([st.messages, st.busy, st.busy_for, st.activity, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend]);
   if (sig === CHAT.last) return;
   // A busy turn changes only the seconds in "Working on it" on most polls. Say them in place: replacing the whole log every 1.5s
   // would tear the Copy buttons out from under a reader's focus or a tap that is in progress.
-  // `busy_for` is the only field of the signature that may be skipped here: the body below leaves it out and is compared whole,
-  // so a field added to `sig` must be added to `body` too, or its change would be dropped (no redraw, no buttons, no scroll).
+  // `busy_for` and `activity` are the fields of the signature that may be skipped here: the body below leaves them out and is compared whole,
+  // so any other field added to `sig` must be added to `body` too, or its change would be dropped (no redraw, no buttons, no scroll).
+  // Both are drawn only in the waiting line, which is written in place whole (`chatWaitText`), so a change in either shows without a redraw.
   const body = JSON.stringify([st.messages, st.busy, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend]);
   const wait = st.busy && CHAT.last && body === CHAT.body ? log.querySelector(".msg.wait .what") : null;
   CHAT.last = sig; CHAT.body = body; CHAT.messages = st.messages;
-  if (wait) { wait.textContent = `Working on it (${st.busy_for} ${st.busy_for === 1 ? "second" : "seconds"})`; return; }
+  if (wait) { wait.textContent = chatWaitText(st); return; }
   const recalled = RECALL.at;
   RECALL.sent = st.messages.filter(m => m.role === "you" && m.text).map(m => m.text).filter((t, i, a) => i === 0 || t !== a[i - 1]);
   // A message that came in before the one showing moves its place: find it again by its text (the nearest if it is there twice).
@@ -1995,7 +2006,7 @@ function chatDraw(st) {
     + (st.elsewhere ? `<p class="muted">Another terminal has this conversation open. Type there; what is said shows here.</p>` : st.live ? `<p class="muted">The agent is running in the background: type here, or press <code>c</code> in the terminal to look at it.</p>` : "")
     + (st.note ? `<p class="muted">${esc(st.note)}</p>` : "")
     + st.messages.map((m, i) => `<div class="msg ${esc(m.role)}"><div class="msghead"><span class="who cap">${who[m.role] || esc(m.role)}${m.steer ? ` · steering, ${m.steer === "waiting" ? "waiting to be read" : "read"}` : ""}</span>${m.text ? `<button class="btn copy" type="button" data-act="chatcopy" data-i="${i}" aria-label="Copy this message from ${esc(from[m.role] || m.role)}" title="Copy this message">Copy</button>` : ""}</div><div class="what">${m.role === "agent" ? md(m.text) : m.role === "you" ? chatText(m.text) : esc(m.text)}</div></div>`).join("")
-    + (st.busy ? `<div class="msg wait"><span class="who cap">Agent</span><div class="what">Working on it (${st.busy_for} ${st.busy_for === 1 ? "second" : "seconds"})</div></div>` : "")
+    + (st.busy ? `<div class="msg wait"><span class="who cap">Agent</span><div class="what">${esc(chatWaitText(st))}</div></div>` : "")
     + `<div class="chat-newest" aria-live="off"><button class="btn" type="button" data-act="chatbottom">Newest ↓</button></div>`;
   chatButtons(st);
   if (kept !== null) log.querySelector(`[data-act=chatcopy][data-i="${CSS.escape(kept)}"]`)?.focus({ preventScroll: true });
