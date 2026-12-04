@@ -1603,7 +1603,9 @@ def _effective(t):
     session that carries the correction out decides, node by node, which to cut and which
     to build on as part of it. It cuts one by naming it in `Prunes:` on the node that
     carries the correction out (`Corrects: <ts>`); the node named and everything under it
-    are cut. Siblings are ALTERNATIVES, so what happens to them depends on the verdict:
+    are cut. A `Prunes:` line counts only for the
+    correction whose timestamp its node names in `Corrects:`: where two corrections cover
+    one node, each is carried out, and cut by, its own carriers. Siblings are ALTERNATIVES, so what happens to them depends on the verdict:
     refuted, and they stay — they are what the work jumps to; confirmed, and every sibling
     made after N is pruned too — those were the alternatives taken when N was wrongly
     abandoned. Work resumes under N if confirmed, at a sibling if refuted. The exception:
