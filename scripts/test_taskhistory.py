@@ -43,6 +43,11 @@ class History(unittest.TestCase):
         self.assertEqual(n["fields"]["Approach"], "Use the TPS61023.")
         self.assertEqual(n["evidence"], ["for: it fits."])
 
+    def test_a_prunes_line_is_read_and_a_later_one_replaces_it(self):
+        text = TEXT.rstrip("\n") + "\nCorrects: 2026-01-01T00:00:00Z\nPrunes: W9.1\nPrunes: W9.2, W9.3\n"
+        nd = {n["id"]: n for n in th.parse(text, "W9")["nodes"]}["W9.6"]
+        self.assertEqual(nd["fields"]["Prunes"], "W9.2, W9.3")
+
     def test_an_append_changes_only_the_end_of_one_section(self):
         t = th.append(TEXT, "W9.4", ["Status: confirmed", "Determination: Confirmed: it fits."])
         d = [l for l in difflib.ndiff(TEXT.splitlines(), t.splitlines()) if l[0] in "+-"]

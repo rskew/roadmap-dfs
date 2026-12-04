@@ -774,6 +774,20 @@ class Web(unittest.TestCase):
         self.assertIn('r.raises.some(answerPage) ? `<span class="tag page"', src)
         self.assertIn('${answerPage(r) ? ` <span class="tag page">answer page</span>` : ""}</h4>', src)
 
+    def test_the_refute_confirm_form_does_not_say_a_correction_drops_what_is_below(self):
+        """Read from the page's source: a correction keeps the nodes below the corrected one and the next session decides
+        which to cut, so the form's help must not say they are dropped. A confirm still drops the later siblings."""
+        src = (HERE / "web" / "index.html").read_text()
+        i = src.index("function correctForm(id)")
+        form = src[i:src.index("const page = r.assumes", i)]
+        v = form[form.index("VERDICT = {"):form.index("};", form.index("VERDICT = {"))]
+        self.assertNotIn("sub-steps} ${be} dropped", v)
+        self.assertNotIn("${sub} ${be}", v)
+        self.assertNotIn("${sub} and the siblings", v)
+        self.assertEqual(v.count("nothing below it is dropped"), 2)
+        self.assertIn("the next session decides which to cut", v)
+        self.assertIn("the siblings made after it are dropped", v)
+
     def test_only_the_chat_about_the_project_button_asks_for_a_fresh_chat(self):
         """Read from the page's source: the project button carries data-fresh, the chat action passes it to chatOpen and
         chatBegin, and /api/chat/open gets it, so an ended project chat starts over; the Chats list rows do not carry it."""

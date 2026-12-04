@@ -1211,6 +1211,7 @@ const FLOWS = {
     await page.click("#sheet [data-act=correct]"); await dialog(page);
     const both = await page.textContent("#verdicthelp");
     assert(/Refuted:/.test(both) && /Confirmed:/.test(both), "both outcomes are stated before a choice");
+    assert(!/sub-steps? (is|are) dropped/.test(both) && /nothing below it is dropped/.test(both), "a correction says it drops nothing below the node");
     await page.click("dialog label:has(input[value=refuted])");
     assert(/^Refuted:/.test(await page.textContent("#verdicthelp")), "then only the chosen one");
     await page.fill("dialog textarea", "WAL is wrong on this disk.");

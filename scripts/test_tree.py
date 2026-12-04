@@ -94,15 +94,90 @@ class Derivation(unittest.TestCase):
         t = self.t(node(1), log=log + "- 2026-09-25T09:10:00Z · answer · 2026-09-25T09:00:00Z\n  this\n")
         self.assertEqual(dfs_tree.status_of(t)[0], "open")
 
-    def test_a_correction_to_refuted_prunes_below_and_keeps_the_alternatives(self):
-        # Siblings are the alternatives: refuting W1.1 is what makes W1.4 the way on.
+    def test_a_correction_to_refuted_keeps_what_is_below_and_the_alternatives(self):
+        # Siblings are the alternatives: refuting W1.1 is what makes W1.4 the way on. What is
+        # below W1.1 stays live: the session that carries the correction out decides.
         t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, parent=2),
                    node(4, "parked"),
                    log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n")
         status, pruned = dfs_tree.effective(t)
         self.assertEqual(status["W1.1"], "refuted")
-        self.assertEqual(pruned, {"W1.2", "W1.3"})
+        self.assertEqual((status["W1.2"], status["W1.3"]), ("confirmed", "open"))
+        self.assertEqual(pruned, set())
         self.assertIn("corrected W1.1", dfs_tree.status_of(t)[1])
+
+    def test_a_refuted_node_under_a_correction_still_cuts_what_is_below_it(self):
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, "refuted", 2),
+                   node(4, parent=3),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n")
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.4"})
+
+    def test_a_correction_to_confirmed_keeps_what_is_below(self):
+        t = self.t(node(1, "refuted"), node(2, "confirmed", 1), node(3, parent=2),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n")
+        self.assertEqual(dfs_tree.effective(t)[1], set())
+
+    def test_prunes_on_the_carrying_node_cuts_the_named_nodes_and_what_is_below_them(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n"
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, parent=2),
+                   node(4, parent=1), node(5, parent=1),
+                   node(6, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2, W1.4\n"),
+                   node(7, parent=None, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.5\n"), log=log)
+        status, pruned = dfs_tree.effective(t)
+        # Every node that carries this correction out names its own cuts, and they add up.
+        self.assertEqual(pruned, {"W1.2", "W1.3", "W1.4", "W1.5"})
+        self.assertEqual(status["W1.1"], "refuted")
+        self.assertEqual({n["id"] for n in dfs_tree.frontier(t)}, {"W1.6", "W1.7"})
+        # W1.5 is live and open under a refuted node, so it holds the task open until a Prunes cuts it.
+        without = self.t(*[n for n in (node(1, "confirmed"), node(5, parent=1))], log=log)
+        self.assertEqual(dfs_tree.effective(without)[1], set())
+        self.assertIn("not confirmed", dfs_tree.incomplete(without))
+
+    def test_the_carrying_node_cannot_prune_itself_or_an_ancestor_of_itself(self):
+        # W1.1 is refuted, the author corrects it to confirmed, and W1.2 (under it) carries that out.
+        # Were W1.2 or its parent W1.3 cut by its own Prunes, the work would be pruned and the task would read as done.
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n"
+        for prunes in ("W1.2", "W1.3", "W1.2, W1.3"):
+            t = self.t(node(1, "refuted"), node(3, "confirmed", 1),
+                       node(2, parent=3, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: %s\n" % prunes),
+                       log=log)
+            self.assertEqual(dfs_tree.effective(t)[1], set(), prunes)
+            self.assertEqual({n["id"] for n in dfs_tree.frontier(t)}, {"W1.2"}, prunes)
+            self.assertNotEqual(dfs_tree.status_of(t)[0], "done", prunes)
+        # a node under it that is not on its own path is still cut
+        t = self.t(node(1, "refuted"), node(3, "confirmed", 1), node(4, parent=3),
+                   node(2, parent=3, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.4, W1.2\n"),
+                   log=log)
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.4"})
+
+    def test_a_prunes_line_counts_only_for_the_correction_its_node_carries_out(self):
+        # Two corrections of W1.1: each carrier cuts only what it names, and only for its own timestamp.
+        log = ("- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  no\n"
+               "- 2026-09-25T10:00:00Z · correct · W1.1 · confirmed\n  yes\n")
+        t = self.t(node(1, "confirmed"), node(2, parent=1), node(3, parent=1),
+                   node(4, parent=1, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2\n"),
+                   node(5, parent=1, extra="Corrects: 2026-09-25T10:00:00Z\nPrunes: W1.3\n"), log=log)
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.2", "W1.3"})
+        t = self.t(node(1, "confirmed"), node(2, parent=1), node(3, parent=1),
+                   node(4, parent=1, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2, W1.3\n"), log=log)
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.2", "W1.3"})
+        t = self.t(node(1, "confirmed"), node(2, parent=1), node(3, parent=1),
+                   node(4, parent=1, extra="Corrects: 2026-09-25T10:00:00Z\nPrunes: W1.2\n"), log=log)
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.2"})
+
+    def test_an_open_node_left_under_a_corrected_refuted_node_holds_the_task_open(self):
+        t = self.t(node(1, "confirmed"), node(2, parent=1),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n")
+        self.assertEqual(dfs_tree.effective(t)[1], set())
+        self.assertIn("not confirmed", dfs_tree.incomplete(t))
+
+    def test_prunes_names_only_nodes_below_the_corrected_node(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.2 · refuted\n  wrong\n"
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, parent=2),
+                   node(4, parent=1),
+                   node(5, parent=2, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.4, W1.3\n"),
+                   log=log)
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.3"})
 
     def test_a_correction_to_confirmed_prunes_the_alternatives_taken_instead(self):
         t = self.t(node(1, "refuted"), node(2, "confirmed"), node(3, parent=2),
@@ -291,7 +366,7 @@ class Derivation(unittest.TestCase):
         t = self.t(node(1, "refuted"), node(2, "confirmed", 1),
                    node(3, parent=1, extra="Corrects: 2026-09-25T09:00:00Z\n"), log=log)
         status, pruned = dfs_tree.effective(t)
-        self.assertEqual(pruned, {"W1.2"})
+        self.assertEqual(pruned, set())
         self.assertEqual([n["id"] for n in dfs_tree.frontier(t)], ["W1.3"])
         self.assertTrue(dfs_tree.corrections(t)[0]["done"])
 
@@ -670,6 +745,34 @@ class Check(InARepo):
         bad = task(node(1, "confirmed"), "- 2026-09-25T09:00:00Z · backtrack · W1.9\n  x\n")
         self.assertIn("the backtrack at 2026-09-25T09:00:00Z names no node",
                       " | ".join(self.problems(bad)))
+
+    def test_prunes_goes_with_a_correction_and_names_nodes_below_the_corrected_one(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  no\n"
+        base = node(1, "confirmed") + node(2, "confirmed", 1) + node(3, "confirmed")
+        def carrier(prunes, corrects="Corrects: 2026-09-25T09:00:00Z\n"):
+            return task(base + node(4, extra=corrects + "Prunes: %s\n" % prunes), log)
+        self.assertEqual(self.problems(carrier("W1.2")), [])
+        self.assertEqual(self.problems(carrier("W1.2, W1.2")), [])
+        found = lambda text: " | ".join(self.problems(text))
+        self.assertIn("W1.9, which does not exist", found(carrier("W1.9")))
+        self.assertIn("W1.3, which is not below W1.1", found(carrier("W1.3")))
+        self.assertIn("has no Corrects", found(carrier("W1.2", corrects="")))
+        self.assertIn("not an author's correction", found(task(
+            base + node(4, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2\n"),
+            "- 2026-09-25T09:00:00Z · backtrack · W1.1\n  thin\n")))
+
+    def test_prunes_refuses_the_carrying_node_itself_and_its_ancestors(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n"
+        base = node(1, "refuted") + node(2, parent=1)
+        def carrier(prunes):
+            return task(base + node(3, parent=2, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: %s\n" % prunes), log)
+        found = lambda text: " | ".join(self.problems(text))
+        self.assertIn("W1.3 says Prunes W1.3, which is itself", found(carrier("W1.3")))
+        self.assertIn("W1.3 says Prunes W1.2, which is an ancestor of it", found(carrier("W1.2")))
+        self.assertIn("cannot cut itself or an ancestor", found(carrier("W1.2, W1.3")))
+        other = task(base + node(3, parent=2, extra="Corrects: 2026-09-25T09:00:00Z\n") + node(4, parent=2)
+                     + node(5, parent=4, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.3\n"), log)
+        self.assertEqual(self.problems(other), [], "a node off its own path may be cut")
 
     def test_a_clean_tree_has_no_problems(self):
         self.assertEqual(self.problems(task(node(1, "confirmed"), )), [])
@@ -1944,6 +2047,17 @@ class Check(InARepo):
         dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "The bar is cut off:\n" + ref)
         self.assertIn("  " + ref, dfs_state.brief("W1"))
 
+    def test_the_work_briefing_says_a_correction_prunes_nothing_and_names_prunes(self):
+        self.write(task(node(1, "confirmed", extra="Approach: done.\nDetermination: Confirmed: ok.\n")
+                        + node(2, "confirmed", 1, extra="Approach: built on it.\nDetermination: ok.\n"),
+                        self.LOG))
+        self.commit()
+        dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "Wrong premise.")
+        brief = dfs_state.brief("W1")
+        self.assertIn("Nothing below W1.1 is pruned", brief)
+        self.assertIn("`Prunes:`", brief)
+        self.assertNotIn("Everything below W1.1", brief)
+
     def test_the_work_briefing_shows_what_the_author_deleted(self):
         self.write(task(node(1, "confirmed", extra="Approach: done.\nDetermination: Confirmed: ok.\n")
                         + node(2, parent=1, extra="Approach: a doomed idea.\n"), self.LOG))
@@ -2065,6 +2179,18 @@ class Check(InARepo):
         self.assertEqual(dfs_check.check_history("W1", now, head), [])
         gone = head.replace("- 2026-09-25T09:00:00Z · session · work\n", "")
         self.assertIn("log only grows", " ".join(dfs_check.check_history("W1", gone, head)))
+
+
+class ReviewPromptWording(unittest.TestCase):
+    def test_the_run_sh_review_line_says_a_correction_prunes_nothing_below_the_node(self):
+        """Read from run.sh's source: the line `--review` prints after a correction must not say everything below the
+        node is pruned, since a correction keeps its descendants and the next session decides."""
+        src = (HERE / "run.sh").read_text()
+        i = src.index('say("  -> corrected;')
+        line = src[i:src.index("task))", i)]
+        self.assertNotIn("everything below", line)
+        self.assertIn("nothing below %s is pruned, the next session decides", line)
+        self.assertIn("the siblings made after it are pruned", line)
 
 
 class Tags(unittest.TestCase):

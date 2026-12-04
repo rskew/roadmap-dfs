@@ -19,7 +19,8 @@ edited log line or a rewritten determination erases what the author reviews. So:
       what a hand-made commit adds beyond them is judged as usual
     - a node id used twice, a Parent that does not exist or comes later, a Status
       that is not open | parked | confirmed | refuted, a Corrects naming no correction
-      or backtrack
+      or backtrack, a Prunes with no Corrects or naming a node that does not exist or is
+      not below the corrected one
     - a log line that is not a well-formed entry, an unknown kind, an answer naming
       no raise, a correction or a backtrack naming no node
     - AGAINST HEAD: a log entry removed or edited (the log only grows; merges may
@@ -378,6 +379,34 @@ def check_shape(task, text, archive="", tag="", whole=None, logtext=""):
         if c and c not in corrections:
             bad.append("%s says Corrects %s, and no correction or backtrack has that timestamp"
                        % (nd["id"], c))
+        pr = nd["fields"].get("Prunes")
+        if pr:
+            ids = re.findall(r"[\w@.]+", pr)
+            if not c:
+                bad.append("%s says Prunes, but has no Corrects: only the node that carries a "
+                           "correction out cuts what is below the corrected node" % nd["id"])
+            else:
+                corrected = next((e["args"][0] for e in w["log"] if e["ts"] == c
+                                  and e["kind"] == "correct" and e["args"]), None)
+                below = {d["id"] for d in dfs_tree.descendants(w, corrected)} if corrected in nums else set()
+                if corrected is None:
+                    bad.append("%s says Prunes, but its Corrects %s is not an author's "
+                               "correction (a backtrack already withdraws what is below)"
+                               % (nd["id"], c))
+                    ids = []
+                for i in ids:
+                    if i not in nums:
+                        bad.append("%s says Prunes %s, which does not exist" % (nd["id"], i))
+                    elif i not in below:
+                        bad.append("%s says Prunes %s, which is not below %s, the node the "
+                                   "correction at %s corrected" % (nd["id"], i, corrected, c))
+                    elif i in dfs_tree.lineage(w, nd["id"]):
+                        bad.append("%s says Prunes %s, which is %s: the node that carries a "
+                                   "correction out cannot cut itself or an ancestor of itself"
+                                   % (nd["id"], i, "itself" if i == nd["id"]
+                                      else "an ancestor of it"))
+                if not ids:
+                    bad.append("%s says Prunes with no node id" % nd["id"])
     raises = {e["ts"] for e in w["log"] if e["kind"] == "raise"}
     for i, line in enumerate(logtext.splitlines()):   # a node or section here would be read by nobody
         if line.startswith("#") and not (i == 0 and line.startswith("# ")):   # only the title

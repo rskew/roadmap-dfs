@@ -23,6 +23,7 @@ Each task is one file, `.dfs/items/<task>.md`:
     - against: <an observation bearing on an assumption>
     Determination: <what was concluded, and so where the work goes next>
     Corrects: <the ts of the author's `correct` entry this node carries out>
+    Prunes: <only with Corrects: the ids below the corrected node that the correction cuts>
 
 The log is not in that file. Its entries are in `.dfs/items/<task>.log.md` (a branch's
 part: `<task>/<tag>.log.md`), a title line and then entries only:
@@ -146,7 +147,7 @@ DETERMINED = ("confirmed", "refuted")
 KINDS = ("session", "end", "raise", "answer", "critic", "review", "correct", "backtrack",
          "accept", "delete", "draft", "ready", "pr", "settled", "held")
 FIELDS = ("Parent", "Status", "Approach", "Hypothesis", "Evidence", "Determination",
-          "Ask", "Corrects")
+          "Ask", "Corrects", "Prunes")
 # Old names still read, as the field they became: determined nodes are history, so
 # trees written before a rename keep them.
 RENAMED = {"Plan": "Approach"}
@@ -1529,6 +1530,16 @@ def descendants(t, nid):
     return out
 
 
+def lineage(t, nid):
+    """`nid` and each of its ancestors, as a set of ids: the path up from a node to the task."""
+    nodes = by_id(t)
+    out = set()
+    while nid in nodes and nid not in out:
+        out.add(nid)
+        nid = nodes[nid]["parent"]
+    return out
+
+
 def keeps(verdict, was):
     """Whether a correction to `verdict` of a node that stands `was` prunes nothing: confirming
     what already stands confirmed only adds the author's words. The one rule, for the
@@ -1585,17 +1596,22 @@ def effective(t):
 
 def _effective(t):
     """Each node's status once the author's corrections are applied, and whether it
-    is PRUNED — below a refuted node, or cut off by a correction.
+    is PRUNED — below a refuted node, or cut by a `Prunes:` line or a backtrack.
 
-    ⚠️ A correction at N makes N's determination the author's and prunes N's
-    descendants, which were built on the old one. Siblings are ALTERNATIVES, so what
-    happens to them depends on the verdict: refuted, and they stay — they are what the
-    work jumps to; confirmed, and every sibling made after N is pruned too — those were
-    the alternatives taken when N was wrongly abandoned. Work resumes under N if
-    confirmed, at a sibling if refuted. The exception: confirming a node that already
-    stands confirmed (`keeps`) abandoned nothing, so it prunes nothing and only adds
-    the author's words. Nothing in the file is edited: a determined
-    node is history, and what it means now is derived here.
+    ⚠️ A correction at N makes N's determination the author's. It prunes NOTHING below N:
+    the descendants stay as they were, even under a node the author refuted, and the
+    session that carries the correction out decides, node by node, which to cut and which
+    to build on as part of it. It cuts one by naming it in `Prunes:` on the node that
+    carries the correction out (`Corrects: <ts>`); the node named and everything under it
+    are cut. A `Prunes:` line counts only for the
+    correction whose timestamp its node names in `Corrects:`: where two corrections cover
+    one node, each is carried out, and cut by, its own carriers. Siblings are ALTERNATIVES, so what happens to them depends on the verdict:
+    refuted, and they stay — they are what the work jumps to; confirmed, and every sibling
+    made after N is pruned too — those were the alternatives taken when N was wrongly
+    abandoned. Work resumes under N if confirmed, at a sibling if refuted. The exception:
+    confirming a node that already stands confirmed (`keeps`) abandoned nothing, so it
+    prunes nothing and only adds the author's words. Nothing in the file is edited: a
+    determined node is history, and what it means now is derived here.
 
     A critic's BACKTRACK at N says neither: N's evidence does not carry its
     determination, so N is withdrawn with everything under it, and the work redoes
@@ -1606,6 +1622,7 @@ def _effective(t):
     status = {nid: "open" if nd["status"] == "started" else nd["status"]
               for nid, nd in nodes.items()}
     cut = set()
+    corrected = set()    # nodes the author ruled on: their verdict does not cut what is below
     for c in corrections(t):
         if c["node"] not in nodes:
             continue
@@ -1617,12 +1634,19 @@ def _effective(t):
                        if d["fields"].get("Corrects") != c["ts"])
             continue
         status[c["node"]] = c["disp"] if c["disp"] in DETERMINED else "refuted"
+        corrected.add(c["node"])
+        below = {d["id"] for d in descendants(t, nd["id"])}
+        for carrier in t["nodes"]:
+            if carrier["fields"].get("Corrects") == c["ts"]:
+                # What the node carrying the correction out names, below the corrected node.
+                # It cannot cut itself or an ancestor of itself: that would cut the very work
+                # that carries the correction out, and the task would read as done.
+                own = lineage(t, carrier["id"])
+                for nid in re.findall(r"[\w@.]+", carrier["fields"].get("Prunes", "")):
+                    if nid in below and nid not in own:
+                        cut.add(nid)
         if c["keeps"]:
             continue
-        for d in descendants(t, nd["id"]):
-            # A node made to carry the correction out is not cut by it.
-            if d["fields"].get("Corrects") != c["ts"]:
-                cut.add(d["id"])
         if status[c["node"]] == "confirmed":
             # "Made after" is only known within one tag: another branch's sibling is
             # a parallel alternative, not one taken when N was abandoned.
@@ -1640,7 +1664,7 @@ def _effective(t):
     for nid, nd in sorted(nodes.items(), key=lambda kv: order_key(kv[1])):
         p = nd["parent"]
         while p and p in nodes:
-            if p in pruned or status.get(p) == "refuted":
+            if p in pruned or (status.get(p) == "refuted" and p not in corrected):
                 pruned.add(nid)
                 break
             p = nodes[p]["parent"]
@@ -2464,7 +2488,7 @@ DIGEST_DET = 240
 
 
 FOLD_ORDER = ("Parent", "Tags", "Supersedes", "Status", "Approach", "Hypothesis", "Evidence",
-              "Determination", "Ask", "Corrects")
+              "Determination", "Ask", "Corrects", "Prunes")
 
 
 def folded_text(nd):
