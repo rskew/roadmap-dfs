@@ -2473,7 +2473,7 @@ DIGEST_DET = 240
 
 
 FOLD_ORDER = ("Parent", "Tags", "Supersedes", "Status", "Approach", "Hypothesis", "Evidence",
-              "Determination", "Ask", "Corrects")
+              "Determination", "Ask", "Corrects", "Prunes")
 
 
 def folded_text(nd):

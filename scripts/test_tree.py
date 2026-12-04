@@ -710,6 +710,21 @@ class Check(InARepo):
         self.assertIn("the backtrack at 2026-09-25T09:00:00Z names no node",
                       " | ".join(self.problems(bad)))
 
+    def test_prunes_goes_with_a_correction_and_names_nodes_below_the_corrected_one(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  no\n"
+        base = node(1, "confirmed") + node(2, "confirmed", 1) + node(3, "confirmed")
+        def carrier(prunes, corrects="Corrects: 2026-09-25T09:00:00Z\n"):
+            return task(base + node(4, extra=corrects + "Prunes: %s\n" % prunes), log)
+        self.assertEqual(self.problems(carrier("W1.2")), [])
+        self.assertEqual(self.problems(carrier("W1.2, W1.2")), [])
+        found = lambda text: " | ".join(self.problems(text))
+        self.assertIn("W1.9, which does not exist", found(carrier("W1.9")))
+        self.assertIn("W1.3, which is not below W1.1", found(carrier("W1.3")))
+        self.assertIn("has no Corrects", found(carrier("W1.2", corrects="")))
+        self.assertIn("not an author's correction", found(task(
+            base + node(4, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2\n"),
+            "- 2026-09-25T09:00:00Z · backtrack · W1.1\n  thin\n")))
+
     def test_a_clean_tree_has_no_problems(self):
         self.assertEqual(self.problems(task(node(1, "confirmed"), )), [])
 
