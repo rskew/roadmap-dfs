@@ -588,7 +588,7 @@ def combine(task, parts, here=None):
     return t
 
 
-_reading = threading.local()
+_reading = dfs_paths.reading         # shared, so `dfs_paths.worktree` keeps its answers in the same scope
 
 
 @contextlib.contextmanager
@@ -606,6 +606,20 @@ def read_scope():
     finally:
         if outer is None:
             _reading.memo = None
+
+
+def scoped(name, t, compute):
+    """`compute()` for the tree `t`, kept for the rest of the `read_scope` when `t` is a tree that
+    scope loaded (so it is not edited), and computed afresh otherwise. One pass asks
+    `effective`, `frontier` and `status_of` of each tree many times over."""
+    memo = getattr(_reading, "memo", None)
+    base = (t["task"], t.get("here"))
+    if memo is None or memo.get(base) is not t:
+        return compute()
+    key = (name,) + base
+    if key not in memo:
+        memo[key] = compute()
+    return memo[key]
 
 
 def load(task, here=None):
@@ -1565,6 +1579,11 @@ def superseded_by(t, status=None):
 
 
 def effective(t):
+    """The `_effective` of `t`, kept for the rest of a `read_scope`. The caller must not edit it."""
+    return scoped("effective", t, lambda: _effective(t))
+
+
+def _effective(t):
     """Each node's status once the author's corrections are applied, and whether it
     is PRUNED — below a refuted node, or cut off by a correction.
 
@@ -1790,7 +1809,12 @@ def cut_off(t):
 
 
 def status_of(t):
-    """(status, why) — the task's one status, from its tree and its log."""
+    """(status, why) — the task's one status, from its tree and its log. Kept for the rest of a
+    `read_scope`, like `effective`."""
+    return scoped("status_of", t, lambda: _status_of(t))
+
+
+def _status_of(t):
     raises = open_raises(t)
     if raises:
         return "blocked", "open raise %s" % ", ".join(

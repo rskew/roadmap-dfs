@@ -426,6 +426,31 @@ class ReadScope(InARepo):
             t.start(); t.join()
         self.assertIsNot(seen[0], mine)
 
+    def test_inside_the_scope_effective_and_status_are_worked_out_once_per_tree(self):
+        self.write(task(node(1)))
+        with dfs_tree.read_scope():
+            t = dfs_tree.load("W1")
+            self.assertIs(dfs_tree.effective(t), dfs_tree.effective(t))
+            self.assertIs(dfs_tree.status_of(t), dfs_tree.status_of(t))
+            self.assertEqual(dfs_tree.effective(t), dfs_tree._effective(t))
+            self.assertEqual(dfs_tree.status_of(t), dfs_tree._status_of(t))
+        t = dfs_tree.load("W1")
+        self.assertIsNot(dfs_tree.effective(t), dfs_tree.effective(t))      # outside it, afresh every time
+
+    def test_a_tree_the_scope_did_not_load_is_never_kept(self):
+        self.write(task(node(1)))
+        with dfs_tree.read_scope():
+            dfs_tree.load("W1")
+            other = dfs_tree.parse((self.root / ".dfs" / "items" / "W1.md").read_text(), "W1")
+            self.assertIsNot(dfs_tree.effective(other), dfs_tree.effective(other))
+
+    def test_inside_the_scope_a_worktree_is_looked_for_once(self):
+        with dfs_tree.read_scope():
+            self.assertIsNone(dfs_paths.worktree("W1"))
+            (self.root / ".dfs" / "worktrees" / "W1" / ".git").mkdir(parents=True)
+            self.assertIsNone(dfs_paths.worktree("W1"))                  # the scope's answer stands
+        self.assertIsNotNone(dfs_paths.worktree("W1"))                   # a later read looks again
+
 
 class NewTask(InARepo):
     def test_the_next_id_is_one_past_the_highest_and_the_words_go_in_unchanged(self):
