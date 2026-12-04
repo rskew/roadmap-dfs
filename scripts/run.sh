@@ -982,9 +982,9 @@ session_cost() {
 # Transcription throughout — the words are the author's — so this pass spends no
 # session of its own. It shows the tree, takes the open raises in log order, then any
 # corrections: a node whose determination the author overrides, with a directive. A
-# correction prunes everything below the node (and, if confirmed, every sibling made
-# after it) unless it only confirms what already stood confirmed; the next session
-# resumes from it. A finished tree can then be accepted.
+# correction prunes nothing below the node (the next session names what to cut), but if
+# confirmed it prunes every sibling made after it, unless it only confirms what already
+# stood confirmed; the next session resumes from it. A finished tree can then be accepted.
 review_mode() {
   if [ -z "$ITEM" ]; then
     echo "dfs_run: --review takes a task: $0 --review W7." >&2

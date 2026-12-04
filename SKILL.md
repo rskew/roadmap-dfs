@@ -27,10 +27,14 @@ session carries it out.
    that still has a `## Log` in the file; `tree.py splitlog <task>` moves it across.
 3. **The author first, then the critic.** An answer to a raise, a correction at a
    node, or a critic's backtrack is the first work; the briefing lists each with what
-   it prunes. A picture or file the author attached is named in their words as
+   it does to the tree. A picture or file the author attached is named in their words as
    `.dfs/artefacts/<name>`: open it (Read shows a picture) before acting on them.
    After a correction, resume with a node carrying `Corrects: <the correction's ts>`: under the corrected node if the author said
    confirmed, or at a sibling if refuted (unpark one, or add a new alternative). A
+   correction prunes nothing below the corrected node. You decide for each node below it:
+   name it in `Prunes: <ids>` on your node to cut it with everything under it, or leave it live
+   and build on it as part of the correction. An open node left under a refuted node is never
+   workable, so cut it. A
    backtrack withdraws the node itself as well: redo its step beside it, under its
    parent, with `Corrects: <the backtrack's ts>`.
 4. **Uncommitted work the briefing says is yours** is the current node's, left by a
@@ -74,6 +78,7 @@ Evidence:
 - against: <the same>
 Determination: <the verdict, in one sentence: what you found, and so the status>
 Corrects: <only on a node carrying out a correction or backtrack: its ts>
+Prunes: <only with a correction's Corrects: the ids below the corrected node that you cut>
 ```
 
 - Ids are `<task>.<n>`, n one past the highest in the file. The tree is the `Parent:`

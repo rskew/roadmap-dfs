@@ -1586,7 +1586,7 @@ def effective(t):
 
 def _effective(t):
     """Each node's status once the author's corrections are applied, and whether it
-    is PRUNED — below a refuted node, or cut off by a correction.
+    is PRUNED — below a refuted node, or cut by a `Prunes:` line or a backtrack.
 
     ⚠️ A correction at N makes N's determination the author's. It prunes NOTHING below N:
     the descendants stay as they were, even under a node the author refuted, and the

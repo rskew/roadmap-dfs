@@ -5093,8 +5093,8 @@ class UI(WorkMixin):
                   "%s, and %s reopens."
                   % ("Nothing is pruned: it already stands confirmed"
                      if dfs_tree.keeps(verdict, row["status"]) else
-                     "Everything below it is pruned%s"
-                     % (" and so are the siblings made after it" if v == "c" else ""), item)]
+                     "Nothing below it is pruned: the next session decides what to cut%s"
+                     % ("; the siblings made after it are pruned" if v == "c" else ""), item)]
                  + (["Parked with it, as you agreed: %s." % ", ".join(parks)] if parks else [])
                  + ["Lines starting # are dropped; an empty directive cancels.", ""]
                  + row["node"]["raw"])

@@ -776,12 +776,18 @@ def brief(task: str) -> str:
                         "with `Corrects: %s`." % (c["node"], c["node"], c["node"], c["ts"])]
                 out += ["  " + ln for ln in c["body"].splitlines()]
                 continue
-            out += ["- **Correction at %s — the author says %s.** Not yet carried out. Everything "
-                    "below %s%s is pruned. Resume %s: make a new node with `Corrects: %s`." % (
-                        c["node"], c["disp"], c["node"],
-                        ", and every sibling made after it," if confirmed else "",
-                        ("under %s" % c["node"]) if confirmed
-                        else "at a sibling, under its parent (unpark one or add one)", c["ts"])]
+            n = c["node"]
+            out += ["- **Correction at %s — the author says %s.** Not yet carried out. Nothing "
+                    "below %s is pruned: you decide. %s Resume %s: make a new node with "
+                    "`Corrects: %s`, and name in `Prunes:` each node below %s that you cut "
+                    "(it and everything under it); the rest stay live, to build on as part of "
+                    "the correction.%s" % (
+                        n, c["disp"], n,
+                        ("The siblings made after it are pruned." if confirmed else ""),
+                        ("under %s" % n) if confirmed
+                        else "at a sibling, under its parent (unpark one or add one)", c["ts"], n,
+                        "" if confirmed else " An open node left under a refuted %s is never "
+                        "workable, so do its work in your node and cut it, or just cut it." % n)]
             out += ["  " + ln for ln in c["body"].splitlines()]
         out += [""]
     raises = dfs_tree.open_raises(t)

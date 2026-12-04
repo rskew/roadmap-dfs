@@ -1998,6 +1998,17 @@ class Check(InARepo):
         dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "The bar is cut off:\n" + ref)
         self.assertIn("  " + ref, dfs_state.brief("W1"))
 
+    def test_the_work_briefing_says_a_correction_prunes_nothing_and_names_prunes(self):
+        self.write(task(node(1, "confirmed", extra="Approach: done.\nDetermination: Confirmed: ok.\n")
+                        + node(2, "confirmed", 1, extra="Approach: built on it.\nDetermination: ok.\n"),
+                        self.LOG))
+        self.commit()
+        dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "Wrong premise.")
+        brief = dfs_state.brief("W1")
+        self.assertIn("Nothing below W1.1 is pruned", brief)
+        self.assertIn("`Prunes:`", brief)
+        self.assertNotIn("Everything below W1.1", brief)
+
     def test_the_work_briefing_shows_what_the_author_deleted(self):
         self.write(task(node(1, "confirmed", extra="Approach: done.\nDetermination: Confirmed: ok.\n")
                         + node(2, parent=1, extra="Approach: a doomed idea.\n"), self.LOG))
