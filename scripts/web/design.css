@@ -114,7 +114,7 @@ a.btn { color: var(--ink); text-decoration: none; }
 /* a button that is only words: the bar's, the sheet's */
 .textbtn { min-height: var(--hit); display: inline-flex; align-items: center; padding: 0 var(--s1); font-size: calc(14px * var(--z)); font-weight: 500; letter-spacing: .08em; }
 .textbtn:disabled { color: var(--muted); opacity: .45; cursor: default; }
-.textbtn:not(:disabled):active { text-decoration: underline; text-underline-offset: 6px; }
+.textbtn:not(:disabled):is(:active, .pressed) { text-decoration: underline; text-underline-offset: 6px; }
 .textlink { color: var(--muted); font-size: var(--fs-control); text-decoration: underline; text-underline-offset: 3px; min-height: var(--hit); padding: 0 var(--s3); }
 /* the one icon in the system: the theme switch */
 .iconbtn { width: var(--hit); height: var(--hit); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
