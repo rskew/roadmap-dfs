@@ -657,6 +657,13 @@ function keepScroll(key, y) {
   clearTimeout(SCROLL.t);
   SCROLL.t = setTimeout(() => { try { sessionStorage.setItem("scroll", JSON.stringify(SCROLL.at)); } catch (e) {} }, 150);
 }
+/* The pull from the bar (PULL) reloads the page, and the drag has already brought the list to its top. It leaves, in
+   sessionStorage for the one reload, where the list was and whether Reorder was on (Reorder is only in memory), and
+   the page that loads takes both back and deletes the key. */
+try {
+  const kept = JSON.parse(sessionStorage.getItem("pullKeep") || "null"); sessionStorage.removeItem("pullKeep");
+  if (kept && route().view === "tasks") { S.reorder = !!kept.reorder; SCROLL.at["tasks:"] = Math.max(0, Math.round(+kept.y) || 0); }
+} catch (e) {}
 addEventListener("scroll", () => { if (SCROLL.ready && lastView) keepScroll(lastView, window.scrollY); }, { passive: true });
 addEventListener("pagehide", () => { try { sessionStorage.setItem("scroll", JSON.stringify(SCROLL.at)); } catch (e) {} });
 
@@ -2390,17 +2397,22 @@ function acceptForm() {
    where there is none (an installed page on an iPhone) this one does the job. The pull is counted from the moment the
    page is at its top, so a drag that starts with the list scrolled first brings the list up (the browser's own scroll)
    and the rest of the same drag is the pull. Letting go past PULL.at pixels reloads, as the browser's own pull does. */
-const PULL = { at: 72, zero: null, live: false, pull: 0 };
+const PULL = { at: 72, zero: null, live: false, pull: 0, y: 0, reorder: false };     // y, reorder: the list as it was when the drag began
 function pullDraw(n) {
   PULL.pull = n;
   const el = $("#pull"), text = n >= PULL.at ? "Release to refresh" : n > 8 ? "Pull to refresh" : "";
   if (el.textContent !== text) el.textContent = text;          // a live region: said again only when it changes
   el.hidden = !text;
 }
-function pullEnd(go) { const n = PULL.pull; PULL.live = false; PULL.zero = null; pullDraw(0); if (go && n >= PULL.at) location.reload(); }
+function pullEnd(go) {
+  const n = PULL.pull; PULL.live = false; PULL.zero = null; pullDraw(0);
+  if (!(go && n >= PULL.at)) return;
+  try { sessionStorage.setItem("pullKeep", JSON.stringify({ y: PULL.y, reorder: PULL.reorder })); } catch (e) { /* no storage: it comes back at the top */ }
+  location.reload();
+}
 $("#bar").addEventListener("touchstart", e => {
   if (e.touches.length !== 1 || route().view !== "tasks" || document.querySelector("dialog[open]")) return;
-  PULL.live = true; PULL.zero = scrollY <= 0 ? e.touches[0].clientY : null; PULL.pull = 0;
+  PULL.live = true; PULL.zero = scrollY <= 0 ? e.touches[0].clientY : null; PULL.pull = 0; PULL.y = scrollY; PULL.reorder = S.reorder;
 }, { passive: true });
 $("#bar").addEventListener("touchmove", e => {
   if (!PULL.live) return;

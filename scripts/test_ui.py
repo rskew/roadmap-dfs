@@ -467,6 +467,9 @@ class Flows(unittest.TestCase):
     def test_reorder_keeps_the_list_where_it_was_scrolled(self):
         self.flow("reorderkeepsscroll")
 
+    def test_a_pull_from_the_bar_in_reorder_comes_back_in_reorder_where_it_was(self):
+        self.flow("reorderpullkeepsscroll")
+
     def test_all_in_the_bar_leaves_reorder(self):
         self.flow("allleavesreorder")
 

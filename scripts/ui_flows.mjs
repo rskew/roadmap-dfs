@@ -2709,6 +2709,37 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     same(errors, [], "no page errors");
   },
 
+  // A pull from the top bar reloads the page; in Reorder, with the list scrolled, it comes back in Reorder at the same place,
+  // and a plain reload after that does not keep Reorder.
+  async reorderpullkeepsscroll(b) {
+    for (let n = 20; n < 32; n++) fs.writeFileSync(path.join(DIR, ".dfs", "items", `W${n}.md`), `# W${n} · Task ${n}\n\n## Goal\n\nTask ${n} is here to make the list long enough to scroll.\n\n## Tree\n`);
+    const { page, errors } = await open(b, { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    const top = () => page.evaluate(() => {
+      const r = [...document.querySelectorAll("#view [data-id], #view [data-row]")].find(e => e.getBoundingClientRect().bottom > 1);
+      return { id: r.dataset.row || r.dataset.id, y: Math.round(r.getBoundingClientRect().top) };
+    });
+    await page.click("[data-act=reorder]");
+    await page.waitForSelector(".moves");
+    await page.evaluate(() => window.scrollTo(0, 600)); await page.waitForTimeout(300);
+    const was = await top(), y = await page.evaluate(() => window.scrollY);
+    assert(y > 100, "the list scrolls in Reorder, got " + y);
+    await page.evaluate(() => { window.__alive = true; });
+    const bar = await boxOf(page, "#bar"), x = bar.x + bar.width / 2, y0 = bar.y + bar.height / 2;
+    await touch("touchStart", x, y0);
+    for (let d = 10; d <= 1200; d += 10) { await touch("touchMove", x, y0 + d); await page.waitForTimeout(8); }
+    await touch("touchEnd");
+    await page.waitForFunction(() => window.__alive === undefined); await page.waitForSelector(".moves");
+    await page.waitForTimeout(400);
+    const now = await top();
+    same(now.id, was.id, "after the pull the row at the top of the screen is the same row");
+    assert(Math.abs(now.y - was.y) <= 2, `and it has not moved on screen: ${was.y} then ${now.y}`);
+    await page.reload(); await page.waitForSelector("button.item");
+    assert(!(await page.$(".moves")), "a plain reload after it is out of Reorder again");
+    same(errors, [], "no page errors");
+  },
+
   // All in the bar leaves Reorder: pressed in reorder mode, and from the Chats screen after Reorder was on.
   async allleavesreorder(b) {
     const { page, errors } = await open(b, PHONE);
