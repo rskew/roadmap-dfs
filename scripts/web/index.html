@@ -122,7 +122,7 @@ pre.runlog .r-err { color: var(--attention); }
 /* an assumption leaves the row unfilled so the page (and its picture) shows through; the stripe is its cue */
 .item.assumes { box-shadow: inset var(--rule-status) 0 0 var(--assumption-fill); }
 .item.blocks { background: var(--attention-wash); }          /* a blocker is the more urgent: it wins */
-.item:active { background: var(--sel); }
+.item:not(.reorder):active { background: var(--sel); }   /* not a Reorder row: pressing a button inside it makes the row :active too, and the row must not flash */
 /* a task that can be archived gets a small button on the left of its row, under its id; it cannot sit inside the
    row's own button, so the row's wrapper holds it over the empty space the id column leaves */
 .arow { position: relative; }
@@ -191,7 +191,6 @@ pre.runlog .r-err { color: var(--attention); }
 }
 /* Reorder: the row stops being one button (its controls are buttons too) and grows a strip of break buttons under its text */
 .item.reorder { cursor: default; }
-.item.reorder:active { background: none; }
 .item.reorder.moved { background: var(--sel); }
 .item.reorder.pending { outline: var(--rule) dashed var(--muted); outline-offset: -2px; }   /* drawn where it was dropped, not yet written */
 .item.reorder { grid-template-columns: 3.2rem minmax(0, 1fr) var(--hit); }
@@ -476,8 +475,8 @@ hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line
 #ctx button { min-height: var(--hit); padding: 0 var(--s4); font-size: var(--fs-control); font-weight: 500; letter-spacing: var(--track-control); }
 #ctx button + button { border-top: var(--rule) solid var(--faint); }
 #ctx button:hover, #ctx button:focus-visible { background: var(--sel); }
-/* pressed on a row that already has a fill (a wash, or the hover fill under a mouse): a darker --sel, so a press still shows. :is() takes the id's weight, so this beats the washes and the hover rules above. */
-:is(.item, .railitem, .row .main, #ctx button):is(:active, .pressed) { background: color-mix(in srgb, var(--sel), var(--ink) 12%); }
+/* pressed on a row that already has a fill (a wash, or the hover fill under a mouse): a darker --sel, so a press still shows. :is() takes the id's weight, so this beats the washes and the hover rules above. A Reorder row is left out, as in .item:active above. */
+:is(.item:not(.reorder), .railitem, .row .main, #ctx button):is(:active, .pressed) { background: color-mix(in srgb, var(--sel), var(--ink) 12%); }
 @media (min-width: 1500px) {
   /* three panes and no page cap: the screen is the layout. Tasks, then the tree, then the node. */
   #layout { max-width: none; }

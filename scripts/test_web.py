@@ -1156,9 +1156,16 @@ class Web(unittest.TestCase):
             "summary": '<details><summary>x</summary></details>',
             "seg": '<div class="seg"><label>x</label></div>', "from": '<a class="from" href="#">x</a>',
         }
+        # the reverse: a browser sets :active on every ancestor of the pressed button, so pressing a button inside a
+        # Reorder row presses the row too, and the row must keep its look (the button inside shows the press)
+        stays = {
+            "reorder row": '<div class="item reorder"><button class="grip">x</button></div>',
+            "reorder row moved": '<div class="item reorder moved"><button class="grip">x</button></div>',
+        }
         body = "".join(f'<div data-k="{k}">{h}</div>' for k, h in cases.items())
+        body += "".join(f'<div data-s="{k}">{h}</div>' for k, h in stays.items())
         js = """
-const out = [];
+const out = [], stays = [];
 const look = e => { const c = getComputedStyle(e); return c.backgroundColor + "|" + c.opacity; };
 for (const box of document.querySelectorAll("[data-k]")) {
   const e = box.querySelector("button, summary, label, a");
@@ -1169,7 +1176,16 @@ for (const box of document.querySelectorAll("[data-k]")) {
   }
   out.push(row);
 }
-document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
+for (const box of document.querySelectorAll("[data-s]")) {
+  const row = box.firstElementChild, grip = row.querySelector("button");
+  const r = [box.dataset.s];
+  for (const hover of [false, true]) {
+    row.classList.toggle("H", hover); row.classList.remove("P"); grip.classList.remove("P"); const a = look(row);
+    row.classList.add("P"); grip.classList.add("P"); r.push(a === look(row));
+  }
+  stays.push(r);
+}
+document.body.textContent = "RESULT" + JSON.stringify({pressed: out, stays}) + "END";
 """
         with tempfile.TemporaryDirectory() as d:
             page = Path(d) / "pressed.html"
@@ -1179,9 +1195,12 @@ document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
                                  capture_output=True, text=True, timeout=60).stdout
         m = re.search(r"RESULT(.*?)END", dom, re.S)
         self.assertTrue(m, f"the page produced no result: {dom[:300]}")
-        got = json.loads(m.group(1))
+        res = json.loads(m.group(1))
+        got = res["pressed"]
         self.assertEqual([r[0] for r in got], list(cases))
         self.assertEqual([r[0] for r in got if not (r[1] and r[2])], [], "these controls do not change when pressed")
+        self.assertEqual([r[0] for r in res["stays"]], list(stays))
+        self.assertEqual([r[0] for r in res["stays"] if not (r[1] and r[2])], [], "these rows change when a button in them is pressed")
 
     def test_work_start_and_stop_run_once_fold_the_box_and_stop_is_silent(self):
         """workStart/workStop/collapseWork from index.html, run in headless chromium (skipped when
