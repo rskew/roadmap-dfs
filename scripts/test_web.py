@@ -1179,6 +1179,55 @@ const api = async (p, b) => { calls.push([p, b]); await new Promise(r => setTime
         self.assertEqual(got["failed start"], ['[["no",true]]'], "a failure is an error toast")
         self.assertEqual(got["retry"], [1], "a failed start does not lock out the next one")
 
+    def test_the_chat_waiting_line_says_what_the_agent_is_on_and_updates_in_place(self):
+        """chatDraw and chatWaitText from index.html, run in headless chromium (skipped when there is none): a turn
+        answering shows its seconds, and with the server's `activity` the tool it is on, the tool calls so far and
+        a quiet time of 10 seconds or more; a poll that changes only these rewrites the line and leaves the log's
+        nodes (the Copy buttons) in place; the tool's words are text, not markup."""
+        chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
+                  or shutil.which("google-chrome"))
+        if not chrome:
+            self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
+        src = (HERE / "web" / "index.html").read_text()
+        dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
+        dialog = dialog.replace('<button class="btn" id="chat-stop"', '<span class="attach"><button type="button"></button></span><button class="btn" id="chat-stop"')   # the Attach button is added by code outside the part run here, and chatButtons turns it off
+        body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
+        js = """
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = s => esc(s), SCROLL = { at: {} }, TOP_SCROLL = { on: false }, PROJECT = "p", toasts = [];
+const toast = (m, bad) => toasts.push(m), chatGrow = () => {};
+""" + body + """
+const wait = () => $("#chat-log .msg.wait .what").textContent;
+(async () => {
+  const out = {}; CHAT.scope = "W9";
+  const base = { scope: "W9", messages: [{ role: "you", text: "q" }], busy: true, busy_for: 1, live: false, elsewhere: false, note: "", steer: true };
+  chatDraw(base); out.plain = wait();
+  const copy = $("#chat-log [data-act=chatcopy]");
+  chatDraw({ ...base, busy_for: 2, activity: { tool: "Bash", target: "pytest -q", calls: 1, running: true, quiet: 3 } });
+  out.running = wait();
+  chatDraw({ ...base, busy_for: 30, activity: { tool: "Read", target: "<b>x</b>", calls: 4, running: false, quiet: 12 } });
+  out.last = wait(); out.markup = $("#chat-log .msg.wait b") === null; out.same = $("#chat-log [data-act=chatcopy]") === copy;
+  chatDraw({ ...base, busy_for: 31, activity: { quiet: 13 } }); out.none = wait();
+  document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
+})();
+"""
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d) / "chat.html"
+            page.write_text("<!doctype html><body>" + dialog + "<script>" + js + "</script></body>")
+            dom = subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=5000",
+                                  f"--user-data-dir={d}/profile", "--dump-dom", page.as_uri()],
+                                 capture_output=True, text=True, timeout=60).stdout
+        m = re.search(r"RESULT(.*?)END", dom, re.S)
+        self.assertTrue(m, f"the page produced no result: {dom[:300]}")
+        got = json.loads(__import__("html").unescape(m.group(1)))      # the dumped DOM writes < and & as entities
+        self.assertEqual(got["plain"], "Working on it (1 second)")
+        self.assertEqual(got["running"], "Working on it (2 seconds) · running Bash: pytest -q · 1 tool call")
+        self.assertEqual(got["last"], "Working on it (30 seconds) · last ran Read: <b>x</b> · 4 tool calls · quiet for 12 seconds")
+        self.assertTrue(got["markup"], "the tool's words are text")
+        self.assertTrue(got["same"], "a poll that changes only the waiting line leaves the log's nodes alone")
+        self.assertEqual(got["none"], "Working on it (31 seconds) · quiet for 13 seconds", "no tool yet: the quiet time alone")
+
     def test_the_chat_lets_the_author_steer_a_busy_turn_and_tags_the_message(self):
         """The chat dialog's markup, chatDraw and the send handler from index.html, run in headless
         chromium (skipped when there is none) with `api` stubbed and read as DOM text, not pixels:
@@ -1191,11 +1240,12 @@ const api = async (p, b) => { calls.push([p, b]); await new Promise(r => setTime
             self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
         src = (HERE / "web" / "index.html").read_text()
         dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
+        dialog = dialog.replace('<button class="btn" id="chat-stop"', '<span class="attach"><button type="button"></button></span><button class="btn" id="chat-stop"')   # the Attach button is added by code outside the part run here, and chatButtons turns it off
         body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
         js = """
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const md = s => esc(s), SCROLL = { at: {} }, PROJECT = "p", toasts = [];
+const md = s => esc(s), SCROLL = { at: {} }, TOP_SCROLL = { on: false }, PROJECT = "p", toasts = [];
 const toast = (m, bad) => toasts.push(m), chatGrow = () => {};   // chatGrow sizes the box to its text: no layout here
 let reply = null; const sent = [];
 const api = async (p, b) => { if (b) sent.push(p); await new Promise(r => setTimeout(r, 5)); return JSON.parse(JSON.stringify(reply)); };

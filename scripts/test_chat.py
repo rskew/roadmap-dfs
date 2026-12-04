@@ -1617,6 +1617,22 @@ class Chat(unittest.TestCase):
         self.assertIn("reading the roadmap", log)
         self.assertIn("waiting on a dialog", log)
 
+    def test_a_turn_in_flight_reports_what_the_agent_is_on(self):
+        sid = "5b1f0c9e-0000-4000-8000-000000000001"
+        self.chats.save_sid("W1", sid, "claude")
+        proj = self.root / "home" / ".claude" / "projects" / "p"
+        proj.mkdir(parents=True)
+        began = time.time()
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(began + 1))
+        (proj / (sid + ".jsonl")).write_text(json.dumps({"type": "assistant", "timestamp": stamp, "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "make test"}}]}}) + "\n")
+        self.assertIsNone(self.chats.state("W1")["activity"], "no turn answering: nothing to say")
+        self.chats.busy["W1"] = began
+        got = self.chats.state("W1")["activity"]
+        self.chats.busy.clear()                      # no turn really runs: tearDown waits for the busy ones
+        self.assertEqual((got["tool"], got["target"], got["calls"], got["running"]), ("Bash", "make test", 1, True))
+        self.assertIn("quiet", got)
+
     def test_a_refused_send_and_a_new_chat_are_recorded(self):
         self.addCleanup(setattr, dfs_chat, "STEERED", dfs_chat.STEERED)
         dfs_chat.STEERED = ()                                # an agent whose turn reads no inbox: a send during it is refused
@@ -1926,6 +1942,87 @@ class TurnTimeout(unittest.TestCase):
         t = time.time()
         self.run_turn("trap '' TERM; while :; do sleep 0.1; done")
         self.assertLess(time.time() - t, 4)
+
+
+class ClaudeActivity(unittest.TestCase):
+    """What a claude turn is doing, read from the end of its transcript while it answers."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = self.dir / "s.jsonl"
+        self.t0 = 1_800_000_000.0
+
+    def stamp(self, n):
+        return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.t0 + n))
+
+    def write(self, *recs):
+        self.path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+
+    def call(self, n, tid, name, args):
+        return {"type": "assistant", "timestamp": self.stamp(n), "message": {"content": [{"type": "tool_use", "id": tid, "name": name, "input": args}]}}
+
+    def result(self, n, tid):
+        return {"type": "user", "timestamp": self.stamp(n), "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}}
+
+    def test_the_latest_call_without_a_result_is_running(self):
+        self.write(self.call(1, "a", "Read", {"file_path": "/x/y.py"}), self.result(2, "a"),
+                   self.call(3, "b", "Bash", {"command": "pytest scripts/test_chat.py\nsecond line"}))
+        self.assertEqual(dfs_chat.claude_activity(self.path, self.t0),
+                         dict(tool="Bash", target="pytest scripts/test_chat.py second line", calls=2, running=True))
+
+    def test_a_call_with_its_result_is_the_last_that_ran(self):
+        self.write(self.call(1, "a", "Grep", {"pattern": "busy_for"}), self.result(2, "a"))
+        self.assertEqual(dfs_chat.claude_activity(self.path, self.t0),
+                         dict(tool="Grep", target="busy_for", calls=1, running=False))
+
+    def test_only_this_turns_calls_count(self):
+        self.write(self.call(1, "a", "Read", {"file_path": "/old"}), self.result(2, "a"),
+                   self.call(10, "b", "Edit", {"file_path": "/new"}))
+        self.assertEqual(dfs_chat.claude_activity(self.path, self.t0 + 5),
+                         dict(tool="Edit", target="/new", calls=1, running=True))
+
+    def test_no_call_this_turn_is_none(self):
+        self.write(self.call(1, "a", "Read", {"file_path": "/old"}))
+        self.assertIsNone(dfs_chat.claude_activity(self.path, self.t0 + 5))
+        self.assertIsNone(dfs_chat.claude_activity(self.dir / "missing.jsonl", self.t0))
+
+    def test_a_subagents_calls_are_not_the_turns(self):
+        side = self.call(2, "s", "Bash", {"command": "inner"})
+        side["isSidechain"] = True
+        self.write(self.call(1, "a", "Agent", {"description": "look around"}), side)
+        self.assertEqual(dfs_chat.claude_activity(self.path, self.t0),
+                         dict(tool="Agent", target="look around", calls=1, running=True))
+
+    def test_a_long_target_is_cut(self):
+        self.write(self.call(1, "a", "Bash", {"command": "x" * 200}))
+        target = dfs_chat.claude_activity(self.path, self.t0)["target"]
+        self.assertEqual(len(target), dfs_chat.TARGET_CHARS)
+        self.assertTrue(target.endswith("…"))
+
+    def test_only_the_end_of_a_large_transcript_is_read(self):
+        old = [self.call(1, "o%d" % i, "Read", {"file_path": "/f"}) for i in range(30)]
+        self.write(*old, self.call(5, "z", "Bash", {"command": "last"}))
+        self.addCleanup(setattr, dfs_chat, "TAIL_BYTES", dfs_chat.TAIL_BYTES)
+        dfs_chat.TAIL_BYTES = 400       # a few lines: the first of them is cut, and is dropped
+        got = dfs_chat.claude_activity(self.path, self.t0)
+        self.assertEqual((got["tool"], got["target"]), ("Bash", "last"))
+        self.assertLess(got["calls"], 31)
+
+    def test_activity_adds_the_quiet_time_and_is_none_for_a_chat_with_no_reader(self):
+        self.write(self.call(1, "a", "Bash", {"command": "ls"}))
+        os.utime(self.path, (time.time() - 30, time.time() - 30))
+        home = self.dir / "home"
+        (home / ".claude" / "projects" / "p").mkdir(parents=True)
+        shutil.copy(self.path, home / ".claude" / "projects" / "p" / "sid1.jsonl")
+        os.utime(home / ".claude" / "projects" / "p" / "sid1.jsonl", (time.time() - 30, time.time() - 30))
+        self.addCleanup(os.environ.__setitem__, "HOME", os.environ["HOME"])
+        os.environ["HOME"] = str(home)
+        got = dfs_chat.activity("sid1", "claude", self.t0)
+        self.assertEqual((got["tool"], got["running"]), ("Bash", True))
+        self.assertTrue(30 <= got["quiet"] < 40)
+        self.assertEqual(dfs_chat.activity("nope", "claude", self.t0), None)
+        self.assertIsNone(dfs_chat.activity("sid1", "codex", self.t0))
 
 
 if __name__ == "__main__":

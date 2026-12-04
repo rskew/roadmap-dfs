@@ -36,6 +36,7 @@ Every agent's turn takes one (`STEERED` lists them): claude and codex through tw
 It spends a subscription, as a chain does, so the page gates it behind the same switch as the
 work (`--no-work`): a server that may not start agents does not chat either.
 """
+import datetime
 import glob
 import json
 import os
@@ -398,6 +399,88 @@ def transcript_mtime(sid, agent):
 
 CHAT_AGENTS = ("claude", "codex", "opencode", "kiro")      # the agents a chat can run under, here and on the screen
 
+TAIL_BYTES = 512 * 1024     # how much of the end of a transcript is read for the activity: a turn's tool calls are in the last of it
+TARGET_CHARS = 60           # characters of a tool's command or file shown on the status line
+
+
+def tool_target(name, args):
+    """A short phrase for what a tool call is about: the command's first line, the file, the pattern, the address.
+    Empty for a tool with none of these, and cut to TARGET_CHARS."""
+    args = args if isinstance(args, dict) else {}
+    key = {"Bash": "command", "Read": "file_path", "Edit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path",
+           "Grep": "pattern", "Glob": "pattern", "WebFetch": "url", "WebSearch": "query",
+           "Agent": "description", "Task": "description"}.get(name)
+    text = args.get(key) if key else ""
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= TARGET_CHARS else text[:TARGET_CHARS - 1] + "…"
+
+
+def iso_time(text):
+    """Seconds since the epoch for a transcript's ISO timestamp (`2026-12-04T14:07:00.143Z`), or None."""
+    try:
+        return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def claude_activity(path, since):
+    """What claude's turn is doing, from the end of its jsonl transcript: {tool, target, calls, running}, or None when
+    it has made no tool call since `since` (a time). `calls` counts the tool calls made since then, `tool` and `target`
+    are the latest, and `running` is whether that one has no result yet. claude writes a line for each call and each
+    result as it happens, so the end of the file is the turn as it stands; only that end is read (a long
+    conversation's transcript is large), and a first line cut by the read is dropped."""
+    try:
+        with open(path, "rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - TAIL_BYTES))
+            data = fh.read()
+    except OSError:
+        return None
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if size > TAIL_BYTES:
+        lines = lines[1:]
+    calls, last, answered = 0, None, set()
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict) or rec.get("isSidechain"):
+            continue
+        at = iso_time(rec.get("timestamp"))
+        if at is None or at < since:
+            continue
+        content = (rec.get("message") or {}).get("content")
+        for b in content if isinstance(content, list) else []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use" and rec.get("type") == "assistant":
+                calls += 1
+                last = b
+            elif b.get("type") == "tool_result":
+                answered.add(b.get("tool_use_id"))
+    if not last:
+        return None
+    return dict(tool=str(last.get("name") or ""), target=tool_target(last.get("name"), last.get("input")),
+                calls=calls, running=last.get("id") not in answered)
+
+
+def activity(sid, agent, since):
+    """What the agent answering a turn begun at `since` is doing, for the status under "Working on it": {tool, target,
+    calls, running} for the latest tool call, with `quiet`, the seconds since the transcript last changed. None when
+    the agent has no reader here or has written nothing yet."""
+    if agent != "claude":
+        return None
+    path = transcript_file(sid, agent)
+    try:
+        quiet = max(0, int(time.time() - os.path.getmtime(path))) if path else None
+    except OSError:
+        quiet = None
+    if quiet is None:
+        return None
+    found = claude_activity(path, since) or {}
+    return dict(found, quiet=quiet)
+
 
 def codex_result(lines, sid=""):
     """One turn of `codex exec --json` as the single JSON line a turn is read from, the shape
@@ -734,6 +817,7 @@ class Chats:
             return dict(scope=scope, title=self.title(scope), messages=messages, busy=bool(started) or talking,
                         ended=self.is_ended(scope, live, bool(started) or talking or elsewhere),
                         busy_for=int(time.time() - started) if started else 0,
+                        activity=activity(sid, agent, started - 1) if started else None,   # -1: the turn's first line may be stamped just before it began here
                         screen=bool(w and w.has_screen), live=live,
                         elsewhere=elsewhere, agent=agent, backend=backend,
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
