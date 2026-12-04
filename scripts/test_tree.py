@@ -94,15 +94,54 @@ class Derivation(unittest.TestCase):
         t = self.t(node(1), log=log + "- 2026-09-25T09:10:00Z · answer · 2026-09-25T09:00:00Z\n  this\n")
         self.assertEqual(dfs_tree.status_of(t)[0], "open")
 
-    def test_a_correction_to_refuted_prunes_below_and_keeps_the_alternatives(self):
-        # Siblings are the alternatives: refuting W1.1 is what makes W1.4 the way on.
+    def test_a_correction_to_refuted_keeps_what_is_below_and_the_alternatives(self):
+        # Siblings are the alternatives: refuting W1.1 is what makes W1.4 the way on. What is
+        # below W1.1 stays live: the session that carries the correction out decides.
         t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, parent=2),
                    node(4, "parked"),
                    log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n")
         status, pruned = dfs_tree.effective(t)
         self.assertEqual(status["W1.1"], "refuted")
-        self.assertEqual(pruned, {"W1.2", "W1.3"})
+        self.assertEqual((status["W1.2"], status["W1.3"]), ("confirmed", "open"))
+        self.assertEqual(pruned, set())
         self.assertIn("corrected W1.1", dfs_tree.status_of(t)[1])
+
+    def test_a_refuted_node_under_a_correction_still_cuts_what_is_below_it(self):
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, "refuted", 2),
+                   node(4, parent=3),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n")
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.4"})
+
+    def test_a_correction_to_confirmed_keeps_what_is_below(self):
+        t = self.t(node(1, "refuted"), node(2, "confirmed", 1), node(3, parent=2),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n")
+        self.assertEqual(dfs_tree.effective(t)[1], set())
+
+    def test_prunes_on_the_carrying_node_cuts_the_named_nodes_and_what_is_below_them(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n"
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, parent=2),
+                   node(4, parent=1), node(5, parent=1),
+                   node(6, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2, W1.4\n"),
+                   node(7, parent=None, extra="Prunes: W1.5\n"), log=log)
+        status, pruned = dfs_tree.effective(t)
+        self.assertEqual(pruned, {"W1.2", "W1.3", "W1.4"})
+        self.assertEqual(status["W1.1"], "refuted")
+        # W1.5 is live but waits under a refuted node: only Prunes frees the task of it.
+        self.assertEqual({n["id"] for n in dfs_tree.frontier(t)}, {"W1.6", "W1.7"})
+
+    def test_an_open_node_left_under_a_corrected_refuted_node_holds_the_task_open(self):
+        t = self.t(node(1, "confirmed"), node(2, parent=1),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  wrong\n")
+        self.assertEqual(dfs_tree.effective(t)[1], set())
+        self.assertIn("not confirmed", dfs_tree.incomplete(t))
+
+    def test_prunes_names_only_nodes_below_the_corrected_node(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.2 · refuted\n  wrong\n"
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, parent=2),
+                   node(4, parent=1),
+                   node(5, parent=2, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.4, W1.3\n"),
+                   log=log)
+        self.assertEqual(dfs_tree.effective(t)[1], {"W1.3"})
 
     def test_a_correction_to_confirmed_prunes_the_alternatives_taken_instead(self):
         t = self.t(node(1, "refuted"), node(2, "confirmed"), node(3, parent=2),
@@ -291,7 +330,7 @@ class Derivation(unittest.TestCase):
         t = self.t(node(1, "refuted"), node(2, "confirmed", 1),
                    node(3, parent=1, extra="Corrects: 2026-09-25T09:00:00Z\n"), log=log)
         status, pruned = dfs_tree.effective(t)
-        self.assertEqual(pruned, {"W1.2"})
+        self.assertEqual(pruned, set())
         self.assertEqual([n["id"] for n in dfs_tree.frontier(t)], ["W1.3"])
         self.assertTrue(dfs_tree.corrections(t)[0]["done"])
 
