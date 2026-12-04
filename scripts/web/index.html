@@ -476,6 +476,8 @@ hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line
 #ctx button { min-height: var(--hit); padding: 0 var(--s4); font-size: var(--fs-control); font-weight: 500; letter-spacing: var(--track-control); }
 #ctx button + button { border-top: var(--rule) solid var(--faint); }
 #ctx button:hover, #ctx button:focus-visible { background: var(--sel); }
+/* pressed on a row that already has a fill (a wash, or the hover fill under a mouse): a darker --sel, so a press still shows. :is() takes the id's weight, so this beats the washes and the hover rules above. */
+:is(.item, .railitem, .row .main, #ctx button):is(:active, .pressed) { background: color-mix(in srgb, var(--sel), var(--ink) 12%); }
 @media (min-width: 1500px) {
   /* three panes and no page cap: the screen is the layout. Tasks, then the tree, then the node. */
   #layout { max-width: none; }
