@@ -423,29 +423,48 @@ def iso_time(text):
         return None
 
 
-def claude_activity(path, since):
-    """What claude's turn is doing, from the end of its jsonl transcript: {tool, target, calls, running}, or None when
-    it has made no tool call since `since` (a time). `calls` counts the tool calls made since then, `tool` and `target`
-    are the latest, and `running` is whether that one has no result yet. claude writes a line for each call and each
-    result as it happens, so the end of the file is the turn as it stands; only that end is read (a long
-    conversation's transcript is large), and a first line cut by the read is dropped."""
+def tail_records(path):
+    """The JSON lines in the last TAIL_BYTES of a transcript file, as dicts, oldest first; none if it cannot be read.
+    A long conversation's transcript is large and a turn's tool calls are at its end, so only that end is read, and a
+    first line cut by the read is dropped."""
     try:
         with open(path, "rb") as fh:
             size = fh.seek(0, os.SEEK_END)
             fh.seek(max(0, size - TAIL_BYTES))
             data = fh.read()
     except OSError:
-        return None
+        return []
     lines = data.decode("utf-8", errors="replace").splitlines()
     if size > TAIL_BYTES:
         lines = lines[1:]
-    calls, last, answered = 0, None, set()
+    out = []
     for line in lines:
         try:
             rec = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(rec, dict) or rec.get("isSidechain"):
+        if isinstance(rec, dict):
+            out.append(rec)
+    return out
+
+
+def activity_of(calls, answered):
+    """{tool, target, calls, running} from a turn's tool calls, oldest first, each (id, tool, target), and the ids that
+    have a result; None when there are none. The latest call is the one shown, and it is `running` when it has no result."""
+    if not calls:
+        return None
+    cid, tool, target = calls[-1]
+    return dict(tool=tool, target=target, calls=len(calls), running=cid not in answered)
+
+
+def claude_activity(path, since):
+    """What claude's turn is doing, from the end of its jsonl transcript: {tool, target, calls, running}, or None when
+    it has made no tool call since `since` (a time). `calls` counts the tool calls made since then, `tool` and `target`
+    are the latest, and `running` is whether that one has no result yet. claude writes a line for each call and each
+    result as it happens, so the end of the file is the turn as it stands."""
+    calls, answered = [], set()
+    for rec in tail_records(path):
+        if rec.get("isSidechain"):
             continue
         at = iso_time(rec.get("timestamp"))
         if at is None or at < since:
@@ -455,31 +474,154 @@ def claude_activity(path, since):
             if not isinstance(b, dict):
                 continue
             if b.get("type") == "tool_use" and rec.get("type") == "assistant":
-                calls += 1
-                last = b
+                calls.append((b.get("id"), str(b.get("name") or ""), tool_target(b.get("name"), b.get("input"))))
             elif b.get("type") == "tool_result":
                 answered.add(b.get("tool_use_id"))
-    if not last:
-        return None
-    return dict(tool=str(last.get("name") or ""), target=tool_target(last.get("name"), last.get("input")),
-                calls=calls, running=last.get("id") not in answered)
+    return activity_of(calls, answered)
+
+
+def short(text):
+    """One line, cut to TARGET_CHARS."""
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= TARGET_CHARS else text[:TARGET_CHARS - 1] + "…"
+
+
+CODEX_CMD = re.compile(r"""["']?\bcmd["']?\s*:\s*("(?:[^"\\]|\\.)*"|`[^`]*`)""")      # `"cmd":"git status"` (or a `template string`) in the script codex runs a command by
+CODEX_FILE = re.compile(r"\*\*\* (?:Update|Add|Delete) File: ([^\\\n\"]+)")        # a patch's first file, in the script's string (its line ends are the two characters `\n`)
+CODEX_PATH = re.compile(r"""["']?\bpath["']?\s*:\s*("(?:[^"\\]|\\.)*"|`[^`]*`)""")
+
+
+def codex_call(payload):
+    """(tool, target) for one tool call of a codex rollout, or None for a record that is not one. codex-cli 0.16x runs most
+    tools as a `custom_tool_call` named `exec`, whose `input` is a short script calling `tools.<name>({...})`: the tool is
+    that name, and the target the command (`cmd`), the patched file or the path in the script. A `function_call` (such as
+    `wait`) names its tool and keeps its `arguments` as JSON, which may hold `cmd`, `command` or `path`."""
+    kind, name = payload.get("type"), str(payload.get("name") or "")
+    if kind == "custom_tool_call":
+        script = str(payload.get("input") or "")
+        inner = re.search(r"tools\.(\w+)", script)
+        tool = inner.group(1) if inner else name
+        target = ""
+        for rx in (CODEX_CMD, CODEX_PATH):
+            m = rx.search(script)
+            if m:
+                target = m.group(1)[1:-1]
+                if target and m.group(1)[0] == '"':
+                    try:
+                        target = json.loads(m.group(1))
+                    except ValueError:
+                        pass
+                break
+        if not target:
+            m = CODEX_FILE.search(script)
+            target = m.group(1).strip() if m else ""
+        return tool, short(target)
+    if kind == "function_call":
+        try:
+            args = json.loads(payload.get("arguments") or "{}")
+        except ValueError:
+            args = {}
+        args = args if isinstance(args, dict) else {}
+        target = args.get("cmd") or args.get("command") or args.get("path") or ""
+        if isinstance(target, list):
+            target = " ".join(str(x) for x in target)
+        return name, short(target)
+    return None
+
+
+def codex_activity(path, since):
+    """What codex's turn is doing, from the end of its rollout: {tool, target, calls, running}, or None for no tool call
+    since `since`, as `claude_activity` reads claude's. A call is a `response_item` record (see `codex_call`) with a
+    `call_id`, answered by a `*_output` record of the same id. Read from codex-cli 0.161 to 0.164 rollouts."""
+    calls, answered = [], set()
+    for rec in tail_records(path):
+        payload = rec.get("payload")
+        if rec.get("type") != "response_item" or not isinstance(payload, dict):
+            continue
+        at = iso_time(rec.get("timestamp"))
+        if at is None or at < since:
+            continue
+        kind = str(payload.get("type") or "")
+        if kind.endswith("_output"):
+            answered.add(payload.get("call_id"))
+            continue
+        got = codex_call(payload)
+        if got:
+            calls.append((payload.get("call_id"), got[0], got[1]))
+    return activity_of(calls, answered)
+
+
+KIRO_TARGETS = ("command", "path", "query", "pattern", "url", "includePattern", "file_path")      # the argument of a kiro tool call that says what it is about, first found
+
+
+def kiro_activity(path, since):
+    """What kiro's turn is doing, from the end of its `messages.jsonl`: {tool, target, calls, running}, or None for no tool
+    call since `since`. A `tool_call` payload carries `toolCallId`, `toolName` and `args`, and a `tool_result` payload the same
+    `toolCallId`; both sit in a record stamped `timestamp`. Read from kiro-cli 2.27 to 3.5 sessions."""
+    calls, answered = [], set()
+    for rec in tail_records(path):
+        payload = rec.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        at = iso_time(rec.get("timestamp"))
+        if at is None or at < since:
+            continue
+        if payload.get("type") == "tool_call":
+            args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+            target = next((args[k] for k in KIRO_TARGETS if args.get(k)), "")
+            calls.append((payload.get("toolCallId"), str(payload.get("toolName") or ""), short(target)))
+        elif payload.get("type") == "tool_result":
+            answered.add(payload.get("toolCallId"))
+    return activity_of(calls, answered)
+
+
+OPENCODE_TARGETS = ("command", "filePath", "path", "pattern", "url", "query", "description")
+
+
+def opencode_activity(sid, since):
+    """What opencode's turn is doing, from the assistant messages stored since `since` (`session_message`, opencode 2.1.1):
+    {tool, target, calls, running}, or None for no tool call. A tool is an item of the message's `content` with
+    `type` "tool", named by `name` (or `tool`); its input is `input` or `state.input`. It is `running` only when its
+    `state.status` says pending or running: a record that carries no status reads as having run. No real opencode store
+    was on the machine this was written on, so the item's shape beyond `type` and `name` is read from opencode's own
+    event stream (`tool_use` parts: `tool`, `state.status`, `state.input`) and not checked against a store."""
+    rows = opencode_query(
+        "select data from session_message where session_id = ? and type = 'assistant' and time_created >= ? order by seq, id",
+        (sid, int(since * 1000)))
+    calls, answered = [], set()
+    for (data,) in rows:
+        try:
+            body = json.loads(data)
+        except (ValueError, TypeError):
+            continue
+        for i in body.get("content") or [] if isinstance(body, dict) else []:
+            if not isinstance(i, dict) or i.get("type") != "tool":
+                continue
+            state = i.get("state") if isinstance(i.get("state"), dict) else {}
+            args = i.get("input") if isinstance(i.get("input"), dict) else state.get("input")
+            args = args if isinstance(args, dict) else {}
+            target = next((args[k] for k in OPENCODE_TARGETS if args.get(k)), "")
+            cid = len(calls)
+            calls.append((cid, str(i.get("name") or i.get("tool") or ""), short(target)))
+            if state.get("status") not in ("pending", "running"):
+                answered.add(cid)
+    return activity_of(calls, answered)
 
 
 def activity(sid, agent, since):
     """What the agent answering a turn begun at `since` is doing, for the status under "Working on it": {tool, target,
-    calls, running} for the latest tool call, with `quiet`, the seconds since the transcript last changed. None when
-    the agent has no reader here or has written nothing yet."""
-    if agent != "claude":
+    calls, running} for the latest tool call, with `quiet`, the seconds since the transcript last changed. Without a tool
+    call this turn (or an agent whose record cannot be read) it is just `quiet`; None when nothing has been written yet."""
+    changed = transcript_mtime(sid, agent)
+    if changed is None:
         return None
-    path = transcript_file(sid, agent)
-    try:
-        quiet = max(0, int(time.time() - os.path.getmtime(path))) if path else None
-    except OSError:
-        quiet = None
-    if quiet is None:
-        return None
-    found = claude_activity(path, since) or {}
-    return dict(found, quiet=quiet)
+    if agent == "opencode":
+        found = opencode_activity(sid, since)
+    else:
+        path = transcript_file(sid, agent)
+        reader = dict(claude=claude_activity, codex=codex_activity, kiro=kiro_activity).get(agent)
+        found = reader(path, since) if reader and path else None
+    return dict(found or {}, quiet=max(0, int(time.time() - changed)))
 
 
 def codex_result(lines, sid=""):
