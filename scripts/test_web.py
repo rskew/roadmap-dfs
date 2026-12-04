@@ -1129,6 +1129,60 @@ class Web(unittest.TestCase):
         self.assertNotIn("form(", start, "Start work opens no dialog")
         self.assertIn("workStarting", start, "a second click while the request is out sends nothing")
 
+    def test_every_kind_of_button_looks_different_when_pressed(self):
+        """design.css and index.html's style, run in headless chromium (skipped when there is none): one of
+        each control, with `:active` swapped for a class, changes its computed background (or, for the
+        primary button, its opacity) when pressed, also while hovered (rows already paint the hover fill)."""
+        chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
+                  or shutil.which("google-chrome"))
+        if not chrome:
+            self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the page's styles")
+        css = (HERE / "web" / "design.css").read_text()
+        html = (HERE / "web" / "index.html").read_text()
+        css += "".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S))
+        css = css.replace("@media (hover: hover)", "@media all").replace(":active", ".P").replace(":hover", ".H")
+        cases = {
+            "btn": '<button class="btn">x</button>', "primary": '<button class="btn primary">x</button>',
+            "textbtn": '<button class="textbtn">x</button>', "iconbtn": '<button class="iconbtn">x</button>',
+            "fold": '<div class="row"><button class="fold">x</button></div>',
+            "grip": '<button class="grip">x</button>', "rename": '<button class="rename">x</button>',
+            "row": '<div class="row"><button class="main">x</button></div>',
+            "row assumes": '<div class="row assumes"><button class="main">x</button></div>',
+            "row hasraise": '<div class="row hasraise"><button class="main">x</button></div>',
+            "item": '<button class="item">x</button>', "item blocks": '<button class="item blocks">x</button>',
+            "railitem": '<button class="railitem">x</button>',
+            "sheet-nav": '<div class="sheet-nav"><button>x</button></div>',
+            "ctx": '<div id="ctx"><button>x</button></div>',
+            "summary": '<details><summary>x</summary></details>',
+            "seg": '<div class="seg"><label>x</label></div>', "from": '<a class="from" href="#">x</a>',
+        }
+        body = "".join(f'<div data-k="{k}">{h}</div>' for k, h in cases.items())
+        js = """
+const out = [];
+const look = e => { const c = getComputedStyle(e); return c.backgroundColor + "|" + c.opacity; };
+for (const box of document.querySelectorAll("[data-k]")) {
+  const e = box.querySelector("button, summary, label, a");
+  const row = [box.dataset.k];
+  for (const hover of [false, true]) {
+    e.classList.toggle("H", hover); e.classList.remove("P"); const a = look(e);
+    e.classList.add("P"); row.push(a !== look(e));
+  }
+  out.push(row);
+}
+document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
+"""
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d) / "pressed.html"
+            page.write_text(f"<!doctype html><style>{css}</style><body>{body}<script>{js}</script></body>")
+            dom = subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=2000",
+                                  f"--user-data-dir={d}/profile", "--dump-dom", page.as_uri()],
+                                 capture_output=True, text=True, timeout=60).stdout
+        m = re.search(r"RESULT(.*?)END", dom, re.S)
+        self.assertTrue(m, f"the page produced no result: {dom[:300]}")
+        got = json.loads(m.group(1))
+        self.assertEqual([r[0] for r in got], list(cases))
+        self.assertEqual([r[0] for r in got if not (r[1] and r[2])], [], "these controls do not change when pressed")
+
     def test_work_start_and_stop_run_once_fold_the_box_and_stop_is_silent(self):
         """workStart/workStop/collapseWork from index.html, run in headless chromium (skipped when
         there is none) against stubbed api, toast and drawTasks: one request however many clicks,

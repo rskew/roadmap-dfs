@@ -95,7 +95,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 var(--fs-body)/1.5 var(--font); letter-spacing: var(--track-body); }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; letter-spacing: inherit; }
-/* pressed: held down, any button (and a row that opens, a choice, a link under a card) takes the --sel fill, so a press always shows; the tap flash is off above. `.pressed` is the same look at rest, for design.html. */
+/* pressed: held down, any button (and a row that opens, a choice, a link under a card) takes the --sel fill, so a press always shows (a words button, `.textbtn` and the sheet's prev/next, also underlines); the tap flash is off above. `.pressed` is the same look at rest, for design.html. */
 :is(button:not(:disabled), summary, .seg label, a.from):is(:active, .pressed) { background: var(--sel); }
 :is(button, a, textarea, input, select):focus-visible { outline: var(--rule) solid var(--ink); outline-offset: 3px; }
 .muted { color: var(--muted); }
