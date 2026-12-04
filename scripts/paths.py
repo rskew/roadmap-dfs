@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -153,13 +154,24 @@ def is_worktree_dir(d: Path) -> bool:
     return (d / line[len("gitdir:"):].strip()).is_dir()
 
 
+# The memo of a `tree.read_scope()` pass, per thread: None outside one. A pass that only reads
+# many tasks asks where each one's worktree is many times over, and nothing moves one inside it.
+reading = threading.local()
+
+
 def worktree(task: str):
     """The checkout of `task`'s item branch under this work root's `.dfs/worktrees`,
     None when there is none (a directory whose `.git` points at a gitdir that is gone is
     not one: `is_worktree_dir`). A worktree's own `.dfs` has no `worktrees/` (it is
     ignored, so never checked out), so inside one this is always None."""
+    memo = getattr(reading, "memo", None)
+    if memo is not None and ("worktree", task) in memo:
+        return memo[("worktree", task)]
     d = worktrees() / task
-    return d if is_worktree_dir(d) else None
+    found = d if is_worktree_dir(d) else None
+    if memo is not None:
+        memo[("worktree", task)] = found
+    return found
 
 
 def task_state(task: str) -> Path:
