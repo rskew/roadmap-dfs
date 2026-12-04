@@ -2132,6 +2132,18 @@ class Check(InARepo):
         self.assertIn("log only grows", " ".join(dfs_check.check_history("W1", gone, head)))
 
 
+class ReviewPromptWording(unittest.TestCase):
+    def test_the_run_sh_review_line_says_a_correction_prunes_nothing_below_the_node(self):
+        """Read from run.sh's source: the line `--review` prints after a correction must not say everything below the
+        node is pruned, since a correction keeps its descendants and the next session decides."""
+        src = (HERE / "run.sh").read_text()
+        i = src.index('say("  -> corrected;')
+        line = src[i:src.index("task))", i)]
+        self.assertNotIn("everything below", line)
+        self.assertIn("nothing below %s is pruned, the next session decides", line)
+        self.assertIn("the siblings made after it are pruned", line)
+
+
 class Tags(unittest.TestCase):
     def test_a_branch_name_sanitises_to_a_tag(self):
         for name, tag in (("fix-sync", "fix-sync"), ("rowan/Fix Sync!", "rowan-fix-sync"),

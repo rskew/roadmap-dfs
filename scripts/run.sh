@@ -1080,7 +1080,8 @@ while True:
     wrote += 1
     say("  -> corrected; %s and %s reopens\n" % (
         "it already stood confirmed, so nothing is pruned" if dfs_tree.keeps(verdict, was)
-        else "everything below %s is pruned" % nid, task))
+        else "nothing below %s is pruned, the next session decides%s" % (
+            nid, "; the siblings made after it are pruned" if verdict == "confirmed" else ""), task))
 
 t = dfs_tree.load(task)
 status, why = dfs_tree.status_of(t)
