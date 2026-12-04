@@ -2929,6 +2929,13 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.click("#tabs [data-act=up]");
     await page.waitForSelector(".arts");
     assert(!(await page.$("iframe.artview")) && /#\/t\/W9/.test(page.url()), "Back from it lands on the task: " + page.url());
+    // The browser's own Back, then the same tile again: the page keeps the artefact's key, and the task page has `.hint`
+    // lines of its own, so neither may stop the viewer being drawn the second time.
+    for (const round of [1, 2]) {
+      await page.click(".tile >> nth=0"); await page.waitForSelector("iframe.artview", { timeout: 3000 });
+      await page.goBack(); await page.waitForSelector(".arts");
+      assert(!(await page.$("iframe.artview")) && /#\/t\/W9$/.test(page.url()), `the browser's Back leaves the viewer (round ${round}): ${page.url()}`);
+    }
     same(errors, [], "no page errors");
   },
 

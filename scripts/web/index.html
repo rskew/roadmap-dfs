@@ -1087,9 +1087,11 @@ const artefactOf = r => ((S.task && S.task.artefacts) || []).find(a => a.file ==
 function drawArtefact(r) {
   const view = $("#view"), a = artefactOf(r), src = "artefacts/" + encodeURIComponent(r.name), key = r.task + "/" + r.name;
   view.classList.remove("col");
-  if (view.querySelector(".artview, .hint") && view.dataset.art === key) return;
+  // Already drawn only if what is on screen is this artefact's own viewer (or its "no such artefact" line, while it is still
+  // missing). `data-art` outlives the screen, and the task page has `.hint` lines of its own, so the key alone is not enough.
+  if (view.dataset.art === key && view.querySelector(a ? ".artview" : ".noart")) return;
   view.dataset.art = key;
-  view.innerHTML = !a ? `<p class="hint">No such artefact: ${esc(r.name)} is not one of ${esc(r.task)}'s.</p>`
+  view.innerHTML = !a ? `<p class="hint noart">No such artefact: ${esc(r.name)} is not one of ${esc(r.task)}'s.</p>`
     : a.kind === "image" ? `<img class="artview shot" src="${src}" alt="${esc(a.title)}">`
     : `<iframe class="artview" src="${src}" title="${esc(a.title)}" sandbox="allow-scripts"></iframe>`;
 }
