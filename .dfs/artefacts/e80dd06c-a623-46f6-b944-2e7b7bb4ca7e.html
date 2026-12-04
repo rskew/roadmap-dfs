@@ -1,0 +1,298 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Style: modernist principles, not tropes</title>
+<style>
+  body { margin: 0; padding: 16px; background: #fbfaf7; color: #1a1a1a; font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 720px; }
+  p, li, h1, h2, h3, td, th, .lede { overflow-wrap: break-word; }
+  @media (min-width: 720px) { body { padding: 28px 32px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 6px; }
+  .lede { color: #444; margin: 0 0 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px 6px 0; border-bottom: 1px solid #ddd; }
+  .pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .pick button { font: inherit; min-height: 44px; padding: 8px 12px; border: 1.5px solid #333; border-radius: 6px; background: #fff; cursor: pointer; }
+  .pick button[aria-pressed="true"] { background: #1a1d21; color: #fff; }
+  .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+  .counts div { border: 1px solid #bbb; padding: 6px 8px; font-size: 14px; background: #fff; }
+  .counts b { display: block; font-size: 20px; }
+  .note { font-size: 14px; color: #555; margin: 4px 0 0; }
+
+  /* the specimen: the web page's own look, today. Classes on #spec switch each proposal on. */
+  #spec { --paper: #f5f4ef; --ink: #1a1d21; --muted: #565a61; --line: #bebbb1; --faint: #dddbd3;
+          --settled: #1f5aa6; --attention: #ad2b20; --attention-wash: #f8d9d3; --assumption: #855600; --assumption-fill: #e0a400; --assumption-wash: #fbe8a6;
+          background: var(--paper); border: 1px solid var(--line); font-family: system-ui, sans-serif; }
+  #spec .bar { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 48px; font-weight: 600; }
+  #spec .bar i { width: 18px; height: 18px; background: var(--ink); display: inline-block; }
+  #spec .bar span { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: .12em; }
+  #spec .flour { height: 2px; background: linear-gradient(90deg, var(--attention) 0 33.33%, var(--assumption-fill) 0 66.66%, var(--settled) 0 100%); }
+  #spec .lab { margin: 12px 12px 4px; font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--muted); }
+  #spec .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 48px; padding: 6px 12px; border-left: 3px solid var(--st); border-bottom: 1px solid var(--faint); }
+  #spec .row.r { --st: var(--attention); background: var(--attention-wash); }
+  #spec .row.s { --st: var(--settled); }
+  #spec .row.a { --st: var(--assumption-fill); }
+  #spec .nid { font-weight: 700; letter-spacing: .03em; font-size: 14px; }
+  #spec .row.r .nid { color: var(--attention); }
+  #spec .tg { margin-left: auto; font-size: 12px; font-weight: 600; letter-spacing: .06em; border: 1px solid var(--line); padding: 0 7px; line-height: 20px; color: var(--muted); }
+  #spec .row.r .tg { color: var(--attention); border-color: var(--attention); background: var(--attention-wash); }
+  #spec .row.a .tg { color: var(--assumption); border-color: var(--assumption-fill); background: var(--assumption-wash); }
+  #spec .row.s .tg { color: var(--settled); border-color: var(--settled); }
+  /* proposal: economy. Two weights, labels untracked, every size a token. */
+  #spec.economy .lab { font-weight: 500; letter-spacing: 0; }
+  #spec.economy .bar span, #spec.economy .tg { letter-spacing: 0; font-weight: 500; }
+  #spec.economy .nid { font-size: 15px; font-weight: 600; letter-spacing: 0; }
+  /* proposal: no flourish */
+  #spec.noflour .flour { height: 1px; background: var(--line); }
+  /* proposal: one signal for each meaning: stripe to scan, word to read; no tint, no red id */
+  #spec.signal .row.r { background: none; }
+  #spec.signal .row.r .nid { color: var(--ink); }
+  #spec.signal .row .tg { background: none; }
+  /* proposal: space in place of rules */
+  #spec.space .row { border-bottom: 0; margin-bottom: 6px; }
+  #spec.space .lab { margin-top: 20px; }
+</style>
+
+<h1>Style: modernist principles, not tropes</h1>
+<p class="lede">The web page is "calm Bauhaus" now. Bauhaus is a look. The idea under it is not, and it can be held to more strictly than the look. Below: five principles, where the page falls short of them (counted), and what to change.</p>
+
+<h2>The five principles</h2>
+<table>
+  <tr><th>Principle</th><th>Today</th></tr>
+  <tr><td><b>Function decides form.</b> A mark stays only if it does a job.</td><td>Colour and square corners pass. The three-colour line under the bar means nothing, so it fails.</td></tr>
+  <tr><td><b>Economy.</b> Few kinds of each thing, each from a rule.</td><td>Type breaks the design notes' own rule: 4 font weights, 3 sizes off the 5 tokens, 6 letter-spacings by hand.</td></tr>
+  <tr><td><b>Structure shown.</b> Layout and order show the structure; no repeated marks.</td><td>A raise on a row is drawn 4 ways: stripe, tint, red id, red tag.</td></tr>
+  <tr><td><b>Truth to the medium.</b> Plain text on a screen: real links, native controls, the system's own type.</td><td>Passes. The page keeps it.</td></tr>
+  <tr><td><b>Open to all.</b> Any reader, any distance, with or without colour.</td><td>Passes: 4.5 to 1 contrast, 44px reach, scale up to TV. The word on a row already carries what colour does.</td></tr>
+</table>
+
+<h2>Try the changes</h2>
+<p class="note">Each button switches one change on the sample page below. The sample is a copy of today's look.</p>
+<div class="pick" id="toggles">
+  <button type="button" data-cls="economy" aria-pressed="false">economy</button>
+  <button type="button" data-cls="noflour" aria-pressed="false">no flourish</button>
+  <button type="button" data-cls="signal" aria-pressed="false">one signal</button>
+  <button type="button" data-cls="space" aria-pressed="false">space, not rules</button>
+</div>
+<div id="spec" data-node="specimen" role="img" aria-label="Sample page: a bar, a label and three task rows">
+  <div class="bar"><i></i> roadmap-dfs <span>light</span></div>
+  <div class="flour"></div>
+  <div class="lab">tasks</div>
+  <div class="row r"><b class="nid">W218.1</b> style raise <em class="tg">raise, 2h</em></div>
+  <div class="row s"><b class="nid">W216</b> artefact viewer <em class="tg">done</em></div>
+  <div class="row a"><b class="nid">W22</b> lowercase labels <em class="tg">assumption</em></div>
+</div>
+<div class="counts" aria-live="polite">
+  <div>font weights<b id="c-w">4</b></div>
+  <div>sizes and spacings by hand<b id="c-s">9</b></div>
+  <div>ways a raise is marked<b id="c-r">4</b></div>
+</div>
+<p class="note">Economy is mostly invisible on purpose: the page looks the same and the code has fewer values to keep true. The counts are measured on scripts/web today; the numbers after a change are what the change aims at (weights 400 and 600; sizes and spacings only from the tokens; a raise is a stripe to scan and a word to read).</p>
+
+<h2>What each change costs</h2>
+<table>
+  <tr><th>Change</th><th>Cost and risk</th></tr>
+  <tr><td><b>Foundation</b></td><td>A section in docs/design-system.md. No style moves. "Calm Bauhaus" stays as the name of today's look.</td></tr>
+  <tr><td><b>Economy</b></td><td>design.css and index.html use tokens only. Small shifts in weight and size. test_ui.py checks overflow and contrast.</td></tr>
+  <tr><td><b>No flourish</b></td><td>One rule removed. The bar loses its only colour accent; the project stripe stays as identity.</td></tr>
+  <tr><td><b>One signal</b></td><td>Rows lose their tint. Quieter, but a list of many raises is harder to find by colour alone. A taste call.</td></tr>
+  <tr><td><b>Space, not rules</b></td><td>The largest visual change. Every list and section moves, and the tests that measure tap targets and overflow all rerun. A taste call.</td></tr>
+</table>
+
+<h2>Pick a bundle</h2>
+<p class="note">These set the sample and your answer below. My lean is 2: the foundation and the two changes the page's own rules already demand. Against it: without the tint a skim of many raises is slower, which is why 3 is a separate choice.</p>
+<div class="pick" id="bundles">
+  <button type="button" data-n="1" aria-pressed="false">1 foundation</button>
+  <button type="button" data-n="2" aria-pressed="false">2 recommended</button>
+  <button type="button" data-n="3" aria-pressed="false">3 plus signal</button>
+  <button type="button" data-n="4" aria-pressed="false">4 plus space</button>
+  <button type="button" data-n="5" aria-pressed="false">5 keep</button>
+</div>
+
+<script>
+  (function () {
+    var spec = document.getElementById('spec');
+    var tog = Array.prototype.slice.call(document.querySelectorAll('#toggles button'));
+    var bun = Array.prototype.slice.call(document.querySelectorAll('#bundles button'));
+    var SETS = { 1: [], 2: ['economy', 'noflour'], 3: ['economy', 'noflour', 'signal'], 4: ['economy', 'noflour', 'signal', 'space'], 5: [] };
+    function counts() {
+      var on = function (c) { return spec.classList.contains(c); };
+      document.getElementById('c-w').textContent = on('economy') ? '2' : '4';
+      document.getElementById('c-s').textContent = on('economy') ? '0' : '9';
+      document.getElementById('c-r').textContent = on('signal') ? '2' : '4';
+    }
+    function apply(list) {
+      tog.forEach(function (b) {
+        var on = list.indexOf(b.dataset.cls) >= 0;
+        spec.classList.toggle(b.dataset.cls, on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      counts();
+    }
+    function current() { return tog.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; }).map(function (b) { return b.dataset.cls; }); }
+    var picked = 0;
+    function mark(n) { picked = n; bun.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.n) === String(n) ? 'true' : 'false'); }); }
+    tog.forEach(function (b) {
+      b.addEventListener('click', function () {
+        var l = current(), c = b.dataset.cls, i = l.indexOf(c);
+        if (i >= 0) l.splice(i, 1); else l.push(c);
+        apply(l); mark(0);
+        if (window.dfsAnswer) window.dfsAnswer.keep();
+      });
+    });
+    bun.forEach(function (b) {
+      b.addEventListener('click', function () {
+        var n = b.dataset.n; apply(SETS[n]); mark(n);
+        var radios = document.querySelectorAll('#dfs-answer input[name="dfs-option"]');
+        if (window.dfsAnswer && radios[n - 1]) window.dfsAnswer.choose(radios[n - 1].value);
+      });
+    });
+    window.dfsPageState = function () { return { classes: current(), bundle: picked }; };
+    document.addEventListener('dfs-state', function (e) { if (e.detail && e.detail.classes) { apply(e.detail.classes); mark(e.detail.bundle || 0); } });
+  })();
+</script>
+
+<!-- ===== The answer form: keep from here to the end as it is; edit only the options. ===== -->
+<style>
+  /* The answer form. Its rules all start with .dfs-answer, so the page's own leave it be. */
+  .dfs-answer { margin: 28px 0 0; padding: 12px 14px; border: 1.5px solid #333; border-radius: 6px; background: #fff; }
+  .dfs-answer h2 { font-size: 16px; margin: 0 0 8px; }
+  .dfs-answer p { margin: 8px 0 0; }
+  .dfs-answer fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  .dfs-answer legend { padding: 0; margin: 0 0 4px; color: #444; }
+  /* An option's text is a flex item, which `overflow-wrap: break-word` cannot narrow: `anywhere` can, and a label is one
+     line of text in its own row, so it cannot squeeze a column of other words. */
+  .dfs-answer .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+  .dfs-answer input[type=radio], .dfs-answer input[type=checkbox] { width: 32px; height: 32px; margin: 0; flex: none; }
+  .dfs-answer .note { display: block; margin: 8px 0 2px; }
+  .dfs-answer textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; }
+  .dfs-answer .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dfs-answer button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333;
+                       border-radius: 6px; background: #fff; cursor: pointer; }
+  .dfs-answer button:disabled { opacity: .5; cursor: default; }
+  .dfs-answer #dfs-parkbox { display: flex; gap: 10px; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+  .dfs-answer #dfs-parkbox[hidden] { display: none; }
+  .dfs-answer .where { color: #555; font-size: 14px; }
+</style>
+<section id="dfs-answer" class="dfs-answer" aria-label="Your answer">
+  <h2>Your answer</h2>
+  <!-- One label per option. Its value is the answer as the author should be seen to give
+       it, so write the decision, not a letter. A Hypothesis page whose Confirm and Refute
+       say it all may delete the fieldset. -->
+  <fieldset id="dfs-options">
+    <legend>Which way</legend>
+    <label class="opt"><input type="radio" name="dfs-option" value="Foundation only: write the five principles into docs/design-system.md and change no style."> 1. Foundation only</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="Foundation, economy sweep and drop the three-colour line (the recommended option)."> 2. Foundation, economy, no flourish (recommended)</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="As option 2, plus one signal for each meaning: a stripe to scan and a word to read, no tint and no red id."> 3. As 2, plus one signal per meaning</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="As option 3, plus space in place of the row rules."> 4. As 3, plus space in place of rules</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="Keep the current style as it is and write nothing."> 5. Keep the current style</label>
+  </fieldset>
+  <label class="note" for="dfs-note">In your words (optional)</label>
+  <textarea id="dfs-note" rows="3"></textarea>
+  <div id="dfs-answerbox" hidden>
+    <div class="row"><button type="button" id="dfs-send">Send as my answer</button></div>
+    <p id="dfs-answer-status" aria-live="polite"></p>
+  </div>
+  <div id="dfs-rulebox" hidden>
+    <label id="dfs-parkbox" hidden><input type="checkbox" id="dfs-park"> Confirming prunes <span id="dfs-parks"></span>, which hold work: park them</label>
+    <div class="row">
+      <button type="button" id="dfs-confirm">Confirm the node</button>
+      <button type="button" id="dfs-refute">Refute the node</button>
+    </div>
+    <p id="dfs-rule-status" aria-live="polite"></p>
+  </div>
+  <p class="where" id="dfs-where" aria-live="polite"></p>
+</section>
+
+<script>
+  // The answer form. Every id in it starts with dfs-, so a page above it may use any id of its own.
+  // The page's own script may call dfsAnswer.choose(value) to pick an
+  // option from its own controls, define window.dfsPageState() to return what the page
+  // should reopen with, and listen for the "dfs-state" event, whose detail is that state.
+  // A control that changes that state without picking an option calls dfsAnswer.keep(), or
+  // nothing is saved. window.dfsAnswer does not exist while the page's own script runs
+  // (this one comes after it): call it from a handler, or guard with if (window.dfsAnswer).
+  //
+  // The server this page came from keeps what the reader chose, so the page opens as they
+  // left it; it records the answer when an open raise names this page ("Answer with: ...")
+  // and rules on the node whose Hypothesis names it (verdict: confirmed or refuted). Opened
+  // from a file (the artefact check) there is no server and the form only says so. Send
+  // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
+  (function () {
+    var API = /^https?:$/.test(location.protocol) ? '/artefact-state/' + location.pathname.split('/').pop() : '';
+    function call(method, body) {
+      if (!API) return Promise.reject(new Error('no server'));
+      return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
+      });
+    }
+    function $(id) { return document.getElementById(id); }
+    function radios() { return Array.prototype.slice.call(document.querySelectorAll('#dfs-answer input[name="dfs-option"]')); }
+    function option() { var r = radios().filter(function (r) { return r.checked; })[0]; return r ? r.value : ''; }
+    // What the author reads in the log: the option, then their own words.
+    function said() { return [option(), $('dfs-note').value.trim()].filter(Boolean).join('\n\n'); }
+    var touched = false, saving;
+    function mine() {
+      return { option: option(), note: $('dfs-note').value,
+               page: typeof window.dfsPageState === 'function' ? window.dfsPageState() : null };
+    }
+    function keep() {
+      touched = true;
+      clearTimeout(saving);
+      saving = setTimeout(function () { call('POST', { state: mine() }).catch(function () {}); }, 300);
+    }
+    window.dfsAnswer = {
+      choose: function (value) { radios().forEach(function (r) { r.checked = r.value === value; }); keep(); },
+      keep: keep
+    };
+    radios().forEach(function (r) { r.addEventListener('change', keep); });
+    $('dfs-note').addEventListener('input', keep);
+
+    function done(status, text) {
+      status.textContent = text;
+      parent.postMessage({ dfs: 'answered' }, '*');   // the web page's form closes; nothing, opened alone
+    }
+    function rule(verdict) {
+      var status = $('dfs-rule-status'), buttons = document.querySelectorAll('#dfs-rulebox button');
+      if (verdict === 'confirmed' && !$('dfs-parkbox').hidden && !$('dfs-park').checked) {
+        status.textContent = 'Tick the box to park the siblings first: confirming prunes them.';
+        return;
+      }
+      var text = said() || (verdict === 'confirmed' ? 'Confirmed' : 'Refuted') + ' on the page.';
+      buttons.forEach(function (b) { b.disabled = true; });
+      call('POST', { state: mine(), verdict: verdict, answer: text, park: $('dfs-park').checked }).then(function () {
+        done(status, 'Recorded: ' + verdict + '.');
+      }).catch(function (e) {
+        buttons.forEach(function (b) { b.disabled = false; });
+        status.textContent = 'Not recorded: ' + e.message;
+      });
+    }
+    $('dfs-confirm').addEventListener('click', function () { rule('confirmed'); });
+    $('dfs-refute').addEventListener('click', function () { rule('refuted'); });
+    $('dfs-send').addEventListener('click', function () {
+      var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
+      if (!text) { status.textContent = 'Choose an option, or write your answer, first.'; return; }
+      send.disabled = true;
+      call('POST', { state: mine(), answer: text }).then(function () {
+        done(status, 'Recorded as your answer.');
+      }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
+    });
+
+    if (!API) { $('dfs-where').textContent = 'Opened as a file: send the answer from the roadmap’s web page.'; return; }
+    call('GET').then(function (j) {
+      var s = j.state || {};
+      if (!touched) {
+        if (s.option) radios().forEach(function (r) { r.checked = r.value === s.option; });
+        if (s.note) $('dfs-note').value = s.note;
+      }
+      if (s.page != null) document.dispatchEvent(new CustomEvent('dfs-state', { detail: s.page }));
+      $('dfs-rulebox').hidden = !j.node;
+      // Confirming prunes the later siblings; the server wants the author's yes for those holding work.
+      var parks = (j.node && j.node.parks) || [];
+      $('dfs-parks').textContent = parks.join(', ');
+      $('dfs-parkbox').hidden = !parks.length;
+      $('dfs-answerbox').hidden = !j.raise;
+      $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
+    }).catch(function () { $('dfs-where').textContent = 'The roadmap’s server did not answer: answer in the terminal.'; });
+  })();
+</script>
