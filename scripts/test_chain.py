@@ -1078,6 +1078,22 @@ class Chain(unittest.TestCase):
         self.assertIn("W1.md line 9 has a Parent of its own id", text)
         self.assertNotIn("model check", text)
 
+    def test_the_runners_commit_carries_the_artefacts_the_task_names(self):
+        # A session cut off before it commits leaves a task file naming a page it made. The
+        # guard refuses a commit whose text names an artefact the index lacks, so the runner's
+        # commit takes the artefact too, and the review passes without another work session.
+        self.run_chain("work,confirm", cap=2)
+        name = "0f1e2d3c-4b5a-4968-8776-655443322110.html"
+        art = self.wt / ".dfs" / "artefacts"
+        art.mkdir(parents=True, exist_ok=True)
+        (art / name).write_text("<p>a page</p>\n")
+        item = self.wt / ".dfs" / "items" / "W1.md"
+        item.write_text(item.read_text() + "\nSee .dfs/artefacts/%s for the picture.\n" % name)
+        r = subprocess.run([sys.executable, str(HERE / "branch.py"), "merge", "W1"], cwd=self.root,
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.git("show", "HEAD:.dfs/artefacts/" + name), "<p>a page</p>")
+
     def test_an_empty_parts_directory_beside_a_changed_task_file_does_not_refuse_the_commit(self):
         # `git commit --only` fails on a pathspec git knows nothing of: the task's parts
         # directory, left empty after its files were deleted by hand, is not one to name.
