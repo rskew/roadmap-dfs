@@ -5,7 +5,25 @@ rather than from the last screenshot. The tokens and components are `scripts/web
 `/design` (served by `web.py`) shows all of it, in either theme, and measures the colours
 live. The page's own layout is in `index.html` and uses nothing but those tokens.
 
-## Calm Bauhaus
+## Foundation
+
+The law of the look is five ideas from modernism, held as ideas and not as a style. A change to the
+system is judged against them, not against how it looks.
+
+1. **Function decides form.** A thing looks as it does because of what it is for. Nothing is drawn
+   that does not do a job.
+2. **Economy.** Few values, each used for one thing. A value that appears twice is a token (rule 3
+   below), and a new look is made from the tokens before it is made from a new value.
+3. **Structure shown.** The layout is how the information is built: rows, rules and space say what
+   belongs together. Nothing hides the structure behind ornament.
+4. **Truth to the medium.** The page is text on a screen, so it uses the system's own type, plain
+   colour and square edges, and it does not imitate paper, glass or depth.
+5. **Open to all.** Contrast, tap size and reach are floors that every theme and screen meets, not
+   options.
+
+What follows is how those ideas look today. The look may change; the five ideas decide how.
+
+## Today's look: calm Bauhaus
 
 Quiet paper, hairline rules, the system's own type. Colour is **for meaning, never for
 decoration**, and there are three meanings:
@@ -35,18 +53,20 @@ is in, fixed behind the page under a 90% veil of `--paper`, so the picture shows
 The installed app's **icon** is likewise the project's own: `.dfs/icon` (one picture, not one for each mode) replaces the
 built-in icons in the manifest and the home-screen link, chosen in the same dialog.
 Everything else is paper, panel, ink, muted and two rules. Square corners, no shadows, no
-icons but the theme switch and the dfs mark (`.mark`, the app icon's drawing in ink: a stepped path with a node, a stopped branch and an end, top left of the bar). The one flourish is the two-pixel line of the three, under the bar.
+icons but the theme switch and the dfs mark (`.mark`, the app icon's drawing in ink: a stepped path with a node, a stopped branch and an end, top left of the bar). There is no flourish: the project stripe is identity, not decoration.
 
 ## Tokens
 
 - **Colour**: `--paper --panel --sel --ink --muted --line --faint` and the three meanings
   (`--settled --attention --assumption`, each `-wash`; `--assumption-fill`). Text is held to
   4.5 to 1 on the surface it is used on, in both themes; `/design` prints the ratios.
-- **Type**, five steps: `--fs-label 12` (labels, tags), `--fs-control 13` (labels on a
-  control), `--fs-small 15`, `--fs-body 17`, `--fs-title 22`. Labels are tracked and only ever
-  small. The font is the system's own.
+- **Type**: five sizes, `--fs-label 12` (labels, tags), `--fs-control 13` (labels on a
+  control), `--fs-small 15`, `--fs-body 17`, `--fs-title 22`; two weights, `--w-text 400` (what is
+  read) and `--w-strong 600` (what is named or chosen); three trackings, `--track-label .14em`,
+  `--track-control .1em` and `--track-body .005em`. Labels are tracked and only ever small. The
+  font is the system's own. A size, weight or tracking is never written by hand.
 - **Space**, a 4px base: `--s1 … --s6` = 4 8 12 16 24 32.
-- **Rules**: `--rule 1` (a rule), `--rule-strong 2` (the current tab, the flourish),
+- **Rules**: `--rule 1` (a rule), `--rule-strong 2` (the current tab),
   `--rule-status 3` (what a node came to). **Shape**: `--radius 0`.
 - **Reach**: `--hit 44`, the smallest thing a thumb is asked to press. `--measure 68ch`, the
   longest line of prose.
