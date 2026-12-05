@@ -638,7 +638,7 @@ def _commit_task_files(task, wt, what):
         r = _git(*_identity(), "commit", "-q", "--only", "-m", "%s: %s" % (task, what),
                  "--", *paths, cwd=wt)
         if r.returncode != 0:
-            raise BranchError("cannot commit %s's files on %s: %s" %
+            raise BranchError("cannot commit %s's files on %s:\n%s" %
                               (task, dfs_paths.item_branch(task), (r.stderr or r.stdout).strip()))
         _sync_index_to_head(wt)
 
@@ -748,10 +748,16 @@ def out_of(r):
     return r.stderr + r.stdout
 
 
+GUARD_VERDICT = "dfs_check: the roadmap broke its own rules"   # the line check.py prints before its faults
+
+
 def _gist(text, limit=400):
     """A hook's or git's output on one line, without the guard's own "--warn" aside, cut at
-    a word and marked when cut. A coordinate the guard quotes loses its line number
-    (`a.py:12` is `a.py`): the gist goes into the task file, where the guard warns of one.
+    a word and marked with "..." when cut (the ellipsis character is banned in our writing).
+    Whatever the output holds before the guard's verdict line is dropped: a project's own
+    hook may print a check of its own first, and it would fill the gist ahead of the fault.
+    A coordinate the guard quotes loses its line number (`a.py:12` is `a.py`): the gist
+    goes into the task file, where the guard warns of one.
     The guard's notes (`dfs_check: note — ...`, one per over-budget task file in the index,
     printed before the faults) are dropped with their indented lines: they are about other
     tasks and would fill the gist before the fault that refused the commit."""
@@ -768,9 +774,15 @@ def _gist(text, limit=400):
         else:
             noting = False
             lines.append(l)
+    # A project's own hook may print a check of its own (a passing one too) before it calls
+    # the guard: it would fill the gist ahead of the refusal. Start at the guard's verdict,
+    # keeping a lead-in first line that ends in a colon ("cannot commit ...:").
+    verdict = next((i for i, l in enumerate(lines) if l.lstrip().startswith(GUARD_VERDICT)), 0)
+    if verdict:
+        lines = (lines[:1] if lines[0].rstrip().endswith(":") else []) + lines[verdict:]
     one = " ".join(l.strip() for l in lines if "--warn covers" not in l)
     one = dfs_check.COORD.sub(lambda m: m.group(0).rsplit(":", 1)[0], " ".join(one.split()))
-    return one if len(one) <= limit else one[:limit].rsplit(" ", 1)[0] + " …"
+    return one if len(one) <= limit else one[:limit].rsplit(" ", 1)[0] + " ..."
 
 
 def _refused_paths(r):
