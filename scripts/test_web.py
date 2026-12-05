@@ -691,6 +691,15 @@ class Web(unittest.TestCase):
         arts = self.call("GET", "/api/task/W1")[1]["artefacts"]
         self.assertEqual([a["file"] for a in arts], ["fresh.html", "tracked.html"])
 
+    def test_an_artefact_carries_when_it_was_made_for_the_viewer_header(self):
+        self.put_artefact("dated.html", "dated")
+        env = dict(os.environ, GIT_AUTHOR_DATE="2024-03-05T12:30:00Z")
+        subprocess.run("git add .dfs/artefacts/dated.html && git -c user.name=t -c user.email=t@t commit -qm d",
+                       shell=True, cwd=self.root, check=True, env=env)
+        self.raise_unchecked("See dated.html.")
+        arts = self.call("GET", "/api/task/W1")[1]["artefacts"]
+        self.assertEqual([a["made"] for a in arts], [1709641800])
+
     def test_a_task_lists_screenshots_as_images_beside_the_pages(self):
         self.put_artefact()
         d = self.root / ".dfs" / "artefacts"
