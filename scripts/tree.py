@@ -2675,9 +2675,22 @@ def main(argv):
         return 2
 
 
+def task_of_log_target(target):
+    """The task a `log` command writes to. A node id (`W13.4`) given in the task's place is
+    taken as its task, with a note on stderr; one the task does not have is refused. Anything
+    else is returned as it came, so a missing task keeps its own error."""
+    split = split_id(target)
+    if exists(target) or not split or not exists(split[0]):
+        return target
+    if target not in {nd["id"] for nd in load(split[0])["nodes"]}:
+        raise ValueError("%s has no node %s" % (split[0], target))
+    print("dfs_tree: %s is a node id; logging to its task %s" % (target, split[0]), file=sys.stderr)
+    return split[0]
+
+
 def _main(argv):
     if len(argv) >= 3 and argv[1] == "log":
-        task, kind, args = argv[2], argv[3] if len(argv) > 3 else "", argv[4:]
+        task, kind, args = task_of_log_target(argv[2]), argv[3] if len(argv) > 3 else "", argv[4:]
         body = read_body()
         print(append_log(task, kind, args, body, os.environ.get("DFS_LOG_AT") or None))
         return 0
