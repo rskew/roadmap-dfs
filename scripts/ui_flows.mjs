@@ -1555,8 +1555,8 @@ const FLOWS = {
     await openWork(page);
     await page.click("[data-act=workstop]");
     await page.waitForFunction(() => /Work is off/.test(document.querySelector("#workbox")?.textContent || ""));
-    assert(!(await page.$("#workbox[open]")), "Stop work collapses the box");
-    assert(!/stopped/i.test(await page.textContent("#toast")), "Stop work shows no toast");
+    assert(!(await page.$("#workbox[open]")), "Stop after this run collapses the box");
+    assert(!/stopped/i.test(await page.textContent("#toast")), "Stop after this run shows no toast");
     same(errors, [], "no page errors");
   },
 

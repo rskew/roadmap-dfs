@@ -908,7 +908,7 @@ KEY_PLACES = [("items", "on the item list"), ("tree", "in the tree — tab"),
 KEYS = [
     ("items", "⏎", 10, "work", "work it in the background, or review it — whichever it needs"),
     ("items", "tab", 9, "tree", "into the item's tree, and back out"),
-    ("items", "w", ord("w"), "work-all", "work the roadmap depth-first (add `stop` to end at a usage limit), or stop the work"),
+    ("items", "w", ord("w"), "work-all", "work the roadmap depth-first (add `stop` to end at a usage limit), or stop it after the runs in flight"),
     ("items", "n", ord("n"), "pin", "pin this item as where the work goes next (again: unpin)"),
     ("items", "s", ord("s"), "draft", "mark it a draft, which the work passes over (again: ready); n still pins it"),
     ("items", "P", ord("P"), "open-pr", "GitHub mode: push this finished item's branch and open its pull request (asks first)"),
@@ -4386,7 +4386,7 @@ class UI(WorkMixin):
         # footer is not worth walking /proc for.
         if it is not None and any(r["item"] == it["id"] for r in self.live()):
             enter = "⏎ (running)"
-        actions = [enter, "w work" if not self.work_on else "w stop work", "n work next",
+        actions = [enter, "w work" if not self.work_on else "w stop after run", "n work next",
                    "r review", "c chat", "o open", "e edit", "[/] order",
                    "{/} branch", "b break", "3 log", "l last log", "L runs", "v art", "t todo",
                    "x agent"]
@@ -4561,14 +4561,14 @@ class UI(WorkMixin):
 
         `footer` still decides WHICH keys fit, as text; this only draws them, so the
         narrowing rule has one home. A label that says a state is on wants seeing
-        (`w stop work`, while a work runs) and is drawn in red."""
+        (`w stop after run`, while a work runs) and is drawn in red."""
         x = 1
         for seg in self.footer(w).split(" · "):
             key, _, label = seg.partition(" ")
             if seg.startswith("●"):
                 x = self.puts(y, x, [(seg, curses.color_pair(2)), ("   ", 0)])
                 continue
-            loud = self.work_on and label == "stop work"
+            loud = self.work_on and label == "stop after run"
             x = self.puts(y, x, [(key, look("accent") | curses.A_BOLD), (" ", 0),
                                  (label, (curses.color_pair(1) | curses.A_BOLD) if loud
                                   else look("chrome")), ("   ", 0)])
