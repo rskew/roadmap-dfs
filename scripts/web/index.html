@@ -994,7 +994,7 @@ function workHtml() {
     <div class="row2"><label for="agentsel">Agent</label><select id="agentsel">${agents}</select></div>
     ${modelFields(w)}
     ${w.on ? "" : workFields()}
-    <div class="row2 act"><span></span>${w.on ? `<button class="btn" data-act="workstop">Stop work</button>` : `<button class="btn primary" data-act="workstart">Start work</button>`}</div>
+    <div class="row2 act"><span></span>${w.on ? `<button class="btn" data-act="workstop">Stop after this run</button>` : `<button class="btn primary" data-act="workstart">Start work</button>`}</div>
     ${w.on ? "" : `<p class="line2" id="workhow">The budget is sessions over the whole work, shared by the chains that run at once on separate branches. Sessions run on this machine with the agent's permission prompts off.</p>`}
     ${chains}${events}</details>`;
 }

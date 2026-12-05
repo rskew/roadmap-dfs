@@ -694,12 +694,12 @@ class TheKeysPane(unittest.TestCase):
         self.addCleanup(setattr, curses, "color_pair", pair)
         for working in (True, False):
             ui = a_screen([item("W1")], work_on=working)
-            ui.footer = lambda w: "⏎ run · w stop work · q quit"
+            ui.footer = lambda w: "⏎ run · w stop after run · q quit"
             drawn = []
             ui.puts = lambda y, x, parts: drawn.extend(parts) or x
             ui.draw_footer(0, 80)
             attrs = dict(drawn)
-            self.assertEqual(attrs["stop work"] == (1 << 8) | bold, working)
+            self.assertEqual(attrs["stop after run"] == (1 << 8) | bold, working)
             self.assertEqual(attrs["quit"], look("chrome"))
 
 
