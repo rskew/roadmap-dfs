@@ -605,23 +605,46 @@ def _identity():
     return ["-c", "user.name=roadmap-dfs", "-c", "user.email=roadmap-dfs@localhost"]
 
 
+def _carried(p, wt):
+    """Whether `wt/p` exists and the branch carries it: it is not beyond a link (the shared,
+    ignored planning files) and git does not ignore it."""
+    if not (wt / p).exists():
+        return False
+    if any(q.is_symlink() for q in [wt / p, *(wt / p).parents] if wt in q.parents):
+        return False
+    return _git("check-ignore", "-q", p, cwd=wt).returncode != 0
+
+
+def _named_artefacts(wt, paths):
+    """The files in the worktree's `.dfs/artefacts` that the text of `paths` (the task's own
+    files) names, as repo-relative paths. The guard refuses a commit whose task text names an
+    artefact git's index lacks (`check.check_attachments`), so the commit carries them."""
+    import tree as dfs_tree
+    s = dfs_paths.STATE_DIR_NAME
+    texts = []
+    for p in paths:
+        base = wt / p
+        for f in ([base] if base.is_file() else sorted(base.rglob("*.md")) if base.is_dir() else []):
+            texts.append(f.read_text())
+    names = dict.fromkeys(dfs_tree.ATTACHED_REF.findall("\n".join(texts)))
+    return [q for q in ("%s/artefacts/%s" % (s, n) for n in names)
+            if (wt / q).is_file() and _carried(q, wt)]
+
+
 def _tracked_task_paths(task, wt):
     """The task's own paths that exist in `wt` and that git does not ignore: the ones the
-    branch carries. A path beyond a link (the shared, ignored planning files) is not one."""
+    branch carries, and the artefacts their text names. A path beyond a link (the shared,
+    ignored planning files) is not one."""
     out = []
     for p in task_paths(task):
-        if not (wt / p).exists():
-            continue
-        if any(q.is_symlink() for q in [wt / p, *(wt / p).parents] if wt in q.parents):
-            continue
-        if _git("check-ignore", "-q", p, cwd=wt).returncode == 0:
+        if not _carried(p, wt):
             continue
         if (wt / p).is_dir() and not (
                 _git("ls-files", "--cached", "--others", "--exclude-standard", "--", p, cwd=wt).stdout.strip()
                 or _git("ls-tree", "-r", "--name-only", "HEAD", "--", p, cwd=wt).stdout.strip()):
             continue   # a directory git knows nothing of: `commit --only` refuses the pathspec
         out.append(p)
-    return out
+    return out + _named_artefacts(wt, out)
 
 
 def _commit_task_files(task, wt, what):
@@ -638,7 +661,7 @@ def _commit_task_files(task, wt, what):
         r = _git(*_identity(), "commit", "-q", "--only", "-m", "%s: %s" % (task, what),
                  "--", *paths, cwd=wt)
         if r.returncode != 0:
-            raise BranchError("cannot commit %s's files on %s: %s" %
+            raise BranchError("cannot commit %s's files on %s:\n%s" %
                               (task, dfs_paths.item_branch(task), (r.stderr or r.stdout).strip()))
         _sync_index_to_head(wt)
 
@@ -748,10 +771,16 @@ def out_of(r):
     return r.stderr + r.stdout
 
 
+GUARD_VERDICT = "dfs_check: the roadmap broke its own rules"   # the line check.py prints before its faults
+
+
 def _gist(text, limit=400):
     """A hook's or git's output on one line, without the guard's own "--warn" aside, cut at
-    a word and marked when cut. A coordinate the guard quotes loses its line number
-    (`a.py:12` is `a.py`): the gist goes into the task file, where the guard warns of one.
+    a word and marked with "..." when cut (the ellipsis character is banned in our writing).
+    Whatever the output holds before the guard's verdict line is dropped: a project's own
+    hook may print a check of its own first, and it would fill the gist ahead of the fault.
+    A coordinate the guard quotes loses its line number (`a.py:12` is `a.py`): the gist
+    goes into the task file, where the guard warns of one.
     The guard's notes (`dfs_check: note — ...`, one per over-budget task file in the index,
     printed before the faults) are dropped with their indented lines: they are about other
     tasks and would fill the gist before the fault that refused the commit."""
@@ -768,9 +797,15 @@ def _gist(text, limit=400):
         else:
             noting = False
             lines.append(l)
+    # A project's own hook may print a check of its own (a passing one too) before it calls
+    # the guard: it would fill the gist ahead of the refusal. Start at the guard's verdict,
+    # keeping a lead-in first line that ends in a colon ("cannot commit ...:").
+    verdict = next((i for i, l in enumerate(lines) if l.lstrip().startswith(GUARD_VERDICT)), 0)
+    if verdict:
+        lines = (lines[:1] if lines[0].rstrip().endswith(":") else []) + lines[verdict:]
     one = " ".join(l.strip() for l in lines if "--warn covers" not in l)
     one = dfs_check.COORD.sub(lambda m: m.group(0).rsplit(":", 1)[0], " ".join(one.split()))
-    return one if len(one) <= limit else one[:limit].rsplit(" ", 1)[0] + " …"
+    return one if len(one) <= limit else one[:limit].rsplit(" ", 1)[0] + " ..."
 
 
 def _refused_paths(r):
