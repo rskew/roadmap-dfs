@@ -400,6 +400,31 @@ class Web(unittest.TestCase):
                     "/artefacts/.hidden.html", "/artefacts/0a1b2c.py", "/artefacts/sub/x.html", "/artefacts/"):
             self.assertEqual(self.call("GET", bad)[0], 404, bad)
 
+    def test_an_artefact_and_a_picture_are_revalidated_with_an_etag_and_a_repeat_costs_a_304(self):
+        import base64
+        self.put_artefact()
+        status, raw, r = self.call("GET", "/artefacts/0a1b2c.html")
+        tag = r.getheader("ETag")
+        self.assertEqual((status, bool(tag), r.getheader("Cache-Control")), (200, True, "no-cache"))
+        status, raw, r = self.call("GET", "/artefacts/0a1b2c.html", headers={"If-None-Match": tag})
+        self.assertEqual((status, raw, r.getheader("ETag"), r.getheader("Content-Security-Policy") is not None),
+                         (304, b"", tag, True))
+        self.assertIsNone(r.getheader("Content-Encoding"))
+        status, raw, r = self.call("GET", "/artefacts/0a1b2c.html", headers={"If-None-Match": 'W/"other", ' + tag})
+        self.assertEqual(status, 304)
+        status, _, r = self.call("GET", "/artefacts/0a1b2c.html", headers={"If-None-Match": 'W/"other"'})
+        self.assertEqual((status, r.getheader("ETag")), (200, tag))
+        (self.root / ".dfs" / "artefacts" / "0a1b2c.html").write_text("<title>changed</title>")     # rewritten under the same name
+        status, _, r = self.call("GET", "/artefacts/0a1b2c.html", headers={"If-None-Match": tag})
+        self.assertEqual((status, r.getheader("ETag") != tag), (200, True))
+        png = b"\x89PNG\r\n\x1a\n" + b"pixels"
+        self.call("POST", "/api/background-image", dict(image=base64.b64encode(png).decode()))
+        status, raw, r = self.call("GET", "/background-image")
+        tag = r.getheader("ETag")
+        self.assertEqual((status, raw, r.getheader("Cache-Control"), len(r.msg.get_all("Cache-Control"))), (200, png, "no-cache", 1))
+        status, raw, r = self.call("GET", "/background-image", headers={"If-None-Match": tag})
+        self.assertEqual((status, raw), (304, b""))
+
     def test_a_worked_task_and_its_pages_are_served_from_its_item_worktree(self):
         """The branch's copy is what the page shows while the item is worked: its tree,
         and a page a session made there that the main checkout does not have."""

@@ -85,6 +85,7 @@ import html
 import subprocess
 import json
 import gzip
+import hashlib
 import os
 import queue
 import re
@@ -1331,17 +1332,27 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):         # the terminal belongs to the person running it
         pass
 
-    def send(self, status, body, ctype="application/json", extra=()):
+    def send(self, status, body, ctype="application/json", extra=(), validate=False):
+        """Answer with `body`. `validate` is for a file that changes rarely and is large to send (an artefact, a
+        picture): it gets a weak ETag (a hash of the bytes) and `no-cache`, so the browser keeps its copy but asks
+        each time whether it is still current, and a repeat that matches costs a 304 with no body."""
         data = body if isinstance(body, bytes) else body.encode()
+        if validate and status == 200:
+            tag = 'W/"%s"' % hashlib.sha1(data).hexdigest()
+            extra = [*extra, ("ETag", tag), ("Cache-Control", "no-cache")]
+            seen = [t.strip() for t in self.headers.get("If-None-Match", "").split(",")]
+            if tag in seen or "*" in seen:
+                data, status = b"", 304
         self.send_response(status)
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if "text" in ctype or "json" in ctype else ""))
-        if gzippable(ctype, data) and accepts_gzip(self.headers.get("Accept-Encoding", "")):
+        if status != 304 and gzippable(ctype, data) and accepts_gzip(self.headers.get("Accept-Encoding", "")):
             data = gzip.compress(data, 1)      # level 1: about 3 ms for the largest task, a quarter of the bytes
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Vary", "Accept-Encoding")
         if self.read_at is not None:
             self.send_header("X-Roadmap-Version", str(self.read_at))
-        self.send_header("Content-Length", str(len(data)))
+        if status != 304:
+            self.send_header("Content-Length", str(len(data)))
         if not any(k == "Cache-Control" for k, _ in extra):
             self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -1390,7 +1401,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused("no such artefact", 404)
         # a browser will not draw a pdf in a sandbox, so a pdf is handed over to open in the phone's own viewer
         down = [("Content-Disposition", 'attachment; filename="%s"' % name)] if p.suffix.lower() == ".pdf" else []
-        return self.send(200, p.read_bytes(), ctype,
+        return self.send(200, p.read_bytes(), ctype, validate=True,
                          extra=[("Content-Security-Policy", ART_CSP)] + down)
 
     def same_origin(self):
@@ -1544,12 +1555,12 @@ class Handler(BaseHTTPRequestHandler):
             image = dfs_paths.read_background_image(mode if mode in dfs_paths.MODES else "")
             if image is None:
                 raise Refused("no background image", 404)
-            return self.send(200, image[0], image[1], extra=[("Cache-Control", "no-cache")])
+            return self.send(200, image[0], image[1], validate=True)
         if path.startswith("/artefacts/"):
             return self.artefact(segment(path, "/artefacts/", ART_NAME, "artefact"))
         custom = dfs_paths.read_icon()
         if custom and path in ICON_PATHS:
-            return self.send(200, custom[0], custom[1], extra=[("Cache-Control", "no-cache")])
+            return self.send(200, custom[0], custom[1], validate=True)
         if path in STATIC:
             return self.send(200, (HERE / "web" / (path[1:] + (".html" if path == "/design" else ""))).read_bytes(), STATIC[path])
         if path == "/manifest.json":
