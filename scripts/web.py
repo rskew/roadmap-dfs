@@ -410,7 +410,7 @@ def artefacts_for(text, nodes=()):
     for `<name>.html`, and for a screenshot `<name>.png` and the other picture types) that
     exist in `.dfs/artefacts` or an item worktree's, newest first (by `made_at`; artefacts made in the
     same second keep the order the prose names them). Each: file, title, kind ("page" or "image")
-    and node: the id of the node that made it, which is the first of `nodes` (pairs of a node id
+    made (epoch seconds, from `made_at`) and node: the id of the node that made it, which is the first of `nodes` (pairs of a node id
     and the prose it holds, in tree order) to name the file, or "" when no node does."""
     on_disk = {}
     for root in [dfs_paths.artefacts()] + [s / "artefacts" for s in dfs_paths.worktree_states()]:
@@ -438,7 +438,8 @@ def artefacts_for(text, nodes=()):
         suffix = on_disk[n].suffix.lower()
         page = suffix == ".html"
         return dict(file=n, title=(artefact_title(on_disk[n]) if page else label(n) if suffix in FILE_TYPES else "") or n,
-                    kind="page" if page else "file" if suffix in FILE_TYPES else "image", node=made.get(n, ""))
+                    kind="page" if page else "file" if suffix in FILE_TYPES else "image", node=made.get(n, ""),
+                    made=made_at(on_disk[n]))
     return [entry(n) for n in sorted(named, key=lambda n: made_at(on_disk[n]), reverse=True)]
 
 
