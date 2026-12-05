@@ -2801,12 +2801,12 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.goto(URL_);
     await page.waitForSelector(".item");
     const tags = id => page.$$eval(`.item[data-id=${id}] .tag`, els => els.map(e => e.textContent));
-    assert((await tags("W3")).includes("running run 2/5"), "the running task's row says so");
+    assert((await tags("W3")).includes("running run 2"), "the running task's row says so");
     assert((await tags("W2")).includes("next"), "the next task's row says so");
     assert(!(await tags("W3")).includes("next") && !(await tags("W2")).some(t => /^running/.test(t)), "and no other row does");
     await page.click(".item[data-id=W3]");
     await page.waitForSelector(".worktags");
-    same(await page.textContent(".worktags"), "running run 2/5", "the task's own screen says it is running");
+    same(await page.textContent(".worktags"), "running run 2", "the task's own screen says it is running");
     await page.goto(URL_ + "/#/t/W2");
     await page.waitForFunction(() => document.querySelector(".worktags")?.textContent === "next");
     same(errors, [], "no page errors");

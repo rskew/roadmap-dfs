@@ -1238,7 +1238,8 @@ document.addEventListener("input", e => {
   $("#chatrows").innerHTML = S.chatList();
 });
 // Which task a chain is running on, and which the work takes next: the same two tags on the list row and on the task's own screen.
-const workTags = it => (it.running ? `<span class="tag settled">running ${esc(it.running)}</span>` : "") + (it.next ? `<span class="tag settled">next</span>` : "");
+// It says which run it is on, not out of how many: "run 3", where the chain's own progress is "run 3/8".
+const workTags = it => (it.running ? `<span class="tag settled">running ${esc(it.running.replace(/\/\d+$/, ""))}</span>` : "") + (it.next ? `<span class="tag settled">next</span>` : "");
 // The task screen has no list row, so it reads the same two facts from the work it fetches beside the task.
 const workOf = id => ({ running: ((S.work && S.work.live) || []).filter(c => c.item === id).map(c => c.progress)[0] || "", next: !!S.work && S.work.next === id });
 const pinSizes = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
