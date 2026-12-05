@@ -617,6 +617,23 @@ class AppendLog(InARepo):
         self.assertEqual(dfs_tree.part_of("W1.log.md"), None)   # not a task part
         self.assertEqual(dfs_tree.part_tags("W1"), [""])
 
+    def test_log_given_a_node_id_writes_to_its_task_and_one_the_task_lacks_is_refused(self):
+        self.write(task(node(1), "- 2026-09-25T09:03:00Z · raise · W1.1\n  which?\n"))
+        err = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO("this")), contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(dfs_tree.main(["tree.py", "log", "W1.1", "answer", "2026-09-25T09:03:00Z"]), 0)
+        self.assertIn("W1.1 is a node id; logging to its task W1", err.getvalue())
+        t = dfs_tree.load("W1")
+        self.assertEqual([e["kind"] for e in t["log"]], ["raise", "answer"])
+        self.assertEqual(dfs_tree.open_raises(t), [])
+        for target, msg in (("W1.9", "W1 has no node W1.9"), ("W7.1", "W7")):
+            err = io.StringIO()
+            with mock.patch.object(sys, "stdin", io.StringIO("x")), contextlib.redirect_stderr(err):
+                self.assertEqual(dfs_tree.main(["tree.py", "log", target, "answer", "2026-09-25T09:03:00Z"]), 2)
+            self.assertIn(msg, err.getvalue())
+        self.assertEqual(len(dfs_tree.load("W1")["log"]), 2)
+
     def test_a_task_with_no_log_file_reads_as_before_and_a_new_part_has_no_log_section(self):
         self.write(task(node(1), "- 2026-09-25T09:00:00Z · session · work\n"))
         self.assertEqual(len(dfs_tree.load("W1")["log"]), 1)
