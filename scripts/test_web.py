@@ -849,6 +849,12 @@ class Web(unittest.TestCase):
         self.assertRegex(src, r"\.work \.ev li span \{[^}]*overflow-wrap: anywhere")
         self.assertRegex(src, r"\.work details > summary \{ min-height: var\(--hit\);")
 
+    def test_the_chats_list_wraps_a_long_word_in_a_rows_last_message(self):
+        """Read from the page's source: a row's title and goal wrapped, but its last-message line `.item .why` did not, so one
+        long URL or path in a chat's last message ran to 1169px in a 360px column."""
+        src = (HERE / "web" / "index.html").read_text()
+        self.assertRegex(src, r"\.item \.why \{[^}]*overflow-wrap: anywhere")
+
     def test_the_viewer_route_and_its_frame_are_keyed_on_task_and_name(self):
         """route() and drawArtefact() in index.html, run under node (skipped when there is none)."""
         node = shutil.which("node") or os.environ.get("DFS_NODE")

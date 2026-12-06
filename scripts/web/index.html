@@ -155,7 +155,7 @@ pre.runlog .r-err { color: var(--attention); }
 .item.draft::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--rule-status); pointer-events: none; background: repeating-linear-gradient(180deg, var(--ink) 0 6px, transparent 6px 11px); }   /* a pseudo-element, so neither the hover wash nor the assumption's inset shadow on this edge covers it */
 .item.draft .goal { font-style: italic; }
 .item .meta .tag.draft { background: var(--ink); color: var(--paper); font-weight: var(--w-strong); letter-spacing: var(--track-label); text-transform: uppercase; padding: 1px var(--s2); }
-.item .why { grid-column: 2; margin-top: var(--s1); font-size: var(--fs-small); color: var(--muted); }
+.item .why { grid-column: 2; margin-top: var(--s1); font-size: var(--fs-small); color: var(--muted); overflow-wrap: anywhere; }   /* a chat's last message may hold a long URL or path: it wraps and does not push the row wider than the screen */
 /* The table style (wide screens only, chosen with the Table button): one line per task, a column each for status, review, branch and run.
    The rows sit in a container; where the list column is narrower than 980px (a viewport or a classic scrollbar leaving it short) the same markup is laid out as the card.
    The columns are in rem times --z, as the type is. 980px is the list column at which the goal keeps about 240px beside the fixed columns (743px of them and the gaps).
