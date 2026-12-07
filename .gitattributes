@@ -1,0 +1,4 @@
+# Exclude from `git archive` / GitHub source tarballs (still present in clones)
+.dfs export-ignore
+docs/ux-* export-ignore
+docs/tui-ux-review* export-ignore
