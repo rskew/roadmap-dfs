@@ -696,8 +696,8 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
-  // A picture attached in the chat box: the button, a paste and a drop each upload it (a file that is not a picture is
-  // refused), its reference goes in the message, and the sent message draws the picture, in the project chat too.
+  // A picture attached in the chat box: the button, a paste and a drop each upload it (a file of a type the server refuses is
+  // toasted), its reference goes in the message, and the sent message draws the picture, in the project chat too.
   async chat_attach(b) {
     const { page, errors } = await open(b, { viewport: { width: 360, height: 520 }, hasTouch: true });
     const png = await page.screenshot({ clip: { x: 0, y: 0, width: 120, height: 80 } });
@@ -737,8 +737,16 @@ const FLOWS = {
       const dt = new DataTransfer(); dt.items.add(new File(["hello"], "notes.txt", { type: "text/plain" }));
       document.querySelector("#chat-input").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
     });
-    await page.waitForFunction(() => /is not a picture/.test(document.querySelector("#toast").textContent));
-    same(await box(), before, "a file that is not a picture is not attached");
+    await page.waitForFunction(() => /\[notes\.txt\]\(\.dfs\/artefacts\/[0-9a-f-]+\.txt\)/.test(document.querySelector("#chat-input").value));
+    assert((await box()).startsWith(before), "a text file dropped in the chat is attached after what was there");
+    assert((await page.getAttribute("#chat-form .attach input[type=file]", "accept")).includes(".pdf"), "the chat's picker offers files, not pictures alone");
+    const before2 = await box();
+    await page.evaluate(() => {
+      const dt = new DataTransfer(); dt.items.add(new File(["MZ"], "tool.exe", { type: "application/octet-stream" }));
+      document.querySelector("#chat-input").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    });
+    await page.waitForFunction(() => /attach a picture/.test(document.querySelector("#toast").textContent));
+    same(await box(), before2, "a file of a type the server refuses is not attached");
     const room = await page.evaluate(() => { const f = document.querySelector("#chat-form").getBoundingClientRect(); return f.bottom <= innerHeight + 1 && f.width <= innerWidth + 1; });
     assert(room, "the box with its paperclip fits the phone's screen");
     const row = await page.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), c = r("#chat-form .attach button"), x = r("#chat-send"), t = r("#chat-input");
