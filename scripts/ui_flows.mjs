@@ -3117,6 +3117,10 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     // An answer keeps its code block's indentation and its paragraph breaks.
     same(await page.textContent("#runlog .msg.agent pre"), "def f():\n    return 1", "a code block keeps its indentation");
     assert(/Plan:.*Then stop\./s.test((await page.$$eval("#runlog .msg.agent .what", a => a.map(x => x.textContent)))[1]), "the answer's paragraphs are drawn");
+    // Thinking and an error are drawn as their own messages, and the head's blank row is not one.
+    same(await page.$$eval("#runlog .msg.think .who", a => a.map(x => x.textContent)), ["Thinking"], "thinking is named and muted");
+    assert((await page.textContent("#runlog .msg.error")).includes("The table is locked."), "an error is its own message");
+    same(await page.$$eval("#runlog .msg.note .what", a => a.filter(x => !x.textContent.trim()).length), 0, "no note is drawn blank");
     // The command is folded into one closed line, "Ran 1 command", and opens to show what ran.
     same(await page.textContent("#runlog details.msg.tool > summary"), "Ran 1 command", "the command is one fold");
     assert(!(await page.$eval("#runlog details.msg.tool", d => d.open)), "a fold is closed at first");

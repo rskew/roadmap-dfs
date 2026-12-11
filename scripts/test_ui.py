@@ -571,7 +571,9 @@ class Flows(unittest.TestCase):
             {"type": "item.completed", "item": {"id": "item_1", "type": "command_execution", "command": cmd,
                                                 "aggregated_output": "# W9 · Something\n", "exit_code": 0, "status": "completed"}},
             {"type": "item.completed", "item": {"id": "item_2", "type": "agent_message",
-                                                "text": "Plan:\n\n```python\ndef f():\n    return 1\n```\n\nThen stop."}})))
+                                                "text": "Plan:\n\n```python\ndef f():\n    return 1\n```\n\nThen stop."}},
+            {"type": "item.completed", "item": {"id": "item_3", "type": "reasoning", "text": "Weighing the two tables."}},
+            {"type": "item.completed", "item": {"id": "item_4", "type": "error", "message": "The table is locked."}})))
         real = dfs_runs.pid_is_chain
         dfs_runs.pid_is_chain = lambda pid: True
         try:

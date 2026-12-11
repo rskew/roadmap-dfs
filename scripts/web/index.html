@@ -1117,11 +1117,14 @@ function runTabs(r, x) {
 /* One session, condensed by the server into chat messages (`messages`, from the same rows the terminal's log pane draws);
    asked for whole on each look, since a condensed message is not a byte range, and kept at the end while the reader is there.
    A run of tool calls is one closed fold; a fold the reader opened stays open when the session grows. */
+const foldKey = (m, seen) => { const k = (m.lines || [])[0] || ""; seen[k] = (seen[k] || 0) + 1; return k + "#" + seen[k]; };
 const SESSION_WHO = { agent: "Agent", you: "You", think: "Thinking", error: "Error", note: "" };
+/* A fold is known by its first line and how many folds before it began alike, not by its place in the list: when a long
+   session's tail slides, the places shift but the commands do not. */
 function sessionMessage(m, i) {
   if (m.role === "tool") {
     const n = m.count;
-    return `<details class="msg tool" data-i="${i}"><summary>${n ? `Ran ${n} command${n === 1 ? "" : "s"}` : "Tool output"}</summary><pre>${esc((m.lines || []).join("\n"))}</pre></details>`;
+    return `<details class="msg tool" data-i="${esc(i)}"><summary>${n ? `Ran ${n} command${n === 1 ? "" : "s"}` : "Tool output"}</summary><pre>${esc((m.lines || []).join("\n"))}</pre></details>`;
   }
   const what = m.role === "agent" ? md(m.text) : m.role === "you" ? chatText(m.text) : esc(m.text);
   const who = SESSION_WHO[m.role];
@@ -1142,8 +1145,9 @@ async function drawSession(r, mine) {
   $("#runhead").innerHTML = runTags(got) + (got.sid ? `<span class="muted">session ${esc(got.sid)}</span>` : "");
   $("#runtabs").innerHTML = runTabs(r, got);
   const box = $("#runlog"), atEnd = fresh || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const seen = {};
   const html = (got.cut ? `<div class="msg note"><div class="what">… ${got.cut} earlier rows are not shown …</div></div>` : "")
-    + (got.messages.length ? got.messages.map(sessionMessage).join("") : `<div class="msg note"><div class="what">(nothing written yet)</div></div>`);
+    + (got.messages.length ? got.messages.map((m, i) => sessionMessage(m, foldKey(m, seen))).join("") : `<div class="msg note"><div class="what">(nothing written yet)</div></div>`);
   if (box.dataset.html !== html) {
     const open = new Set([...box.querySelectorAll("details[open]")].map(d => d.dataset.i));
     box.innerHTML = html; box.dataset.html = html;

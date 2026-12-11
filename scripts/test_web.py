@@ -2736,6 +2736,8 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
                           ("tool", None), ("error", "broke"), ("error", "again"), ("note", "3 items")])
         self.assertEqual((got[4]["count"], got[4]["lines"]), (1, ["→ exec  ls", "← x"]))
         self.assertEqual(dfs_web.session_messages([]), [])
+        self.assertEqual(dfs_web.session_messages([("3 items", "head"), ("", "dim"), ("  one", "say")]),
+                         [dict(role="note", text="3 items"), dict(role="agent", text="one")], "a blank row is no note")
 
     def test_the_readme_says_where_the_page_shows_a_runs_log(self):
         readme = (HERE.parent / "README.md").read_text()

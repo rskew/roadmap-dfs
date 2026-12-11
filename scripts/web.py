@@ -629,6 +629,8 @@ def session_messages(rows):
     out = []
     for text, role in rows:
         k = kind.get(role, "note")
+        if k == "note" and not text.strip():
+            continue                                 # the blank row the head leaves, not a message
         if role == "err" and out and out[-1]["role"] == "tool" and text.lstrip().startswith("←"):
             k = "tool"                               # a failed command's output belongs to the command
         # A `you` row, and each error, stands alone; a tool message and a run of the others join.
