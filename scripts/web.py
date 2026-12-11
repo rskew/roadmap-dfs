@@ -649,7 +649,7 @@ def session_messages(rows):
         if k == "think":
             body = re.sub(r"^(?:…|~)\s*", "", body)
         elif k == "error":
-            body = body.lstrip("⨯ ").strip()
+            body = (body[1:] if body.startswith("⨯") else body).strip()
         m["lines"].append(body)
         if role == "run":
             m["count"] += 1
