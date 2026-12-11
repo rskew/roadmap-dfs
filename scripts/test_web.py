@@ -2712,6 +2712,20 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertIn("usage limit", got["messages"][-1]["text"])
         self.assertTrue(got["rows"], "the rows are kept for older clients")
 
+    def test_an_agent_message_keeps_its_indentation_and_paragraph_breaks(self):
+        answer = "Plan:\n\n- one\n  - nested\n\n```python\ndef f():\n    return 1\n```\n\nDone."
+        d = self.make_run("dfs_run_ind", console="x\n")
+        (d / "run-1.json").write_text(json.dumps({"type": "item.completed", "item": {"id": "a", "type": "agent_message", "text": answer}}) + "\n"
+                                      + json.dumps({"type": "turn.completed", "usage": {}}) + "\n")
+        got = self.call("GET", "/api/run/dfs_run_ind?session=run-1")[1]
+        self.assertEqual([m["text"] for m in got["messages"] if m["role"] == "agent"], [answer], "codex")
+        d = self.make_run("dfs_run_ind2", console="x\n")
+        (d / "run-1.json").write_text(json.dumps({"type": "result", "session_id": "s", "result": answer, "is_error": False}))
+        got = self.call("GET", "/api/run/dfs_run_ind2?session=run-1")[1]
+        self.assertEqual([m["text"] for m in got["messages"] if m["role"] == "agent"], [answer], "claude")
+        # kiro and opencode rows carry no prefix and already hold their own line breaks.
+        self.assertEqual(dfs_web.session_messages([(answer, "say")])[0]["text"], answer)
+
     def test_rows_group_into_messages_by_kind(self):
         rows = [("  one", "say"), ("  two", "say"), ("you: please stop", "you"), ("you: and wait", "you"),
                 ("  … hmm", "think"), ("  ~ reasoning, 5 chars", "think"), ("  → exec  ls", "run"), ("    ← x", "out"),

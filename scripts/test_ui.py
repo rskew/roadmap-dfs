@@ -569,7 +569,9 @@ class Flows(unittest.TestCase):
             {"type": "turn.started"},
             {"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "Reading the task file first."}},
             {"type": "item.completed", "item": {"id": "item_1", "type": "command_execution", "command": cmd,
-                                                "aggregated_output": "# W9 · Something\n", "exit_code": 0, "status": "completed"}})))
+                                                "aggregated_output": "# W9 · Something\n", "exit_code": 0, "status": "completed"}},
+            {"type": "item.completed", "item": {"id": "item_2", "type": "agent_message",
+                                                "text": "Plan:\n\n```python\ndef f():\n    return 1\n```\n\nThen stop."}})))
         real = dfs_runs.pid_is_chain
         dfs_runs.pid_is_chain = lambda pid: True
         try:

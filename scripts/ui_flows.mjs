@@ -3113,7 +3113,10 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.click(".runtabs a:has-text('Session 1')");
     await page.waitForFunction(() => document.querySelector("#runlog .msg.agent"), null, { timeout: 4000 });
     assert((await page.textContent("#runlog .msg.agent")).includes("Reading the task file first."), "what codex said is an Agent message");
-    same(await page.$$eval("#runlog .msg.agent .who", a => a.map(x => x.textContent)), ["Agent"], "the speaker is named, as in the chat");
+    same(await page.$$eval("#runlog .msg.agent .who", a => a.map(x => x.textContent)), ["Agent", "Agent"], "the speaker is named, as in the chat");
+    // An answer keeps its code block's indentation and its paragraph breaks.
+    same(await page.textContent("#runlog .msg.agent pre"), "def f():\n    return 1", "a code block keeps its indentation");
+    assert(/Plan:.*Then stop\./s.test((await page.$$eval("#runlog .msg.agent .what", a => a.map(x => x.textContent)))[1]), "the answer's paragraphs are drawn");
     // The command is folded into one closed line, "Ran 1 command", and opens to show what ran.
     same(await page.textContent("#runlog details.msg.tool > summary"), "Ran 1 command", "the command is one fold");
     assert(!(await page.$eval("#runlog details.msg.tool", d => d.open)), "a fold is closed at first");
