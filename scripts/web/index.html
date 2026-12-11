@@ -1795,29 +1795,27 @@ function form(html, onsubmit) {
   });
   d.addEventListener("close", () => { d.innerHTML = ""; if (S.dirty) { S.dirty = false; render(false); } }, { once: true });
 }
-/* Attaching to what the author writes: a box gets an Attach button (a phone offers its camera and photos), and a
+/* Attaching to what the author writes: a box gets an Attach button (a phone offers its file picker, camera and photos), and a
    picture pasted or dropped into it is attached too. Each file goes to /api/attach, which keeps it in
    `.dfs/artefacts`, and the reference it returns is put in the text at the caret: that is how it reaches the
    node, drawn in place here, and the agent, which reads the path. */
 const ATTACH_TYPES = ".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.log,image/*";
 const ATTACH_MAX = 8 * 1024 * 1024;
-const PICTURE_TYPES = ".png,.jpg,.jpeg,.gif,.webp,image/*";
-// `pictures` limits the box to pictures (the chat's): the picker offers only those, and a file pasted or dropped that is not one is refused.
-// A box limited to pictures is the chat's, which gets a paperclip button on the box's row (its name and progress are the button's title) and no bar of its own.
+// `chat` marks the chat's box: it takes the same pictures and files as any other, but gets a paperclip button on the box's row
+// (its name and progress are the button's title) and no bar of its own.
 const PAPERCLIP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/></svg>`;
-function attachTo(box, pictures) {
-  const bar = document.createElement(pictures ? "span" : "div"), what = pictures ? "a picture" : "a picture or file";
-  const idle = pictures ? `Attach ${what}, or paste one` : `${what}, or paste one`;
+function attachTo(box, chat) {
+  const bar = document.createElement(chat ? "span" : "div"), what = "a picture or file";
+  const idle = chat ? `Attach ${what}, or paste one` : `${what}, or paste one`;
   bar.className = "attach";
-  const input = `<input type="file" multiple hidden accept="${pictures ? PICTURE_TYPES : ATTACH_TYPES}" aria-label="Attach ${what}">`;
-  bar.innerHTML = pictures ? `<button class="btn" type="button" aria-label="Attach ${what}" title="${idle}">${PAPERCLIP}</button>${input}`
+  const input = `<input type="file" multiple hidden accept="${ATTACH_TYPES}" aria-label="Attach ${what}">`;
+  bar.innerHTML = chat ? `<button class="btn" type="button" aria-label="Attach ${what}" title="${idle}">${PAPERCLIP}</button>${input}`
     : `<button class="btn" type="button">Attach</button><span class="hint">${what}, or paste one</span>${input}`;
   box.after(bar);
-  const pick = $("input", bar), hint = pictures ? { set textContent(t) { clip.title = t; } } : $(".hint", bar), clip = $("button", bar);
+  const pick = $("input", bar), hint = chat ? { set textContent(t) { clip.title = t; } } : $(".hint", bar), clip = $("button", bar);
   clip.addEventListener("click", () => pick.click());
   const put = async files => {
     for (const file of files) {
-      if (pictures && !/^image\//.test(file.type)) { toast(`${file.name || "that file"} is not a picture`, true); continue; }
       if (file.size > ATTACH_MAX) { toast(`${file.name} is over 8 MB`, true); continue; }
       hint.textContent = `attaching ${file.name || "a picture"}…`;
       try {
