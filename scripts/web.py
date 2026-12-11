@@ -604,8 +604,12 @@ def session_rows(path, agent):
         sid = str(result.get("session_id") or "")
         text = str(result.get("result") or "")
         role = "err" if result.get("is_error") else "say"
+        if not text.strip():
+            return sid, [("  (no result text)", "dim")]
+        if role == "err":
+            return sid, [("  " + text.strip(), role)]  # one error is one row, its lines and blank lines inside it
         # Blank lines stay, so an answer's paragraphs and code blocks keep their breaks.
-        return sid, [("  " + ln if ln.strip() else "  ", role) for ln in text.splitlines()] if text.strip() else [("  (no result text)", "dim")]
+        return sid, [("  " + ln if ln.strip() else "  ", role) for ln in text.splitlines()]
     if agent == "kiro":
         return dfs_tui.kiro_session_id(events), dfs_tui.kiro_result_lines(events)
     if agent == "opencode":

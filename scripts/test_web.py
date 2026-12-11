@@ -2712,6 +2712,13 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertIn("usage limit", got["messages"][-1]["text"])
         self.assertTrue(got["rows"], "the rows are kept for older clients")
 
+    def test_a_multi_line_claude_error_is_one_error_message(self):
+        d = self.make_run("dfs_run_err", console="x\n")
+        text = "Failed:\n\nreason one\nreason two"
+        (d / "run-1.json").write_text(json.dumps({"type": "result", "session_id": "s", "result": text, "is_error": True}))
+        got = self.call("GET", "/api/run/dfs_run_err?session=run-1")[1]
+        self.assertEqual([(m["role"], m["text"]) for m in got["messages"]], [("error", text)])
+
     def test_an_agent_message_keeps_its_indentation_and_paragraph_breaks(self):
         answer = "Plan:\n\n- one\n  - nested\n\n```python\ndef f():\n    return 1\n```\n\nDone."
         d = self.make_run("dfs_run_ind", console="x\n")
