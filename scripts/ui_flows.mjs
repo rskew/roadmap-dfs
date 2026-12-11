@@ -3111,9 +3111,21 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.waitForSelector(".runtabs a");
     same(await page.$$eval(".runtabs a", a => a.map(x => x.textContent)), ["Console", "Session 1"], "the console and the one session are tabs");
     await page.click(".runtabs a:has-text('Session 1')");
-    await page.waitForFunction(() => document.querySelector("#runlog .r-run"), null, { timeout: 4000 });
-    assert((await page.textContent("#runlog .r-run")).includes("→ exec  sed -n '1,40p' .dfs/items/W9.md"), "the command codex ran is a row of its own");
-    assert((await page.textContent("#runlog .r-say")).includes("Reading the task file first."), "what codex said is shown");
+    await page.waitForFunction(() => document.querySelector("#runlog .msg.agent"), null, { timeout: 4000 });
+    assert((await page.textContent("#runlog .msg.agent")).includes("Reading the task file first."), "what codex said is an Agent message");
+    same(await page.$$eval("#runlog .msg.agent .who", a => a.map(x => x.textContent)), ["Agent", "Agent"], "the speaker is named, as in the chat");
+    // An answer keeps its code block's indentation and its paragraph breaks.
+    same(await page.textContent("#runlog .msg.agent pre"), "def f():\n    return 1", "a code block keeps its indentation");
+    assert(/Plan:.*Then stop\./s.test((await page.$$eval("#runlog .msg.agent .what", a => a.map(x => x.textContent)))[1]), "the answer's paragraphs are drawn");
+    // Thinking and an error are drawn as their own messages, and the head's blank row is not one.
+    same(await page.$$eval("#runlog .msg.think .who", a => a.map(x => x.textContent)), ["Thinking"], "thinking is named and muted");
+    assert((await page.textContent("#runlog .msg.error")).includes("The table is locked."), "an error is its own message");
+    same(await page.$$eval("#runlog .msg.note .what", a => a.filter(x => !x.textContent.trim()).length), 0, "no note is drawn blank");
+    // The command is folded into one closed line, "Ran 1 command", and opens to show what ran.
+    same(await page.textContent("#runlog details.msg.tool > summary"), "Ran 1 command", "the command is one fold");
+    assert(!(await page.$eval("#runlog details.msg.tool", d => d.open)), "a fold is closed at first");
+    await page.click("#runlog details.msg.tool > summary");
+    assert((await page.textContent("#runlog details.msg.tool pre")).includes("→ exec  sed -n '1,40p' .dfs/items/W9.md"), "the command codex ran is inside the fold");
     same(await page.getAttribute(".runtabs a[aria-current=true]", "href"), "#/r/W9/dfs_run_codex/run-1", "the open session is the current tab");
     assert((await page.textContent("#runhead")).includes("session 01a14374"), "the head names the codex thread");
     const r = await page.evaluate(AUDIT);
@@ -3122,6 +3134,7 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
       JSON.stringify({ type: "item.completed", item: { id: "item_9", type: "agent_message", text: "W9.12 is confirmed." } }) + "\n");
     await page.waitForFunction(() => document.querySelector("#runlog").textContent.includes("W9.12 is confirmed."), null, { timeout: 8000 })
       .catch(() => { throw new Error("a live session grows by itself"); });
+    assert(await page.$eval("#runlog details.msg.tool", d => d.open), "a fold the reader opened stays open when the session grows");
     if (process.env.DFS_UI_SHOT) await page.screenshot({ path: process.env.DFS_UI_SHOT });
     // Back on a session reached from the console returns to the task, not to the console, and Back there reaches the list.
     await page.click("#tabs [data-act=up]");

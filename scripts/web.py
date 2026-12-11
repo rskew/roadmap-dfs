@@ -604,12 +604,61 @@ def session_rows(path, agent):
         sid = str(result.get("session_id") or "")
         text = str(result.get("result") or "")
         role = "err" if result.get("is_error") else "say"
-        return sid, [("  " + ln, role) for ln in text.splitlines() if ln.strip()] or [("  (no result text)", "dim")]
+        if not text.strip():
+            return sid, [("  (no result text)", "dim")]
+        if role == "err":
+            return sid, [("  " + text.strip(), role)]  # one error is one row, its lines and blank lines inside it
+        # Blank lines stay, so an answer's paragraphs and code blocks keep their breaks.
+        return sid, [("  " + ln if ln.strip() else "  ", role) for ln in text.splitlines()]
     if agent == "kiro":
         return dfs_tui.kiro_session_id(events), dfs_tui.kiro_result_lines(events)
     if agent == "opencode":
         return dfs_tui.opencode_session_id(events), dfs_tui.opencode_result_lines(events)
-    return dfs_tui.codex_session_id(events), dfs_tui.codex_result_lines(events)
+    return dfs_tui.codex_session_id(events), dfs_tui.codex_result_lines(events, blank=True)
+
+
+def session_messages(rows):
+    """A session's rows as chat messages, for the page to draw as the in-app chat does.
+
+    Rows are lines, each with a role; a message is a run of rows of one kind:
+    `say` rows are one `agent` message, a `you` row is a `you` message, `think` rows are one
+    `think` note, `run` and `out` rows are one `tool` message (`lines`, and `count` for the
+    commands run), an `err` row is an `error`, and `head` and `dim` rows are a `note`. A
+    message of another kind begins a new one, so two answers with a command between them stay
+    two. An agent row loses only the two-space prefix the terminal pane draws rows with, so
+    the indentation of a nested list or a code block, and the blank lines between paragraphs,
+    stay. A `you` row also loses its `you: ` label, which the page shows as the speaker."""
+    kind = dict(say="agent", you="you", think="think", run="tool", out="tool", err="error",
+                head="note", dim="note")
+    out = []
+    for text, role in rows:
+        k = kind.get(role, "note")
+        if k == "note" and not text.strip():
+            continue                                 # the blank row the head leaves, not a message
+        if role == "err" and out and out[-1]["role"] == "tool" and text.lstrip().startswith("←"):
+            k = "tool"                               # a failed command's output belongs to the command
+        # A `you` row, and each error, stands alone; a tool message and a run of the others join.
+        if not out or out[-1]["role"] != k or k in ("you", "error"):
+            out.append(dict(role=k, lines=[], count=0))
+        m = out[-1]
+        body = text.strip()
+        if k == "agent":
+            body = (text[2:] if text.startswith("  ") else text).rstrip()
+        if k == "you" and body.startswith("you: "):
+            body = body[len("you: "):]
+        if k == "think":
+            body = re.sub(r"^(?:…|~)\s*", "", body)
+        elif k == "error":
+            body = (body[1:] if body.startswith("⨯") else body).strip()
+        m["lines"].append(body)
+        if role == "run":
+            m["count"] += 1
+    for m in out:
+        if m["role"] == "tool":
+            continue                                 # a tool message is its `lines` and `count`
+        m["text"] = "\n".join(m.pop("lines")).strip("\n")
+        del m["count"]
+    return out
 
 
 def run_session(run, session):
@@ -622,8 +671,9 @@ def run_session(run, session):
     except OSError as e:
         raise Refused("cannot read that session: %s" % e, 500)
     cut = max(0, len(rows) - SESSION_ROWS)
+    shown = [(dfs_tui.strip_ansi(t), role) for t, role in rows[cut:]]
     return dict(run_entry(run), session=session, sid=sid, cut=cut,
-                rows=[[dfs_tui.strip_ansi(t), role] for t, role in rows[cut:]])
+                rows=[list(r) for r in shown], messages=session_messages(shown))
 
 
 def runs_for(task):

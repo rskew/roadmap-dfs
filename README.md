@@ -13,6 +13,10 @@ nix run github:rskew/roadmap-dfs                         # the tui
 nix run github:rskew/roadmap-dfs#sandbox exec dfs-tui    # the tui in a sandbox
 ```
 
+## Runs on the web page
+
+**Runs**: a task's page lists the chains that worked it. A run opens as its console log (the runner's own lines, followed live) with a tab for each session it captured. A session tab reads as a chat: what the agent said and what you sent it are messages, a thought is a muted note, and each run of commands is one closed "Ran N commands" fold that opens to show them. The terminal screen's log pane still draws a session as lines.
+
 ## Review backends
 
 A finished task can be held for a proposal on a review host instead of merged locally. dfs does the

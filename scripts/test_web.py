@@ -2690,6 +2690,62 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         got = self.call("GET", "/api/run/dfs_run_cld?session=run-1")[1]
         self.assertEqual((got["sid"], [tuple(r) for r in got["rows"]]), ("abc", [("  W1.2 confirmed.", "say"), ("  Done.", "say")]))
 
+    def test_a_session_is_also_given_as_chat_messages(self):
+        d = self.make_run("dfs_run_msg", console="x\n")
+        stream = [
+            {"type": "thread.started", "thread_id": "t1"},
+            {"type": "item.completed", "item": {"id": "a", "type": "agent_message", "text": "Reading the task file.\nThen the code."}},
+            {"type": "item.completed", "item": {"id": "b", "type": "command_execution", "command": "ls", "aggregated_output": "x\n", "exit_code": 0, "status": "completed"}},
+            {"type": "item.completed", "item": {"id": "c", "type": "command_execution", "command": "false", "aggregated_output": "no\n", "exit_code": 1, "status": "completed"}},
+            {"type": "item.completed", "item": {"id": "d", "type": "agent_message", "text": "Done."}},
+            {"type": "turn.failed", "error": {"message": "You've hit your usage limit."}},
+        ]
+        (d / "run-1.json").write_text("".join(json.dumps(e) + "\n" for e in stream))
+        got = self.call("GET", "/api/run/dfs_run_msg?session=run-1")[1]
+        shown = [(m["role"], m.get("text", "")) for m in got["messages"]]
+        self.assertEqual([r for r, _ in shown if r != "note"], ["agent", "tool", "agent", "error"])
+        self.assertEqual(shown[1 if got["messages"][0]["role"] == "note" else 0][1], "Reading the task file.\nThen the code.")
+        tool = next(m for m in got["messages"] if m["role"] == "tool")
+        self.assertEqual(tool["count"], 2, "two commands, one folded message, the failed one's output included")
+        self.assertEqual(sum(1 for ln in tool["lines"] if ln.startswith("→")), 2)
+        self.assertTrue(any("exit 1" in ln for ln in tool["lines"]))
+        self.assertIn("usage limit", got["messages"][-1]["text"])
+        self.assertTrue(got["rows"], "the rows are kept for older clients")
+
+    def test_a_multi_line_claude_error_is_one_error_message(self):
+        d = self.make_run("dfs_run_err", console="x\n")
+        text = "Failed:\n\nreason one\nreason two"
+        (d / "run-1.json").write_text(json.dumps({"type": "result", "session_id": "s", "result": text, "is_error": True}))
+        got = self.call("GET", "/api/run/dfs_run_err?session=run-1")[1]
+        self.assertEqual([(m["role"], m["text"]) for m in got["messages"]], [("error", text)])
+
+    def test_an_agent_message_keeps_its_indentation_and_paragraph_breaks(self):
+        answer = "Plan:\n\n- one\n  - nested\n\n```python\ndef f():\n    return 1\n```\n\nDone."
+        d = self.make_run("dfs_run_ind", console="x\n")
+        (d / "run-1.json").write_text(json.dumps({"type": "item.completed", "item": {"id": "a", "type": "agent_message", "text": answer}}) + "\n"
+                                      + json.dumps({"type": "turn.completed", "usage": {}}) + "\n")
+        got = self.call("GET", "/api/run/dfs_run_ind?session=run-1")[1]
+        self.assertEqual([m["text"] for m in got["messages"] if m["role"] == "agent"], [answer], "codex")
+        d = self.make_run("dfs_run_ind2", console="x\n")
+        (d / "run-1.json").write_text(json.dumps({"type": "result", "session_id": "s", "result": answer, "is_error": False}))
+        got = self.call("GET", "/api/run/dfs_run_ind2?session=run-1")[1]
+        self.assertEqual([m["text"] for m in got["messages"] if m["role"] == "agent"], [answer], "claude")
+        # kiro and opencode rows carry no prefix and already hold their own line breaks.
+        self.assertEqual(dfs_web.session_messages([(answer, "say")])[0]["text"], answer)
+
+    def test_rows_group_into_messages_by_kind(self):
+        rows = [("  one", "say"), ("  two", "say"), ("you: please stop", "you"), ("you: and wait", "you"),
+                ("  … hmm", "think"), ("  ~ reasoning, 5 chars", "think"), ("  → exec  ls", "run"), ("    ← x", "out"),
+                ("  ⨯ broke", "err"), ("  ⨯ again", "err"), ("3 items", "head")]
+        got = dfs_web.session_messages(rows)
+        self.assertEqual([(m["role"], m.get("text")) for m in got],
+                         [("agent", "one\ntwo"), ("you", "please stop"), ("you", "and wait"), ("think", "hmm\nreasoning, 5 chars"),
+                          ("tool", None), ("error", "broke"), ("error", "again"), ("note", "3 items")])
+        self.assertEqual((got[4]["count"], got[4]["lines"]), (1, ["→ exec  ls", "← x"]))
+        self.assertEqual(dfs_web.session_messages([]), [])
+        self.assertEqual(dfs_web.session_messages([("3 items", "head"), ("", "dim"), ("  one", "say")]),
+                         [dict(role="note", text="3 items"), dict(role="agent", text="one")], "a blank row is no note")
+
     def test_the_readme_says_where_the_page_shows_a_runs_log(self):
         readme = (HERE.parent / "README.md").read_text()
         self.assertIn("**Runs**", readme)

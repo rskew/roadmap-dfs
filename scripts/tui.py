@@ -1350,12 +1350,15 @@ def codex_tool_output(output):
     return marker, "\n".join(body)
 
 
-def codex_item_lines(item, live=False):
-    """One item of a codex `exec --json` stream, as rows of (text, role)."""
+def codex_item_lines(item, live=False, blank=False):
+    """One item of a codex `exec --json` stream, as rows of (text, role).
+
+    The terminal pane drops an agent message's blank lines. With `blank` they stay, as rows
+    of two spaces, so the web page can keep a message's paragraph breaks."""
     t = item.get("type")
     if t in ("agent_message", "assistant_message"):
-        return [("  " + ln, "say")
-                for ln in (item.get("text") or "").splitlines() if ln.strip()]
+        return [(("  " + ln) if ln.strip() else "  ", "say")
+                for ln in (item.get("text") or "").splitlines() if blank or ln.strip()]
     if t == "reasoning":
         text = item.get("text") or ""
         return [("  ~ reasoning, %d chars" % len(text), "think")] if text.strip() else []
@@ -1393,8 +1396,9 @@ def codex_item_lines(item, live=False):
     return [("  · %s — %s" % (t, re.sub(r"\s+", " ", json.dumps(item))[:160]), "dim")]
 
 
-def codex_result_lines(events):
+def codex_result_lines(events, blank=False):
     """A codex run's captured `exec --json` stream, as rows of (text, role).
+    With `blank`, an agent message keeps its blank lines (see `codex_item_lines`).
 
     ⚠️ **AN ITEM IS RENDERED ONCE.** `item.started` and `item.completed` carry the
     same item, so a pane that drew both showed every command twice — once with an
@@ -1424,7 +1428,7 @@ def codex_result_lines(events):
             if t != "item.completed" and item.get("id") in done:
                 continue
             counts[item.get("type") or "item"] += 1
-            lines.extend(codex_item_lines(item, live=(t != "item.completed")))
+            lines.extend(codex_item_lines(item, live=(t != "item.completed"), blank=blank))
         elif t in ("turn.failed", "thread.error", "error"):
             err = e.get("error") if isinstance(e.get("error"), dict) else e
             lines.append(("  ⨯ %s" % str(err.get("message")
