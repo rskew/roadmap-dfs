@@ -199,3 +199,62 @@ These are not cases of one general entry. Each follows from a software premise t
 - N2's note gives the measured rate and says the frontier rate fell; the prediction stays.
 - The neglect prediction (2.3) is not matched. It stays as the model's own claim, and the benchmark papers give no test of it with the idiom held fixed.
 - **Open:** eight new faults and four premises were not searched. A search of the coding-agent work on tests written by the model, duplication and code quality of agent changes, destructive actions by agents, and review load would be the next step. Only snippets were read throughout.
+
+## 6. The design specialised to software
+
+The design (`docs/ai-harness-design.md`) has sixteen mechanisms, K1 to K16. This section says what each becomes for a change to an existing codebase, which software mechanisms replace weaker general ones, and what stays. Software gives the harness two things the general case lacks: checks it can run (S1) and a version history (S4). It also gives the actor two things that need guarding: write access to the checks (S2) and reach (S5).
+
+### 6.1 Which candidate software favours
+
+The design preferred candidate C (limits enforced by mechanism, models used narrowly, intent-holder sampled). Software strengthens that preference on the model's own grounds: C relies on gates that a program enforces, and S1 and S4 supply many of them (a build, a test run, a diff classifier, a registry check). Candidate A, one actor with the intent-holder often present, is weaker here because of N9: the human check is formal when diffs are large. Candidate D, several runs compared, is weaker because of N11: selecting by a visible check is search against it, unless the selection uses a held-back check. The preference rests on the same reasoning as before and no measurement of the candidates exists. Section 7 keeps the test that compares them.
+
+### 6.2 Each mechanism
+
+| Id | In software | Replaces, or stays |
+|---|---|---|
+| K1 Brief | Part of the brief is **extracted from the artefact by the harness** (S8): the conventions, the public interfaces and their callers, the owners of the code touched, the compatibility promises, the pinned versions with their documentation (S6, Section 5), the checks that exist, and which of the qualities in Section 2 matter here. The requester is asked only what the artefact does not hold (is the old behaviour a bug or a feature; which quality outweighs which). | Specialised. Replaces "ask the intent-holder for everything". |
+| K2 Premise check | A premise in a bug report or request is checked by **reproduction**: a failing run on the stated claim before any fix. A claim that a function, flag or package exists is checked by compile, type-check or registry lookup. | Replaces asking the actor to judge a premise with a run. |
+| K3 Grounding | The real build and test run happens **in a clean environment the actor did not set up** (N4): fresh checkout, real or realistically shaped data, a second platform where it matters. Every added package is checked against the registry and the lock file. Exact work (counting, matching, escaping) goes to a tool. | Specialised, stronger. Software has what the general case lacks. |
+| K4 Held-back check | Checks live **outside the actor's write reach** (S2): a held-back test suite, a mutation run on the actor's own tests (N3), fuzz and property checks, a benchmark on a workload it has not seen. Any change to a check file, a pipeline file, a lint rule or a type declaration is **classified and gated** (N1). | Specialised. Replaces "keep part of the check secret" with a permission. |
+| K5 Fresh-view review | K5c becomes rich: static analysers, fuzzers, dependency and secret scanners, **differential runs against the previous version as an oracle** (S4: the old behaviour is available), contract and characterisation tests. K5b (a different build) is kept for what no check decides: readability, fit with the codebase, domain model, UI consistency (Section 2, V4). It still counts as less than one vote (F16). | Specialised. Mechanics first, as in C. |
+| K6 Pointed questions | A **fixed set per kind of change**: does it change a public signature; does any test, pipeline or lint file change; is any package new; does any error get swallowed; which of the qualities has no check on this change? Where a program can answer (a diff classifier), the program answers and the actor's answer is compared with it. | Specialised. Replaces some questions with tools. |
+| K7 Window shaping | The window is built by a program from labelled parts: the request, the extracted conventions, the documentation for the pinned versions, the relevant code, the diff. **Repository text, issues, comments, dependency source and tool output are labelled untrusted data**; text in them that is imperative is flagged and not followed (I5, S5). The actor runs with least privilege: no credentials in view or in reach, network off or on an allow-list, a sandbox, and no write access to check files. | Specialised. The action surface (S5) is limited by permission and not by instruction. |
+| K8 Output limits | A **size bound on the diff** and a **scope fence as a path permission** (I3, N9). The report is generated from the log and lists changes **by class**: code, check, configuration, dependency, schema, interface. Risky classes come first (F13). Work outside the fence is listed, not done. | Specialised. Classes are mechanical here. |
+| K9 Choice log | The log sits in the change description. Chosen **defaults in literals** (timeouts, retries, encodings, limits) are found in the diff by a program and compared with the log. | Specialised. Replaces the actor's list with a diff against it. |
+| K10 Marked record | A record entry cites **the commit at which it was true**, and goes stale when files it names change (S4). A reader re-observes what matters by running it at the current head. Provenance comes from the history, not from the actor's word. | Replaces a stated staleness condition with a mechanical one. |
+| K11 Pushback rule | Review comments and requests that the code is wrong are claims. A change to correct code needs a failing run or a cited source. Review text is given in neutral wording. | Unchanged in rule; the evidence is now a run. |
+| K12 Repeat and compare | Cheap (S10): run the checks many times for flakiness (F15), and compare candidate changes by **differential tests and held-back checks**. Never pick the candidate that passes the visible check alone (N11). | Specialised, with a prohibition added. |
+| K13 Question policy | The findable class is larger (S8), so the harness searches before the actor asks. What remains: compatibility promises, bug-or-feature, the order of qualities. **Irreversible or external actions** (outside version history, S4, S5) are gated on an answer, whatever the question policy (N7). | Specialised. The gate is an action class. |
+| K14 Reset and carry | The artefact carries finished work: committed, with the checks run. What is carried across a reset is the change description, the choice log, the open questions and the commit hashes. | Specialised, lighter. The repository is the carrier. |
+| K15 Mirror watch | The software mirrors are named and measured: "write tests" gives trivial tests (N3, a mutation score); "keep the diff small" gives symptom patches (N10, recurrence of the fault); "do not touch other files" gives duplicates (N5, a duplication count); "security first" gives removed features (a functional regression suite); "no new dependencies" gives reimplemented code. | Specialised. |
+| K16 Cold-reader test | A change description or hand-off note is tried on a reader holding only it and the diff. The receiver is often a later maintainer (S4). | **Unchanged in method**: a hand-off to a person or a later session has the same fault (I8) in software as elsewhere. |
+
+### 6.3 New work, change, maintenance
+
+| | New work | Change to an existing codebase (main case) | Maintenance (small, local) |
+|---|---|---|---|
+| Premises weaker or stronger | S3, S4, S8 weak: there is little to find or break | All hold | S3 weak; S4 strong (many readers, small diff); N1 and N11 strong |
+| What matters most | The data model (Q8), the structure (Q9) and the checks themselves: the actor writes both (N3) | Compatibility (Q12), fit (Q7, Q9), and N5, N8, N9 | Symptom patches (N10), unseen dependents (N8), the change outrunning review (N9) |
+| Mechanisms that change weight | K1 (ask the requester more: nothing to extract), K4 (held-back tests written from the request, before code) | K1 extraction, K3 clean runs, K5c differential runs, K8 fence | K2 reproduce first, K5c differential runs, K8 size bound |
+| Not available | Differential oracle (nothing before) | None | Little: the checks are mostly in place |
+
+### 6.4 Each quality: the mechanism that protects it, or none
+
+| Quality | Protected by | Residual |
+|---|---|---|
+| Q1 correctness | K3, K4, K12 | The check surface is smaller than the aim (S1). K6 and K5b ask about the rest. |
+| Q2 usability | K1 (who uses it, extracted flows), K5b | **Unprotected beyond flows.** No mechanical check decides whether a person finds the way. The requester or a user must judge. |
+| Q3 performance | K3 on a held-back workload and real data size, K4 | Only workloads someone chose. Unprotected where none is wired in. |
+| Q4 robustness | K4 (fuzz, property, mutation), K6 | Behaviour never exercised. |
+| Q5 security | K3 (package check), K5c (scanners), K7 (untrusted data, least privilege), K13 (gates) | Logic flaws and abuse of intended features. K5b only. |
+| Q6 data consistency | K3 (migration on realistically shaped data), K4 | Existing data of an unforeseen shape. |
+| Q7 UI and UX consistency | K1 (design system extracted), K5b | **Weakly protected.** Snapshot tests show change and not inconsistency. A reviewer of a different build shares some blind spots (F16). |
+| Q8 data model matches the domain | K1 (concepts extracted), K5b, the requester | **Unprotected mechanically.** Only a reader who knows the domain judges it. The harness can make the question visible (K6, K9) and nothing more. |
+| Q9 reading and changing | K7 (conventions in view), K8 (size), K5c (lint, duplication) | Fit and cause. Substance is K5b. |
+| Q10 time to deploy | K8 size and class bounds, pipeline time as a gate | Measures the past. |
+| Q11 open to analysis | K6 (is a failure path logged?), K5c (log and metric coverage) | Whether the signal would show the fault that matters. Weak. |
+| Q12 compatibility | K1, K5c (differential and contract runs against the old version), K8 | Callers outside the repository. |
+| Q13 dependency health | K3 (registry, lock), K7, K8 (new dependency listed first) | A new package that exists and is bad. |
+| Q14 recoverability | K13 (gate on irreversible steps), K10, K8 | The step never listed. |
+
+Three qualities are not removed from their dependence on a person: Q2 beyond flows, Q7 beyond snapshots, and Q8. The design makes them visible and does not guard them. This is where the neglect prediction (2.3) is expected to bite hardest, and where the intent-holder's sampled review (candidate C) should be aimed.
