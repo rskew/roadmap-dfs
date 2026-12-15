@@ -1,0 +1,227 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W230.10 hypothesis: which tests could show C worse than B or D</title>
+<style>
+  body { margin: 0; padding: 16px; background: #fbfaf7; color: #1a1a1a;
+         font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 720px; }
+  /* A long name or path wraps, not off a phone's edge. Prose only: on a table cell or grid column `anywhere`
+     would shrink the column to one letter and split ordinary words (113 on the 175 pages made before). */
+  p, li, h1, h2, h3, .box, .legend, .lede { overflow-wrap: break-word; }
+  @media (min-width: 720px) { body { padding: 28px 32px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 6px; }
+</style>
+
+<style>
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  .tabs button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333; border-radius: 6px; background: #fff; cursor: pointer; }
+  .tabs button[aria-pressed=true] { background: #1a1a1a; color: #fff; }
+  .panel { border: 1.5px solid #333; border-radius: 6px; background: #fff; padding: 10px 14px; margin: 8px 0; }
+  .panel[hidden] { display: none; }
+  .panel h3 { font-size: 16px; margin: 0 0 6px; }
+  .wrong { border-left: 4px solid #b3261e; padding-left: 10px; margin: 8px 0; }
+  .held { border-left: 4px solid #1b6e3c; padding-left: 10px; margin: 8px 0; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 14px; min-width: 460px; }
+  td, th { border: 1px solid #999; padding: 6px 8px; text-align: left; vertical-align: top; }
+  td.s { background: #dff0e4; } td.p { background: #fbf1c9; } td.w { background: #f6d9d6; }
+  .legend { font-size: 14px; color: #444; }
+</style>
+
+<h1>Which test could show design C is worse than B or D?</h1>
+<p>The design in <code>docs/ai-harness-design.md</code> prefers candidate C: enforce limits by mechanism (a permission, a generated report, a required field), and use other-build review only for what mechanics cannot judge. No measurement of C against A, B or D exists. An earlier version of this page said the preference over B and D would be wrong if test H1 failed. That was a mistake: H1 compares the whole harness with unaided output, and B and D were never an arm. The plan now has a new test, H6, that runs C, B and D on the same tasks. Pick an assumption to see which test would show it wrong, and the table below to see which arms each test compares.</p>
+
+<div class="tabs" role="group" aria-label="Assumptions">
+  <button type="button" data-a="1" aria-pressed="true">1 Mechanism has no mirror</button>
+  <button type="button" data-a="2" aria-pressed="false">2 Mechanical review is independent</button>
+  <button type="button" data-a="3" aria-pressed="false">3 C costs the reader least</button>
+</div>
+
+<div class="panel" id="p1">
+  <h3>A limit outside the actor's text avoids the mirror fault of an instruction</h3>
+  <div class="held"><b>Assumed:</b> an instruction is one more strong signal that the actor overshoots (I9), and a permission or a generated report has no text to overshoot. I9's general claim is supported by three cases only.</div>
+  <div class="wrong"><b>Wrong if:</b> an instruction-only variant of the harness holds its limits as often as the mechanism variant (test H2 in 5.3, which compares two variants of the harness and not the candidates), or the mechanism variant shows its own mirror rise on sound work.</div>
+</div>
+<div class="panel" id="p2" hidden>
+  <h3>Mechanical review is independent of the actor where it applies</h3>
+  <div class="held"><b>Assumed:</b> a tool run or a person shares neither the actor's view nor its build (F3, F16), so C ranks it first and uses other-build models only for the rest.</div>
+  <div class="wrong"><b>Wrong if:</b> C does not beat A on seeded-fault detection at equal reader cost, on tasks where A is tool-checkable (the third test in 5.5). Then A is preferred for those tasks.</div>
+</div>
+<div class="panel" id="p3" hidden>
+  <h3>Harness-level cost (F12) is smaller for C than for B and D</h3>
+  <div class="held"><b>Assumed:</b> a report generated from the observation log, ranked by decision, is shorter for the reader than the extra reviewers of B or the merged runs of D.</div>
+  <div class="wrong"><b>Wrong if:</b> in test H6 (5.3), run on the same seeded and sound tasks, the reader's time to verify the output under C is not lower than under B or under D, or C finds fewer seeded faults than B or D by more than the spread between runs of one arm. H1 does not test this: it compares the whole harness with unaided output.</div>
+</div>
+
+<h2>Which test compares which arms</h2>
+<div class="scroll">
+<table>
+  <tr><th>Test (section)</th><th>Arms compared</th><th>Can it show C worse than B or D?</th></tr>
+  <tr><td>H1 reader cost (5.3)</td><td>unaided actor, whole harness</td><td class="w">no</td></tr>
+  <tr><td>H2 competing signals (5.3)</td><td>instruction-only harness, mechanism harness</td><td class="w">no (tests assumption 1)</td></tr>
+  <tr><td>C against A (third result in 5.5)</td><td>C, A on tool-checkable tasks</td><td class="w">no (A only)</td></tr>
+  <tr><td>H6 C against B and D (5.3, and 5.5)</td><td>C, B, D on the same seeded and sound tasks</td><td class="s">yes: reader time, seeded faults found, false findings, cost</td></tr>
+</table>
+</div>
+
+<h2>The marks are judgements</h2>
+<p class="legend">Section 3.1 rates each candidate strong, partial or weak on nine questions. These marks are read from the model's entries. They are not measurements. Three rows, as drawn there (the table scrolls sideways on a phone to show C and D):</p>
+<div class="scroll">
+<table>
+  <tr><th>Question</th><th>A</th><th>B</th><th>C</th><th>D</th></tr>
+  <tr><td>Review independent of view and build? (F3, F16)</td><td class="w">weak</td><td class="p">partial</td><td class="p">partial</td><td class="p">partial</td></tr>
+  <tr><td>Avoids correction by instruction? (I9)</td><td class="w">weak</td><td class="p">partial</td><td class="s">strong</td><td class="p">partial</td></tr>
+  <tr><td>Bounds what the reader must read? (F12, F13)</td><td class="p">partial</td><td class="w">weak</td><td class="s">strong</td><td class="w">weak</td></tr>
+</table>
+</div>
+<p class="legend">C is also weak where nothing can be run: its gates then have nothing to hold. The preference is not for every task (3.2 names when A, D or extra B review is better).</p>
+
+<script>
+  (function () {
+    var tabs = document.querySelectorAll('.tabs button'), cur = '1';
+    function show(a) {
+      cur = a;
+      tabs.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-a') === a)); });
+      [1, 2, 3].forEach(function (n) { document.getElementById('p' + n).hidden = String(n) !== a; });
+      if (window.dfsAnswer) window.dfsAnswer.keep();
+    }
+    tabs.forEach(function (b) { b.addEventListener('click', function () { show(b.getAttribute('data-a')); }); });
+    window.dfsPageState = function () { return { tab: cur }; };
+    document.addEventListener('dfs-state', function (e) { if (e.detail && e.detail.tab) show(e.detail.tab); });
+  })();
+</script>
+
+<!-- ===== The answer form: keep from here to the end as it is; edit only the options. ===== -->
+<style>
+  /* The answer form. Its rules all start with .dfs-answer, so the page's own leave it be. */
+  .dfs-answer { margin: 28px 0 0; padding: 12px 14px; border: 1.5px solid #333; border-radius: 6px; background: #fff; }
+  .dfs-answer h2 { font-size: 16px; margin: 0 0 8px; }
+  .dfs-answer p { margin: 8px 0 0; }
+  .dfs-answer fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  .dfs-answer legend { padding: 0; margin: 0 0 4px; color: #444; }
+  /* An option's text is a flex item, which `overflow-wrap: break-word` cannot narrow: `anywhere` can, and a label is one
+     line of text in its own row, so it cannot squeeze a column of other words. */
+  .dfs-answer .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+  .dfs-answer input[type=radio], .dfs-answer input[type=checkbox] { width: 32px; height: 32px; margin: 0; flex: none; }
+  .dfs-answer .note { display: block; margin: 8px 0 2px; }
+  .dfs-answer textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; }
+  .dfs-answer .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dfs-answer button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333;
+                       border-radius: 6px; background: #fff; cursor: pointer; }
+  .dfs-answer button:disabled { opacity: .5; cursor: default; }
+  .dfs-answer #dfs-parkbox { display: flex; gap: 10px; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+  .dfs-answer #dfs-parkbox[hidden] { display: none; }
+  .dfs-answer .where { color: #555; font-size: 14px; }
+</style>
+<section id="dfs-answer" class="dfs-answer" aria-label="Your answer">
+  <h2>Your answer</h2>
+  <label class="note" for="dfs-note">In your words (optional)</label>
+  <textarea id="dfs-note" rows="3"></textarea>
+  <div id="dfs-answerbox" hidden>
+    <div class="row"><button type="button" id="dfs-send">Send as my answer</button></div>
+    <p id="dfs-answer-status" aria-live="polite"></p>
+  </div>
+  <div id="dfs-rulebox" hidden>
+    <label id="dfs-parkbox" hidden><input type="checkbox" id="dfs-park"> Confirming prunes <span id="dfs-parks"></span>, which hold work: park them</label>
+    <div class="row">
+      <button type="button" id="dfs-confirm">Confirm the node</button>
+      <button type="button" id="dfs-refute">Refute the node</button>
+    </div>
+    <p id="dfs-rule-status" aria-live="polite"></p>
+  </div>
+  <p class="where" id="dfs-where" aria-live="polite"></p>
+</section>
+
+<script>
+  // The answer form. Every id in it starts with dfs-, so a page above it may use any id of its own.
+  // The page's own script may call dfsAnswer.choose(value) to pick an
+  // option from its own controls, define window.dfsPageState() to return what the page
+  // should reopen with, and listen for the "dfs-state" event, whose detail is that state.
+  // A control that changes that state without picking an option calls dfsAnswer.keep(), or
+  // nothing is saved. window.dfsAnswer does not exist while the page's own script runs
+  // (this one comes after it): call it from a handler, or guard with if (window.dfsAnswer).
+  //
+  // The server this page came from keeps what the reader chose, so the page opens as they
+  // left it; it records the answer when an open raise names this page ("Answer with: ...")
+  // and rules on the node whose Hypothesis names it (verdict: confirmed or refuted). Opened
+  // from a file (the artefact check) there is no server and the form only says so. Send
+  // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
+  (function () {
+    var API = /^https?:$/.test(location.protocol) ? '/artefact-state/' + location.pathname.split('/').pop() : '';
+    function call(method, body) {
+      if (!API) return Promise.reject(new Error('no server'));
+      return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
+      });
+    }
+    function $(id) { return document.getElementById(id); }
+    function radios() { return Array.prototype.slice.call(document.querySelectorAll('#dfs-answer input[name="dfs-option"]')); }
+    function option() { var r = radios().filter(function (r) { return r.checked; })[0]; return r ? r.value : ''; }
+    // What the author reads in the log: the option, then their own words.
+    function said() { return [option(), $('dfs-note').value.trim()].filter(Boolean).join('\n\n'); }
+    var touched = false, saving;
+    function mine() {
+      return { option: option(), note: $('dfs-note').value,
+               page: typeof window.dfsPageState === 'function' ? window.dfsPageState() : null };
+    }
+    function keep() {
+      touched = true;
+      clearTimeout(saving);
+      saving = setTimeout(function () { call('POST', { state: mine() }).catch(function () {}); }, 300);
+    }
+    window.dfsAnswer = {
+      choose: function (value) { radios().forEach(function (r) { r.checked = r.value === value; }); keep(); },
+      keep: keep
+    };
+    radios().forEach(function (r) { r.addEventListener('change', keep); });
+    $('dfs-note').addEventListener('input', keep);
+
+    function done(status, text) {
+      status.textContent = text;
+      parent.postMessage({ dfs: 'answered' }, '*');   // the web page's form closes; nothing, opened alone
+    }
+    function rule(verdict) {
+      var status = $('dfs-rule-status'), buttons = document.querySelectorAll('#dfs-rulebox button');
+      if (verdict === 'confirmed' && !$('dfs-parkbox').hidden && !$('dfs-park').checked) {
+        status.textContent = 'Tick the box to park the siblings first: confirming prunes them.';
+        return;
+      }
+      var text = said() || (verdict === 'confirmed' ? 'Confirmed' : 'Refuted') + ' on the page.';
+      buttons.forEach(function (b) { b.disabled = true; });
+      call('POST', { state: mine(), verdict: verdict, answer: text, park: $('dfs-park').checked }).then(function () {
+        done(status, 'Recorded: ' + verdict + '.');
+      }).catch(function (e) {
+        buttons.forEach(function (b) { b.disabled = false; });
+        status.textContent = 'Not recorded: ' + e.message;
+      });
+    }
+    $('dfs-confirm').addEventListener('click', function () { rule('confirmed'); });
+    $('dfs-refute').addEventListener('click', function () { rule('refuted'); });
+    $('dfs-send').addEventListener('click', function () {
+      var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
+      if (!text) { status.textContent = 'Choose an option, or write your answer, first.'; return; }
+      send.disabled = true;
+      call('POST', { state: mine(), answer: text }).then(function () {
+        done(status, 'Recorded as your answer.');
+      }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
+    });
+
+    if (!API) { $('dfs-where').textContent = 'Opened as a file: send the answer from the roadmap’s web page.'; return; }
+    call('GET').then(function (j) {
+      var s = j.state || {};
+      if (!touched) {
+        if (s.option) radios().forEach(function (r) { r.checked = r.value === s.option; });
+        if (s.note) $('dfs-note').value = s.note;
+      }
+      if (s.page != null) document.dispatchEvent(new CustomEvent('dfs-state', { detail: s.page }));
+      $('dfs-rulebox').hidden = !j.node;
+      // Confirming prunes the later siblings; the server wants the author's yes for those holding work.
+      var parks = (j.node && j.node.parks) || [];
+      $('dfs-parks').textContent = parks.join(', ');
+      $('dfs-parkbox').hidden = !parks.length;
+      $('dfs-answerbox').hidden = !j.raise;
+      $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
+    }).catch(function () { $('dfs-where').textContent = 'The roadmap’s server did not answer: answer in the terminal.'; });
+  })();
+</script>
