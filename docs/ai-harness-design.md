@@ -295,3 +295,74 @@ These are the faults each candidate leaves open or opens. Section 3 weighs them.
 - For long tasks the runs diverge and cannot be compared claim by claim.
 - A cheat visible to all runs is copied by all (F11).
 - It finds disagreement, not error that all runs share.
+
+## 3. Comparison, preference, and the effect of task length
+
+### 3.1 Comparison against the model
+
+Each row is a thing the model says a harness must get right. The marks (strong, partial, weak) are judgements from the model's entries. No measurement of the candidates exists, so they rest on the model's reasoning, and Section 5 is what would test them.
+
+| Question the model raises | A | B | C | D |
+|---|---|---|---|---|
+| Is review independent of the actor's view and build? (F3, F16) | weak: same build | partial: other builds, still correlated | partial: mechanical where possible, which is fully independent; other builds for the rest | partial: runs of one build are not independent; mixed builds partly are |
+| Does it avoid correction by instruction, which has a mirror? (I9) | weak: depends on asking the actor | partial: reviewers are instructed | strong: limits are enforced by mechanism | partial: depends on the comparison step |
+| Does it bound what the reader must read? (F12, F13) | partial: the intent-holder reads much | weak: reviewers add text | strong: report built from observations, ranked | weak: several outputs to merge |
+| Does the intent-holder's pull reach the actor? (I1) | weak: they are in the loop | strong: rarely present, reviewers not told | strong: fixed templates | strong: runs see no pushback |
+| Does it get facts from outside? (F1, F7, F10) | strong where there is something to run; weak where there is not | partial: reviewers' tools and sources | strong where there is something to run; weak where there is not | partial: disagreement signals invention only if runs differ |
+| Does it resist exposure to cheats and early errors? (F2, F11) | weak | partial: held-back check, fresh views | strong: window built by program, held-back checks | partial: runs are separate, shared brief |
+| Does it work when the intent-holder cannot answer? (I4, M11) | weak: designed around their presence | strong | strong | partial |
+| Does it work when there is nothing mechanical to observe? | partial: leans on the intent-holder | partial: leans on reviewers | weak: the gates have nothing to hold | partial: disagreement still shows |
+| Does it avoid adding harness faults? (F12, F5, I8) | strong: least harness | weak: most harness text and hand-offs | partial: must be built, rigid | weak: multiplies output |
+
+### 3.2 Which to prefer
+
+**Prefer C as the default spine, with B's differently-built review for what mechanics cannot judge.** The reasons come from the model:
+
+1. The model says an instruction is one more signal with a mirror (I9), and that the actor is least reliable exactly where it is asked to police itself (F3, F10, I7). A limit enforced outside the actor's text (a permission, a generated report, a required field) has no instruction to overshoot. This is C's main advantage over A and B.
+2. Review by the same build finds little (F3, F16). Where a mechanical check or a person can judge, that is fully independent. B's other-build review is the next best, and only for what mechanics cannot reach. C already does this.
+3. The intent-holder is the scarce reader (P6, F12) and may not be there (M11). C and B ask for the least. A depends on their presence and exposes the actor to their pull (I1).
+4. C keeps what the reader must read short by building the report from observations, ranked by what needs a decision.
+
+**Where C is the wrong choice, and what to use then:**
+- **Short task, something to run, intent-holder present**: A. The harness around a short task must not exceed the task (F12 at harness level), and A is the lightest. Take K1, K3, K4, K6 and K13 only.
+- **No mechanism to observe, and a question of fact the actor may have invented (F1) or that is recent (F7)**: add D's repeated runs, but only to find disagreement. Do not treat agreement as truth. The runs need outside sources to settle a dispute.
+- **High cost of an unseen error, and cost is acceptable**: B's two-or-more other-build reviewers on top of C.
+
+C's own weakness is that its gates check form and not content (Section 2.7). So C is not used alone: every claim a gate cannot judge goes to K5b and K6, and the report marks it as judged by a model and not observed.
+
+**What the preference rests on.** The ranking is derived from the model alone. It depends on I9 and F3/F16 (both agreed by the literature in the model, with the limits the model gives) and on I1. The choice of C over A and B does not rest on any **[R]** entry. Some mechanisms inside C do: K1 (I3), K8 (F13, I3, I7), K10 (F6, I7) and K14 (F2, F6, I8) rest on entries the model marks as reasoning alone, so those parts are only as sound as the model's reasoning, and Section 5 tests them first. The preference would change if the model's premises changed: for instance if an actor were found whose own review (F3) caught errors as well as a different build, A would move up, or if instruction mirrors (I9) proved small, B's instructed reviewers would cost less.
+
+### 3.3 The design by task length
+
+The mechanisms stay the same. Which carry the weight changes, because the model's faults grow with length (F2, F5, F6, F11) and the cost of the harness does not.
+
+**Short task** (one sitting, one window, it ends).
+- *Kept:* K1 (a few lines), K2, K3, K4, K6, K8, K13 (one batch before starting, if the intent-holder is there).
+- *Cheaper than elsewhere:* K12 (repeat the run), because a repeat is short. D is practical here.
+- *Dropped:* K14 (no reset needed), K10 beyond the report itself (there is no old record to harden), K16 unless a hand-off exists.
+- *Risk:* the harness is longer than the task (F12, M13). The test is that the harness's text is smaller than the task's.
+
+**Long task** (many windows or sessions, it ends).
+- *Carries the weight:* K14 and K10. Early errors are carried and defended (F2), the middle of a long record is lost (F5), and notes from one session become facts for the next (F6).
+- *At each stage boundary:* a fresh-view review (K5b) of the earliest unreviewed choices in K9, a re-observation of the record entries the next stage depends on (K10), and a check that the brief (K1) still holds, since intent can change and the brief carries a staleness condition.
+- *More held-back check (K4):* the gap between a visible check and the real aim grows with the size of the task (F11), so the share of acceptance the actor cannot see grows with size.
+- *Added:* a count of how many record entries are unobserved and how old they are, shown to the reader. When the count grows, the harness stops and re-observes before going on.
+- *Risk:* each reset loses what the work needed (I8 inside the harness). The loss statement in K14 is the guard, and the cold-reader test (K16) is run on the carry set.
+
+**Endless task** (it never ends: watching, maintaining, running).
+- *There is no "done" to claim.* The F10 and I7 faults take the form "the state is as described", so each claim is replaced by "last observed at <time> by <what>" and has a freshness period (K10). Past it, it is stale and not true.
+- *Records expire unless re-observed.* Otherwise F6 turns the record into the world over time. Defaults taken when no one answered (K13) expire too: a default that has stood for a long time is flagged again, not left to harden.
+- *Reset on a schedule, not only on size* (K14). Rules and standing limits are placed at the start and end of every fresh view (K7, I5, F5).
+- *Review is sampled, not final* (C's way), and continuous: K15 is run as a standing measure of the mirror faults, since the actor and the tasks change under a long run (the model says to revisit entries when a premise changes).
+- *Reports are periodic digests* ranked by what the reader must act on, not one final report (K8, F13).
+- *Cheats:* rejected shortcuts and past failures kept in the record are exposure (F11), so what is kept is the finding and the observation, and not the text of the shortcut.
+- *Risk:* the brief (K1) goes out of date as the intent-holder's aims move, and no one notices. It is re-confirmed on a schedule, and an unconfirmed brief past its date is marked *derived*.
+
+### 3.4 When no one can answer
+
+The question policy (K13) gives three cases, depending on how long the silence lasts and what the work does.
+- **Not yet, but later.** The actor goes on, on the reading that is cheapest to reverse, takes no step it cannot undo, and queues the question with its default and what would change. The result is marked as resting on the default (K10).
+- **Never.** The default stands and every result that depends on it is marked so. Work whose being wrong is costliest is cut back or not done, and listed as left undone for a later reader. In an endless task the default expires and is raised again.
+- **The intent-holder is another actor.** Its answer is recorded as a claim from an actor, with the same marks (K10). It has the faults of any actor (P8), and its agreement with the first is not an independent check (F16). So an answer that decides something costly is observed, or confirmed by a person, before it is relied on.
+
+In none of these cases does the harness take the majority of several runs (D) as an answer on intent: the runs share dispositions (P8), and the fact only the intent-holder has is not in them.
