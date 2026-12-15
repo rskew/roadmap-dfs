@@ -1,6 +1,6 @@
 # The AI as an actor on software: an extension of the actor model
 
-**Status: draft in progress.** This file extends `docs/ai-actor-model.md` (the *model*) and leaves it unchanged. Entries F1 to F17, I1 to I9 and premises P1 to P9 are cited from there. It is the input to a specialisation of `docs/ai-harness-design.md` (the *design*, mechanisms K1 to K16, functions M1 to M13) to software work. Nothing is built or run here. A section is added by each step of the work; the contents list at the end is kept true.
+**Status: complete, not built and not tested.** This file extends `docs/ai-actor-model.md` (the *model*) and leaves it unchanged. Entries F1 to F17, I1 to I9 and premises P1 to P9 are cited from there. It is the input to a specialisation of `docs/ai-harness-design.md` (the *design*, mechanisms K1 to K16, functions M1 to M13) to software work. Nothing is built or run here. Contents: premises (1), qualities (2), general faults in software form (3), new faults (4), comparison with published work (5), the design specialised (6), testing plan (7). Section 5 read only search snippets, and eight of the eleven new faults were not searched; Section 5 says which.
 
 ## What this is for
 
