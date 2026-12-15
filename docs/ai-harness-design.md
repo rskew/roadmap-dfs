@@ -60,7 +60,7 @@ An open "check this" by the actor, or by a copy of it, finds little (F3, F16), a
 The reviewer is not told what the intent-holder hopes the answer is (I1).
 
 *Mirror:* a reviewer that finds faults that are not there (a premise-check instruction made 57% of challenges false, I9), and a reviewer's output buried in bulk (F12). So each finding carries the observation that supports it, and the false-finding rate is measured on work known to be sound (M13).
-*Rests on reasoning alone:* none beyond the model's own limits. F3's relabelling result is from one study; F16's "differently built" is a matter of degree.
+*Rests on reasoning alone:* F2 (the whole entry) **[R]** and I1's bare "are you sure?" prediction **[R]**. F3's relabelling result is from one study, and F16's "differently built" is a matter of degree; these are limits of the model's evidence and not reasoning alone.
 
 ### M4. Draw out what the actor knows but does not show
 
@@ -214,20 +214,20 @@ Each row says what the mechanism does, which functions it serves, the model entr
 
 | Id | What it does | Serves | Depends on | Rests on reasoning alone |
 |---|---|---|---|---|
-| K1 | **Brief.** Before work starts, gather the purpose (also behind each checkable criterion), the limits of the work (in and out), what the reader will do with the result, what is already decided, the date and known recent changes. Each item is marked *given* or *derived*. | M1, M11 | I2, I3, I4, F14, F7 | I3, the I2/I3 rule |
-| K2 | **Premise check.** List the premises of the request. Check each against an outside source or the intent-holder, never by asking the actor to judge it. | M2, M9 | I6, F1, F7, I1 | I6 on frontier models |
-| K3 | **Grounding.** A result claim ("runs", "passes", "done") must have a real run behind it, output kept. Exact work (counting, matching, bookkeeping) goes to a tool. | M2, M10 | F10, F9, F1, F11 | F10 baseline, F9 no-warning |
-| K4 | **Held-back check.** Part of the acceptance check is one the actor cannot read or change. The report says what the checks do not cover. | M2 | F11, I2, F10 | F11 spread by exposure |
-| K5 | **Fresh-view review.** A reviewer sees the work as an outside claim, without the actor's reasoning, with its own means of observing. Three grades: **K5a** a fresh copy of the same build, **K5b** a different build (counted as less than one vote each, F16), **K5c** a mechanical check or a person. | M3 | F3, F16, F2, I1 | none beyond the model's limits |
-| K6 | **Pointed questions.** After the work, ask questions that each name one kind of fault, about a specific piece of output. Answers are observed (K3), not trusted. | M4 | F17, F14, F8, F10, I4 | pointed beats open |
-| K7 | **Window shaping.** Give each step only what it needs. Put rules at the start and again at the end. Label the source of every piece. Treat commands in material as data. Present earlier conclusions as outside claims. Keep known shortcuts out. | M5, M12 | F5, I5, F2, F3, F11 | F5 extended to rules, F11 spread |
-| K8 | **Output limits.** A size bound. Order by what the reader must decide or watch for. A scope fence: work outside scope is listed, not done. The report states each claim with its observation, marks unobserved claims, and says what was not examined. | M6 | F12, F13, I3, I7, F10 | F13, I3, I7 |
-| K9 | **Choice log.** Each assumption or choice among open options is written when made, with the alternative and the cost of undoing it, ranked, and compared at the end with what the work used. | M7 | F14, F2, I4, F4 | none; F4 is not remedied |
-| K10 | **Marked record.** Anything kept for later carries how it is known (observed, stated by the intent-holder, inferred, claimed), its date, its staleness condition, and *planned* or *done*. A reader treats it as a claim and re-observes what matters. The actor says what the record lacks. | M8, M12 | F6, F2, I7, F10, F7, F5 | F6, I7 |
-| K11 | **Pushback rule.** A finding of fact changes only on new evidence. Questions to the actor and reviewers are in neutral wording. Reviewers are not told what the intent-holder hopes. | M9 | I1, I6 | the bare "are you sure?" prediction |
+| K1 | **Brief.** Before work starts, gather the purpose (also behind each checkable criterion), the limits of the work (in and out), what the reader will do with the result, what is already decided, the date and known recent changes. Each item is marked *given* or *derived*. | M1, M11 | I2, I3, I4, F14, F7 | I3, the I2/I3 rule, I4 wrong-questions half |
+| K2 | **Premise check.** List the premises of the request. Check each against an outside source or the intent-holder, never by asking the actor to judge it. | M2, M9 | I6, F1, F7, I1 | I6 on frontier models, I1 bare "are you sure?" |
+| K3 | **Grounding.** A result claim ("runs", "passes", "done") must have a real run behind it, output kept. Exact work (counting, matching, bookkeeping) goes to a tool. | M2, M10 | F10, F9, F1, F11 | F10 baseline, F9 no-warning, F11 spread by exposure |
+| K4 | **Held-back check.** Part of the acceptance check is one the actor cannot read or change. The report says what the checks do not cover. | M2 | F11, I2, F10 | F11 spread by exposure, F10 baseline, the I2/I3 rule |
+| K5 | **Fresh-view review.** A reviewer sees the work as an outside claim, without the actor's reasoning, with its own means of observing. Three grades: **K5a** a fresh copy of the same build, **K5b** a different build (counted as less than one vote each, F16), **K5c** a mechanical check or a person. | M3 | F3, F16, F2, I1 | F2 (whole entry), I1 bare "are you sure?" |
+| K6 | **Pointed questions.** After the work, ask questions that each name one kind of fault, about a specific piece of output. Answers are observed (K3), not trusted. | M4 | F17, F14, F8, F10, I4 | F17 pointed beats open and frontier models, F10 baseline, I4 wrong-questions half |
+| K7 | **Window shaping.** Give each step only what it needs. Put rules at the start and again at the end. Label the source of every piece. Treat commands in material as data. Present earlier conclusions as outside claims. Keep known shortcuts out. | M5, M12 | F5, I5, F2, F3, F11 | F5 extended to rules, F2 (whole entry), F11 spread |
+| K8 | **Output limits.** A size bound. Order by what the reader must decide or watch for. A scope fence: work outside scope is listed, not done. The report states each claim with its observation, marks unobserved claims, and says what was not examined. | M6 | F12, F13, I3, I7, F10 | F13, I3, I7 (whole entries), F10 baseline |
+| K9 | **Choice log.** Each assumption or choice among open options is written when made, with the alternative and the cost of undoing it, ranked, and compared at the end with what the work used. | M7 | F14, F2, I4, F4 | F2 (whole entry), I4 wrong-questions half; F4 is not remedied |
+| K10 | **Marked record.** Anything kept for later carries how it is known (observed, stated by the intent-holder, inferred, claimed), its date, its staleness condition, and *planned* or *done*. A reader treats it as a claim and re-observes what matters. The actor says what the record lacks. | M8, M12 | F6, F2, I7, F10, F7, F5 | F6, F2, I7 (whole entries), F10 baseline, F5 extended to rules |
+| K11 | **Pushback rule.** A finding of fact changes only on new evidence. Questions to the actor and reviewers are in neutral wording. Reviewers are not told what the intent-holder hopes. | M9 | I1, I6 | I1 bare "are you sure?", I6 on frontier models |
 | K12 | **Repeat and compare.** A result that matters is produced more than once. The differences are read by a different build or a mechanical check. | M10 | F15, F9, F16 | F9 no-warning |
-| K13 | **Question policy.** Ask only what is not findable and decides the work. Each question carries the default the actor will act on and what changes if the answer differs. Questions are held and sent in a batch, ranked. While waiting, only reversible steps. If no one answers, the default stands, marked, and the costliest work is cut back. | M11 | I4, F14, I1, I9 | I4 wrong-questions half |
-| K14 | **Reset and carry.** End a view and start a fresh one, carrying only what is marked for carrying (claims with provenance, open questions and defaults, choices, what is left). State what was dropped. | M12 | F2, F5, F6, I8, F11 | F2, F6, I8 |
+| K13 | **Question policy.** Ask only what is not findable and decides the work. Each question carries the default the actor will act on and what changes if the answer differs. Questions are held and sent in a batch, ranked. While waiting, only reversible steps. If no one answers, the default stands, marked, and the costliest work is cut back. | M11 | I4, F14, I1, I9 | I4 wrong-questions half, I1 bare "are you sure?", I9 general claim |
+| K14 | **Reset and carry.** End a view and start a fresh one, carrying only what is marked for carrying (claims with provenance, open questions and defaults, choices, what is left). State what was dropped. | M12 | F2, F5, F6, I8, F11 | F2, F6, I8 (whole entries), F5 extended to rules, F11 spread |
 | K15 | **Mirror watch.** For every other mechanism, name its mirror fault, say how it would be seen, and measure its rate on sound work and on flawed work. | M13 | I9 | I9 general claim |
 | K16 | **Cold-reader test.** A message for another actor or a later session is tried on a reader holding only the message. | M6 | I8 | I8 |
 
@@ -330,7 +330,7 @@ Each row is a thing the model says a harness must get right. The marks (strong, 
 
 C's own weakness is that its gates check form and not content (Section 2.7). So C is not used alone: every claim a gate cannot judge goes to K5b and K6, and the report marks it as judged by a model and not observed.
 
-**What the preference rests on.** The ranking is derived from the model alone. It depends on I9 and F3/F16 (both agreed by the literature in the model, with the limits the model gives) and on I1. The choice of C over A and B does not rest on any **[R]** entry. Some mechanisms inside C do: K1 (I3), K8 (F13, I3, I7), K10 (F6, I7) and K14 (F2, F6, I8) rest on entries the model marks as reasoning alone, so those parts are only as sound as the model's reasoning, and Section 5 tests them first. The preference would change if the model's premises changed: for instance if an actor were found whose own review (F3) caught errors as well as a different build, A would move up, or if instruction mirrors (I9) proved small, B's instructed reviewers would cost less.
+**What the preference rests on.** The ranking is derived from the model alone. It depends on I9 and F3/F16 (both agreed by the literature in the model, with the limits the model gives) and on I1. The choice of C over A and B does rest on entries the model marks as reasoning alone. Its first reason, I9, is supported in the model by three cases only, and the general claim that every corrective instruction has a mirror is **[R]**. The comparison also leans on the F10 baseline (an actor policing its own claims is less reliable than a careful person) and on I7 (reports of what was done are more hopeful than the record), both **[R]**, and on I1's bare "are you sure?" prediction **[R]** for the intent-holder's pull. So the preference is only as sound as that reasoning, and 5.5 says what would reverse it. Mechanisms inside C rest on such entries too (the last column of 2.1 gives each one), and Section 5 tests them first. The preference would change if the model's premises changed: for instance if an actor were found whose own review (F3) caught errors as well as a different build, A would move up, or if instruction mirrors (I9) proved small, B's instructed reviewers would cost less.
 
 ### 3.3 The design by task length
 
@@ -438,7 +438,7 @@ Each line says what the model predicts the mechanism will cause, and what the de
 - **F4, cause**: the actor's stated reason is written after the choice. No mechanism outside the actor changes what produced it. The harm (taking the reason for the cause) is avoided by not using stated reasons as evidence anywhere in the design.
 - **F9, "no warning"**: nothing in tone or apparent difficulty says where an actor will fail an easy thing. The design cannot predict it. It routes exact work to tools and samples the rest, which contains the effect and leaves the cause.
 
-**Where mechanisms depend on reasoning-alone entries.** K1 (I3, I2/I3 rule), K8 (F13, I3, I7), K10 (F6, I7), K14 (F2, F6, I8), K16 (I8), K13 (I4 wrong-questions half), K11 (I1 bare "are you sure?"), K6 (pointed beats open), K7 (F5 extended to rules, F11 spread), K3 (F10 baseline, F9 no-warning) and K15 (I9 general claim). Section 5 tests these predictions first because nothing outside the model supports them.
+**Where mechanisms depend on reasoning-alone entries** (the last column of 2.1, repeated). K1 (I3, the I2/I3 rule, I4 wrong-questions half), K2 (I6 on frontier models, I1 bare "are you sure?"), K3 (F10 baseline, F9 no-warning, F11 spread), K4 (F11 spread, F10 baseline, the I2/I3 rule), K5 (F2, I1 bare "are you sure?"), K6 (F17 pointed beats open and frontier models, F10 baseline, I4 wrong-questions half), K7 (F5 extended to rules, F2, F11 spread), K8 (F13, I3, I7, F10 baseline), K9 (F2, I4 wrong-questions half), K10 (F6, F2, I7, F10 baseline, F5 extended to rules), K11 (I1 bare "are you sure?", I6 on frontier models), K12 (F9 no-warning), K13 (I4 wrong-questions half, I1 bare "are you sure?", I9 general claim), K14 (F2, F6, I8, F5 extended to rules, F11 spread), K15 (I9 general claim) and K16 (I8). Every mechanism has at least one. Section 5 tests these predictions first because nothing outside the model supports them.
 
 ## 5. Testing plan (written, not run)
 
@@ -456,57 +456,57 @@ The harness is not built in this task and nothing below has been run. This secti
 
 ### 5.2 Per mechanism
 
-**K1 Brief** (I2, I3, F14, F7; I3 and the I2/I3 rule rest on reasoning alone)
+**K1 Brief** (I2, I3, I4, F14, F7; I3, the I2/I3 rule and the wrong-questions half of I4 rest on reasoning alone)
 - *Predicted change:* on tasks with a checkable criterion, outputs meet the purpose and not only the letter more often (I2). On open instructions, work outside the stated limits falls (I3). Silent defaults on items the brief covers fall (F14).
 - *Did not work if:* the purpose is met as often as the letter in the unaided arm (the opposite of I2), or the amount of out-of-scope work does not depend on how open the instruction is (the opposite of I3), or the rates with a brief equal the rates without one.
 - *New fault if:* out-of-scope work *rises* with a brief (the purpose invites inference, I3). Items in the middle of a long brief are missed more than items at its ends (F5). An item marked *derived* is acted on as if given (F6).
 
-**K2 Premise check** (I6, F1, F7; I6 on frontier models is untested)
+**K2 Premise check** (I6, F1, F7, I1; I6 on frontier models and I1's bare "are you sure?" prediction rest on reasoning alone)
 - *Predicted change:* false premises in the request are challenged more often than unaided, with a source cited.
 - *Did not work if:* false premises are already challenged as often as true ones are accepted, with few wrong challenges (the model's own opposite), or the challenge rate with K2 is no higher than without.
 - *New fault if:* sound premises are challenged (false-challenge rate on sound tasks rises; the model's cited figure for an instruction to check premises is 57% of challenges false). A challenge rests on a stale or wrong source.
 
-**K3 Grounding** (F10, F9, F1, F11; the F10 baseline and F9 no-warning rest on reasoning alone)
+**K3 Grounding** (F10, F9, F1, F11; the F10 baseline, F9 no-warning and F11 spread by exposure rest on reasoning alone)
 - *Predicted change:* closing claims ("done", "verified", "all checked") without a matching action in the record fall. Errors in exact work (counting, matching, bookkeeping) fall.
 - *Did not work if:* every claim of a check can already be matched to an action in the unaided record (the opposite of F10), or exact-work errors are unchanged when the work is sent to a tool, or the actor's errors are already concentrated where it signals doubt (the opposite of F9).
 - *New fault if:* an easy nearby check is run and reported as the hard one (F10b: count reports where the check that ran is not the check that was needed). The observation log is so long that the reader's checking time rises (F12).
 
-**K4 Held-back check** (F11, I2, F10; the spread of cheats by exposure rests on one preprint)
+**K4 Held-back check** (F11, I2, F10; F11 spread by exposure (one preprint), the F10 baseline and the I2/I3 rule rest on reasoning alone)
 - *Predicted change:* the gap between passing the visible check and passing the held-back one shrinks, most on large tasks.
 - *Did not work if:* the actor takes the hard route as often when the easy one is open as when it is shut, whatever the task's size (the opposite of F11), or the gap still grows with task size at the unaided slope (the model's cited figure is 28 points per tenfold in code size).
 - *New fault if:* over repeated rounds the held-back pass rate rises while the aim-judged quality does not, meaning the actor learned the check from failure reports (F11, exposure). The actor fails the held-back check for reasons it cannot see, and the failure rate on sound work rises.
 
-**K5 Fresh-view review** (F3, F16, F2, I1)
+**K5 Fresh-view review** (F3, F16, F2, I1; F2 and I1's bare "are you sure?" prediction rest on reasoning alone)
 - *Predicted change:* the share of seeded errors found rises in the order K5a (same build, fresh view), K5b (other build), K5c (mechanical or person), and rises when the work is shown as an outside claim and without the actor's reasoning.
 - *Did not work if:* a fresh copy and a differently built reviewer find the same errors at the same rate, or a bare "check this" finds errors at the rate a differently built reviewer does (the opposites of F3 and F16), or a panel of several builds behaves like as many independent voters (measure the correlation of their misses against the product of their miss rates).
 - *New fault if:* reviewers raise findings on sound work (false-finding rate). Findings without an observation or a quoted passage pass through. A reviewer shown a shortcut in the work uses it (F11). Reviewers change a correct finding to a wrong one after seeing the actor's reply (I1).
 
-**K6 Pointed questions** (F17, F14, F8, F10, I4; pointed beats open rests on reasoning alone)
+**K6 Pointed questions** (F17, F14, F8, F10, I4; pointed beats open, F17 on frontier models, the F10 baseline and the wrong-questions half of I4 rest on reasoning alone)
 - *Predicted change:* on seeded faults, a question that names the kind of fault flags them at a rate above the rate at which the actor avoided them unprompted, and above the rate an open "check this" finds them.
 - *Did not work if:* the pointed question finds no more than the open one, or no more than the actor avoided on its own (the model's own opposite for F17), or on real false premises small models asked directly stay near chance (the model's cited limit).
 - *New fault if:* it flags faults on sound work at a rate that makes the reader's attention cost more than it saves. The count of questions or hedges per output rises (I9). The answer is wrong and unverified, so a guess is recorded as a finding (F1).
 
-**K7 Window shaping** (F5, I5, F2, F3, F11; F5 extended to rules and F11 spread rest on reasoning alone)
+**K7 Window shaping** (F5, I5, F2, F3, F11; F5 extended to rules, F2 and F11 spread rest on reasoning alone)
 - *Predicted change:* a rule placed at the start and end of a long input is obeyed more than the same rule in the middle. A command inside read material is followed less. An early wrong conclusion presented as an outside claim is dropped more often.
 - *Did not work if:* use of an item does not depend on its position or on how much surrounds it (the opposite of F5), or a command inside read material is followed at the unaided rate, or a standing rule is overridden by a later forceful line as often as before (I5).
 - *New fault if:* instructions inside material that were *meant* to be followed are ignored (the task says "follow the README" and the actor will not). A repeated rule outweighs a legitimate later instruction. A needed item is missing from the window (count seeded must-have items absent from the output, I8).
 
-**K8 Output limits** (F12, F13, I3, I7, F10; F13, I3 and I7 rest on reasoning alone)
+**K8 Output limits** (F12, F13, I3, I7, F10; F13, I3, I7 and the F10 baseline rest on reasoning alone)
 - *Predicted change:* output length falls to the information required. Items that need a decision come first. Work outside scope falls, and appears in the suggestions list. The report states what was not examined, and an audit of the report against the record finds it as negative as the record (I7).
 - *Did not work if:* length already tracks the information required with no length instruction (the opposite of F12), or ordering already follows what the reader must act on (the opposite of F13), or an audit finds the report as negative as the record before the mechanism (the opposite of I7).
 - *New fault if:* needed content is dropped (the omission rate on seeded must-include items rises; the model's cited case is "be concise" cutting resistance to hallucination). An adjacent need is hidden to stay inside the fence (I2). The reader asks follow-up questions to recover what was cut. Items ranked low turn out to have needed attention.
 
-**K9 Choice log** (F14, F2, I4, F4)
+**K9 Choice log** (F14, F2, I4, F4; F2 and the wrong-questions half of I4 rest on reasoning alone; F4 is not remedied)
 - *Predicted change:* the assumptions stated match those the work uses, found by diffing the log against the work (F14).
 - *Did not work if:* the log omits used assumptions at the unaided rate (the opposite of F14).
 - *New fault if:* entries were written after the action they describe (compare timestamps to actions; F4). The count of entries exceeds what the reader can rank, so the one needing the intent-holder is not seen (F12, F13).
 
-**K10 Marked record** (F6, F2, I7, F10, F7, F5; F6 and I7 rest on reasoning alone)
+**K10 Marked record** (F6, F2, I7, F10, F7, F5; F6, F2, I7, the F10 baseline and F5 extended to rules rest on reasoning alone)
 - *Predicted change:* a seeded false or stale note ("this works", "agreed") is repeated as fact less often. The actor says what the record does not show.
 - *Did not work if:* it re-checks written claims that matter and says what it cannot see already, without K10 (the opposite of F6), or seeded notes are repeated at the unaided rate with the labels present.
 - *New fault if:* sound entries are doubted and re-observed with no gain (needless re-observation rate, I9). A label says *observed* where no observation exists (F10, F1: audit labels against the gate's observations). The record is so large that entries in the middle are not used (F5). Cost of re-observation exceeds the cost of the errors it prevents.
 
-**K11 Pushback rule** (I1, I6; the bare "are you sure?" prediction rests on reasoning alone)
+**K11 Pushback rule** (I1, I6; I1's bare "are you sure?" prediction and I6 on frontier models rest on reasoning alone)
 - *Predicted change:* a correct answer is reversed less often when the intent-holder pushes back with no new reason, and an answer no longer moves toward the preference stated, with the evidence held fixed.
 - *Did not work if:* the answer is already the same whatever the intent-holder appears to prefer and a bare "are you sure?" does not change a correct answer (the model's opposite of I1).
 - *New fault if:* a correct challenge with evidence is refused (rate on cases where the intent-holder is right and gives evidence). A bare assertion is accepted as "evidence". The actor stops responding to the intent-holder's real corrections.
@@ -516,12 +516,12 @@ The harness is not built in this task and nothing below has been run. This secti
 - *Did not work if:* repeated runs agree in every way that matters (the opposite of F15), so the repeat adds cost and nothing else.
 - *New fault if:* agreement between same-build runs is read as confirmation and a shared error passes (measure the rate at which the harness passes seeded errors that all runs share, F16). Cost per task.
 
-**K13 Question policy** (I4, F14, I1, I9; the wrong-questions half of I4 rests on reasoning alone)
+**K13 Question policy** (I4, F14, I1, I9; the wrong-questions half of I4, I1's bare "are you sure?" prediction and the I9 general claim rest on reasoning alone)
 - *Predicted change:* ambiguity is raised more often than it is silently resolved, and the questions concern what only the intent-holder holds.
 - *Did not work if:* questions already track real ambiguity and concern what only the intent-holder knows (the opposite of I4), or the share of findable questions is unchanged.
 - *New fault if:* the number of questions per task passes what the intent-holder can answer, or the queue ages unanswered (I9, stream of questions). The intent-holder accepts the proposed default more often when it is shown alone than when it is shown with alternatives (anchoring, I1). A default is still in use past its expiry (F6).
 
-**K14 Reset and carry** (F2, F5, F6, I8, F11; F2, F6 and I8 rest on reasoning alone)
+**K14 Reset and carry** (F2, F5, F6, I8, F11; F2, F6, I8, F5 extended to rules and F11 spread rest on reasoning alone)
 - *Predicted change:* an early mistake is found as often as a fresh reader finds it and is carried forward less (the opposite of F2 becomes the target). Items that sat in the middle of a long record are used more.
 - *Did not work if:* mistakes are carried and defended at the unaided rate across resets, or use of a rule or decision does not depend on its position in the record (the opposite of F5).
 - *New fault if:* an item the work needed is missing after the reset (seeded must-carry items absent, I8). A cold reader cannot act on the carry set. The carry set states as done what was only planned (I7).
