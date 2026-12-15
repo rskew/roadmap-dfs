@@ -1,6 +1,6 @@
 # A harness for an AI task actor, derived from the actor model
 
-**Status: draft in progress.** Input: `docs/ai-actor-model.md` only. Nothing here is taken from an existing process. No role, record, step or word of an existing process is assumed. A name appears only where the model forces it.
+**Status: complete design, not built and not tested.** Contents: functions (1), mechanisms and candidates (2), comparison and task length (3), faults added and coverage of every entry (4), testing plan (5). Input: `docs/ai-actor-model.md` only. Nothing here is taken from an existing process. No role, record, step or word of an existing process is assumed. A name appears only where the model forces it.
 
 ## Words used
 
@@ -181,10 +181,10 @@ The harness adds faults of its own that the model also predicts: more text for t
 
 ### Entries no function can cover
 
-These are declared in Section 4 once the design is chosen. Candidates found so far:
+Section 4.2 declares these after the design is chosen. Found in this section:
 - **F4** (the stated reason is a story): no function can make the actor's reason the cause. M7 and M8 stop the harness from relying on it.
 - **F9, "no warning"**: the actor's errors cannot be predicted from tone or difficulty. M2 and M10 route around it, and do not remove it.
-- **F1 and F7 residue**: where no outside source exists, the claim stays unobserved and marked; the fault is contained, not removed.
+- **F1 and F7 residue**: where no outside source exists, the claim stays unobserved and marked. Section 4.2 calls this *contained*, not uncovered, since the claim is marked.
 
 ### Which entries rest on reasoning alone
 
