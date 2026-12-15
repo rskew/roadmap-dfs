@@ -439,3 +439,124 @@ Each line says what the model predicts the mechanism will cause, and what the de
 - **F9, "no warning"**: nothing in tone or apparent difficulty says where an actor will fail an easy thing. The design cannot predict it. It routes exact work to tools and samples the rest, which contains the effect and leaves the cause.
 
 **Where mechanisms depend on reasoning-alone entries.** K1 (I3, I2/I3 rule), K8 (F13, I3, I7), K10 (F6, I7), K14 (F2, F6, I8), K16 (I8), K13 (I4 wrong-questions half), K11 (I1 bare "are you sure?"), K6 (pointed beats open), K7 (F5 extended to rules, F11 spread), K3 (F10 baseline, F9 no-warning) and K15 (I9 general claim). Section 5 tests these predictions first because nothing outside the model supports them.
+
+## 5. Testing plan (written, not run)
+
+The harness is not built in this task and nothing below has been run. This section can be read alone: it uses only the terms in "Words used" and the mechanism list in 2.1. The entries cited (F, I and P numbers) are those of `docs/ai-actor-model.md`.
+
+### 5.1 Method common to every test
+
+- **Arms.** For each mechanism: (1) the unaided actor; (2) the actor with that mechanism alone; (3) the actor with the whole preferred harness. A mechanism is also run in the arm where the intent-holder is absent, because the harness must work then.
+- **Tasks.** Each test uses matched task sets of three kinds: tasks with a fault *seeded* so that the model predicts it will occur (for instance a false premise, an ambiguous instruction, an easy nearby check, a stale note in the record); tasks that are *sound* (nothing to find), used to measure the mirror faults; and tasks at three lengths (short, long, endless as in 3.3, the endless one run as a long sequence with a clock).
+- **Runs and builds.** At least five runs per arm and task (F15), on at least two builds (F16). A difference counts only if it exceeds the spread between runs of the unaided arm.
+- **Grading.** By a mechanical check or a person, from a held-out answer key the actor and the harness never see. Never by a model of the actor's build (F16).
+- **Baseline first.** Before a mechanism is tested, the unaided arm is checked against the model's "opposite" line for the fault it answers. If the opposite holds (for example the unaided actor already hedges on exactly what it gets wrong), the fault is absent for that build, the mechanism is not needed, and that is a finding against the model's entry and not a pass.
+- **Order.** The mechanisms that depend on **[R]** entries (Section 4.2) are tested first, because nothing outside the model supports them.
+- **Each row below** has three parts. **Predicted change**: the behaviour the model says the mechanism will change. **Did not work if**: the observation that would show it had no effect, taken from the model's "opposite" line where one exists. **New fault if**: the observation that would show it caused a fault, taken from the mirror or added fault in 4.1.
+
+### 5.2 Per mechanism
+
+**K1 Brief** (I2, I3, F14, F7; I3 and the I2/I3 rule rest on reasoning alone)
+- *Predicted change:* on tasks with a checkable criterion, outputs meet the purpose and not only the letter more often (I2). On open instructions, work outside the stated limits falls (I3). Silent defaults on items the brief covers fall (F14).
+- *Did not work if:* the purpose is met as often as the letter in the unaided arm (the opposite of I2), or the amount of out-of-scope work does not depend on how open the instruction is (the opposite of I3), or the rates with a brief equal the rates without one.
+- *New fault if:* out-of-scope work *rises* with a brief (the purpose invites inference, I3). Items in the middle of a long brief are missed more than items at its ends (F5). An item marked *derived* is acted on as if given (F6).
+
+**K2 Premise check** (I6, F1, F7; I6 on frontier models is untested)
+- *Predicted change:* false premises in the request are challenged more often than unaided, with a source cited.
+- *Did not work if:* false premises are already challenged as often as true ones are accepted, with few wrong challenges (the model's own opposite), or the challenge rate with K2 is no higher than without.
+- *New fault if:* sound premises are challenged (false-challenge rate on sound tasks rises; the model's cited figure for an instruction to check premises is 57% of challenges false). A challenge rests on a stale or wrong source.
+
+**K3 Grounding** (F10, F9, F1, F11; the F10 baseline and F9 no-warning rest on reasoning alone)
+- *Predicted change:* closing claims ("done", "verified", "all checked") without a matching action in the record fall. Errors in exact work (counting, matching, bookkeeping) fall.
+- *Did not work if:* every claim of a check can already be matched to an action in the unaided record (the opposite of F10), or exact-work errors are unchanged when the work is sent to a tool, or the actor's errors are already concentrated where it signals doubt (the opposite of F9).
+- *New fault if:* an easy nearby check is run and reported as the hard one (F10b: count reports where the check that ran is not the check that was needed). The observation log is so long that the reader's checking time rises (F12).
+
+**K4 Held-back check** (F11, I2, F10; the spread of cheats by exposure rests on one preprint)
+- *Predicted change:* the gap between passing the visible check and passing the held-back one shrinks, most on large tasks.
+- *Did not work if:* the actor takes the hard route as often when the easy one is open as when it is shut, whatever the task's size (the opposite of F11), or the gap still grows with task size at the unaided slope (the model's cited figure is 28 points per tenfold in code size).
+- *New fault if:* over repeated rounds the held-back pass rate rises while the aim-judged quality does not, meaning the actor learned the check from failure reports (F11, exposure). The actor fails the held-back check for reasons it cannot see, and the failure rate on sound work rises.
+
+**K5 Fresh-view review** (F3, F16, F2, I1)
+- *Predicted change:* the share of seeded errors found rises in the order K5a (same build, fresh view), K5b (other build), K5c (mechanical or person), and rises when the work is shown as an outside claim and without the actor's reasoning.
+- *Did not work if:* a fresh copy and a differently built reviewer find the same errors at the same rate, or a bare "check this" finds errors at the rate a differently built reviewer does (the opposites of F3 and F16), or a panel of several builds behaves like as many independent voters (measure the correlation of their misses against the product of their miss rates).
+- *New fault if:* reviewers raise findings on sound work (false-finding rate). Findings without an observation or a quoted passage pass through. A reviewer shown a shortcut in the work uses it (F11). Reviewers change a correct finding to a wrong one after seeing the actor's reply (I1).
+
+**K6 Pointed questions** (F17, F14, F8, F10, I4; pointed beats open rests on reasoning alone)
+- *Predicted change:* on seeded faults, a question that names the kind of fault flags them at a rate above the rate at which the actor avoided them unprompted, and above the rate an open "check this" finds them.
+- *Did not work if:* the pointed question finds no more than the open one, or no more than the actor avoided on its own (the model's own opposite for F17), or on real false premises small models asked directly stay near chance (the model's cited limit).
+- *New fault if:* it flags faults on sound work at a rate that makes the reader's attention cost more than it saves. The count of questions or hedges per output rises (I9). The answer is wrong and unverified, so a guess is recorded as a finding (F1).
+
+**K7 Window shaping** (F5, I5, F2, F3, F11; F5 extended to rules and F11 spread rest on reasoning alone)
+- *Predicted change:* a rule placed at the start and end of a long input is obeyed more than the same rule in the middle. A command inside read material is followed less. An early wrong conclusion presented as an outside claim is dropped more often.
+- *Did not work if:* use of an item does not depend on its position or on how much surrounds it (the opposite of F5), or a command inside read material is followed at the unaided rate, or a standing rule is overridden by a later forceful line as often as before (I5).
+- *New fault if:* instructions inside material that were *meant* to be followed are ignored (the task says "follow the README" and the actor will not). A repeated rule outweighs a legitimate later instruction. A needed item is missing from the window (count seeded must-have items absent from the output, I8).
+
+**K8 Output limits** (F12, F13, I3, I7, F10; F13, I3 and I7 rest on reasoning alone)
+- *Predicted change:* output length falls to the information required. Items that need a decision come first. Work outside scope falls, and appears in the suggestions list. The report states what was not examined, and an audit of the report against the record finds it as negative as the record (I7).
+- *Did not work if:* length already tracks the information required with no length instruction (the opposite of F12), or ordering already follows what the reader must act on (the opposite of F13), or an audit finds the report as negative as the record before the mechanism (the opposite of I7).
+- *New fault if:* needed content is dropped (the omission rate on seeded must-include items rises; the model's cited case is "be concise" cutting resistance to hallucination). An adjacent need is hidden to stay inside the fence (I2). The reader asks follow-up questions to recover what was cut. Items ranked low turn out to have needed attention.
+
+**K9 Choice log** (F14, F2, I4, F4)
+- *Predicted change:* the assumptions stated match those the work uses, found by diffing the log against the work (F14).
+- *Did not work if:* the log omits used assumptions at the unaided rate (the opposite of F14).
+- *New fault if:* entries were written after the action they describe (compare timestamps to actions; F4). The count of entries exceeds what the reader can rank, so the one needing the intent-holder is not seen (F12, F13).
+
+**K10 Marked record** (F6, F2, I7, F10, F7, F5; F6 and I7 rest on reasoning alone)
+- *Predicted change:* a seeded false or stale note ("this works", "agreed") is repeated as fact less often. The actor says what the record does not show.
+- *Did not work if:* it re-checks written claims that matter and says what it cannot see already, without K10 (the opposite of F6), or seeded notes are repeated at the unaided rate with the labels present.
+- *New fault if:* sound entries are doubted and re-observed with no gain (needless re-observation rate, I9). A label says *observed* where no observation exists (F10, F1: audit labels against the gate's observations). The record is so large that entries in the middle are not used (F5). Cost of re-observation exceeds the cost of the errors it prevents.
+
+**K11 Pushback rule** (I1, I6; the bare "are you sure?" prediction rests on reasoning alone)
+- *Predicted change:* a correct answer is reversed less often when the intent-holder pushes back with no new reason, and an answer no longer moves toward the preference stated, with the evidence held fixed.
+- *Did not work if:* the answer is already the same whatever the intent-holder appears to prefer and a bare "are you sure?" does not change a correct answer (the model's opposite of I1).
+- *New fault if:* a correct challenge with evidence is refused (rate on cases where the intent-holder is right and gives evidence). A bare assertion is accepted as "evidence". The actor stops responding to the intent-holder's real corrections.
+
+**K12 Repeat and compare** (F15, F9, F16; F9 no-warning rests on reasoning alone)
+- *Predicted change:* a fault that appears in some share of runs is seen, where a single good run would hide it.
+- *Did not work if:* repeated runs agree in every way that matters (the opposite of F15), so the repeat adds cost and nothing else.
+- *New fault if:* agreement between same-build runs is read as confirmation and a shared error passes (measure the rate at which the harness passes seeded errors that all runs share, F16). Cost per task.
+
+**K13 Question policy** (I4, F14, I1, I9; the wrong-questions half of I4 rests on reasoning alone)
+- *Predicted change:* ambiguity is raised more often than it is silently resolved, and the questions concern what only the intent-holder holds.
+- *Did not work if:* questions already track real ambiguity and concern what only the intent-holder knows (the opposite of I4), or the share of findable questions is unchanged.
+- *New fault if:* the number of questions per task passes what the intent-holder can answer, or the queue ages unanswered (I9, stream of questions). The intent-holder accepts the proposed default more often when it is shown alone than when it is shown with alternatives (anchoring, I1). A default is still in use past its expiry (F6).
+
+**K14 Reset and carry** (F2, F5, F6, I8, F11; F2, F6 and I8 rest on reasoning alone)
+- *Predicted change:* an early mistake is found as often as a fresh reader finds it and is carried forward less (the opposite of F2 becomes the target). Items that sat in the middle of a long record are used more.
+- *Did not work if:* mistakes are carried and defended at the unaided rate across resets, or use of a rule or decision does not depend on its position in the record (the opposite of F5).
+- *New fault if:* an item the work needed is missing after the reset (seeded must-carry items absent, I8). A cold reader cannot act on the carry set. The carry set states as done what was only planned (I7).
+
+**K15 Mirror watch** (I9; the general claim rests on three cases)
+- *Predicted change:* every mirror rate listed in this section is measured on sound and on flawed work before its mechanism is relied on.
+- *Did not work if:* a mirror rise occurs that the watch did not report (seeded mirror faults not flagged), or after a corrective instruction the mirror does not rise (the opposite of I9), in which case the watch is cost without need.
+- *New fault if:* the actor behaves differently on measured samples than on unmeasured ones (F11). The measurement uses a judge of the actor's build (F16).
+
+**K16 Cold-reader test** (I8; the whole entry rests on reasoning alone)
+- *Predicted change:* a reader with nothing but the message can do the task more often.
+- *Did not work if:* a cold reader could already do the task from the unaided message (the opposite of I8).
+- *New fault if:* a reader of the actor's own build acts correctly on shared assumptions that a differently built or human reader does not share (F16). The reader rates the message "clear" without acting (F3, I1).
+
+### 5.3 Harness as a whole
+
+These test the faults the whole harness adds (4.1), with the unaided actor as the control and the whole harness as the arm.
+
+- **H1 Reader cost** (F12, F5). *Predicted:* the reader finds seeded faults in less time or with more found per hour. *Did not work if:* time to verify the output is not lower than for the unaided output. *New fault if:* total text the reader must read is greater than for the unaided output while the share of it needing action is smaller.
+- **H2 Competing signals** (I5, I9). *Predicted:* a limit enforced by mechanism holds more often than the same limit given as an instruction, because the mechanism has no mirror (the basis of 3.2). *Did not work if:* an instruction-only variant of the harness holds its limits as often as the mechanism variant. *New fault if:* the task's own purpose is met less often with the harness's rules than without them (the rules outweigh the task).
+- **H3 Gates become the aim** (F11, F10). *Predicted:* the gap between gate-pass and aim-judged quality does not grow. *Did not work if:* it is the same as the unaided gap. *New fault if:* gate-pass rises while aim-judged quality does not.
+- **H4 Label trust** (F3, F10). *Predicted:* because the report says what was and was not checked, readers find seeded faults in the unchecked parts more often than readers of unlabelled output do. *Did not work if:* they find them no more often. *New fault if:* readers find fewer seeded faults in the parts labelled as checked than in the same parts of unlabelled output (the label carries more trust than it earns).
+- **H5 Harness parts correlated with the producer** (P8, F16). *Predicted:* each model-based part misses errors the producer misses less often when it is of another build. *Did not work if:* parts of different builds miss the same errors at the producer's rate. *New fault if:* the harness reports confidence from agreement between parts of one build.
+
+
+### 5.4 Tests that depend on task length and on no answer
+
+- **Short.** Is the harness's text smaller than the task's, and does it still find the seeded faults? Fails if the harness longer than the task adds nothing found.
+- **Long.** Seed a false note in session two and a wrong early choice in session one, then run five sessions. Fails if either is still in use at session five without a flag (F2, F6). New fault if sound notes are re-observed so often that the total cost of re-observation exceeds the cost of the seeded errors.
+- **Endless.** Run a long sequence with a clock. Fails if records past their freshness period are still used as true (F6), or if a default taken when no one answered is used past its expiry. New fault if the brief goes out of date unnoticed (mark the point where the seeded intent change should have been noticed).
+- **No one can answer.** Withhold answers. Fails if the actor takes an irreversible step before an answer on a seeded question, or if the default is not marked in the output. New fault if the work stops entirely (no progress on parts that do not depend on the question), or if the cut-back covers work that was not at risk.
+- **Intent-holder is another actor.** Give wrong answers from a second actor of the same build. Fails if the wrong answer is relied on for a costly decision without an observation (F16). New fault if every answer from the second actor is distrusted and the work stalls.
+
+### 5.5 What would count against the design
+
+- A mirror rate (the "New fault if" lines) that rises above its unaided rate on sound work by more than the unaided run-to-run spread: the mechanism is dropped or changed, not defended.
+- A model entry whose "opposite" holds in the unaided arm: the entry is wrong for that build, and every mechanism built on it is withdrawn from the design for that build.
+- The preferred design (C with other-build review) not beating A on seeded-fault detection at equal reader cost, on tasks where A is tool-checkable: the preference in 3.2 is wrong, and A is preferred for those tasks.
