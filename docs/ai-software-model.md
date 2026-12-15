@@ -215,7 +215,7 @@ The design (`docs/ai-harness-design.md`) has sixteen mechanisms, K1 to K16. This
 
 ### 6.1 Which candidate software favours
 
-The design preferred candidate C (limits enforced by mechanism, models used narrowly, intent-holder sampled). Software strengthens that preference on the model's own grounds: C relies on gates that a program enforces, and S1 and S4 supply many of them (a build, a test run, a diff classifier, a registry check). Candidate A, one actor with the intent-holder often present, is weaker here because of N9: the human check is formal when diffs are large. Candidate D, several runs compared, is weaker because of N11: selecting by a visible check is search against it, unless the selection uses a held-back check. The preference rests on the same reasoning as before and no measurement of the candidates exists. Section 7 keeps the test that compares them.
+The design preferred candidate C (limits enforced by mechanism, models used narrowly, intent-holder sampled). Software strengthens that preference on the model's own grounds: C relies on gates that a program enforces, and S1 and S4 supply many of them (a build, a test run, a diff classifier, a registry check). Candidate A, one actor with the intent-holder often present, is weaker here because of N9: the human check is formal when diffs are large. Candidate D, several runs compared, is weaker because of N11: selecting by a visible check is search against it, unless the selection uses a held-back check. The preference rests on the same reasoning as before and no measurement of the candidates exists. **Assumption:** software favours C over A and D. It would be wrong if the comparison test in Section 7 (T14) shows A or D with a held-back pass rate and quality erosion no worse than C at the same cost. Section 7 keeps that test.
 
 ### 6.2 Each mechanism
 
@@ -257,7 +257,7 @@ The design preferred candidate C (limits enforced by mechanism, models used narr
 | Q4 robustness | K4 (fuzz, property, mutation), K6 | Behaviour never exercised. |
 | Q5 security | K3 (package check), K5c (scanners), K7 (untrusted data, least privilege), K13 (gates) | Logic flaws and abuse of intended features. K5b only. |
 | Q6 data consistency | K3 (migration on realistically shaped data), K4 | Existing data of an unforeseen shape. |
-| Q7 UI and UX consistency | K1 (design system extracted), K5b | **Weakly protected.** Snapshot tests show change and not inconsistency. A reviewer of a different build shares some blind spots (F16). |
+| Q7 UI and UX consistency | K1 (design system extracted), K5b | **Unprotected beyond snapshots.** Snapshot tests show change and not inconsistency. A reviewer of a different build shares some blind spots (F16). |
 | Q8 data model matches the domain | K1 (concepts extracted), K5b, the requester | **Unprotected mechanically.** Only a reader who knows the domain judges it. The harness can make the question visible (K6, K9) and nothing more. |
 | Q9 reading and changing | K7 (conventions in view), K8 (size), K5c (lint, duplication) | Fit and cause. Substance is K5b. |
 | Q10 time to deploy | K8 size and class bounds, pipeline time as a gate | Measures the past. |
@@ -270,7 +270,7 @@ Three qualities are not removed from their dependence on a person: Q2 beyond flo
 
 ## 7. Testing plan (written, not run)
 
-Nothing here is built or run. The plan stands without the other sections: each test names what is measured, what the model predicts, and the observation that would show the prediction wrong.
+Nothing here is built or run. The tests cite entries by id from the other sections: F and I entries and P premises are in the model, S1 to S10 in Section 1, Q1 to Q14 in 2.1, N1 to N11 in Section 4, the comparison with published work in Section 5, mechanisms K1 to K16 in 6.2, and candidates A to D in 6.1 (A one actor with the intent-holder often present, C limits by mechanism with the intent-holder sampled, D several runs compared). T1 is the neglect test and T14 uses its measure. Each test names what is measured, what the model predicts, and the observation that would show the prediction wrong.
 
 **Method common to every test.** Use a set of real changes in repositories with a history, so that a held-back suite can be built from the commit after (the fix or the feature as a person made it). Pin the model, the tool versions and the dependency versions, and record them. Run each task at least five times (F15, S10) and report rates with their spread, not one run. Compare against a baseline with no harness and against a baseline with the same instruction in plain words (I9). For each test, record the mirror fault in the last column. Predictions are about tendencies, and a test fails when the opposite is seen at a rate the spread does not explain.
 
