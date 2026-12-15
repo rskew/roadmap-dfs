@@ -1,0 +1,316 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confirm and refute: what a ruling does now, and three ways to change it</title>
+<style>
+  body { margin: 0; padding: 16px; background: #fbfaf7; color: #1a1a1a;
+         font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 720px; }
+  /* A long name or path wraps, not off a phone's edge. Prose only: on a table cell or grid column `anywhere`
+     would shrink the column to one letter and split ordinary words (113 on the 175 pages made before). */
+  p, li, h1, h2, h3, .box, .legend, .lede { overflow-wrap: break-word; }
+  @media (min-width: 720px) { body { padding: 28px 32px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 6px; }
+</style>
+<style>
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
+  .seg button { font: inherit; padding: 8px 12px; min-height: 44px; border: 1.5px solid #333; border-radius: 6px;
+                background: #fff; cursor: pointer; flex: 1 1 140px; text-align: left; }
+  .seg button[aria-pressed=true] { background: #1a1a1a; color: #fff; }
+  .tree { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
+  .nd { box-sizing: border-box; padding: 8px 12px; border: 1.5px solid #333; border-radius: 6px; background: #fff; overflow-wrap: anywhere; }
+  .nd b { font-size: 16px; }
+  .nd .was { display: block; color: #555; font-size: 14px; }
+  .nd .now { display: block; font-size: 14px; margin-top: 2px; }
+  .d1 { margin-left: 22px; }
+  .st-live { border-style: solid; }
+  .st-ok { background: #eef6ee; }
+  .st-ref { background: #fbeaea; }
+  .st-youconf { background: #d9efd9; border-width: 3px; }
+  .st-youref { background: #f6cfcf; border-width: 3px; }
+  .st-cut { background: #eee; border-style: dashed; color: #666; }
+  .st-cut b { text-decoration: line-through; }
+  .nd.chg { box-shadow: 0 0 0 3px #e0a100; }
+  .steps { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
+  .step { padding: 8px 12px; border-left: 5px solid #888; background: #f1efe9; border-radius: 4px; overflow-wrap: anywhere; }
+  .step.chg { border-left-color: #e0a100; background: #fff4d6; }
+  .step small { display: block; color: #555; font-size: 14px; }
+  .key { font-size: 14px; color: #444; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border: 1px solid #bbb; padding: 6px 8px; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+  details { margin: 10px 0; }
+  summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+  .tblwrap { overflow-x: auto; }
+</style>
+
+<h1>Confirm and refute: what a ruling does now, and ways to change it</h1>
+<p class="lede">I read this as the <b>author's</b> side: the web "Refute/confirm" form, the terminal <code>f</code> key and a Hypothesis page's Confirm and Refute buttons. Pick a case and a version. Amber marks what differs from today.</p>
+
+<h2>1. The case</h2>
+<div class="seg" id="scn" role="group" aria-label="Case">
+  <button type="button" data-v="s1" aria-pressed="true">Refute a node the agent confirmed</button>
+  <button type="button" data-v="s2" aria-pressed="false">Confirm a node the agent refuted</button>
+  <button type="button" data-v="s3" aria-pressed="false">Confirm a node that already stands</button>
+</div>
+<h2>2. The version</h2>
+<div class="seg" id="opt" role="group" aria-label="Version">
+  <button type="button" data-v="now" aria-pressed="true">Today</button>
+  <button type="button" data-v="A" aria-pressed="false">A · words and form</button>
+  <button type="button" data-v="B" aria-pressed="false">B · A + no-op rulings close</button>
+  <button type="button" data-v="C" aria-pressed="false">C · B + refute cuts below</button>
+</div>
+
+<h2>What you do, then what the work does</h2>
+<div class="steps" id="steps" aria-live="polite"></div>
+<h2>The tree afterwards</h2>
+<div class="tree" id="tree" aria-live="polite"></div>
+<p class="key">N is the node you rule on. Thick border: your ruling. Dashed and struck: cut from the tree.</p>
+
+<details open>
+  <summary>What is clunky today (read from the code; I did not run the terminal screen)</summary>
+  <ol>
+    <li><b>Refute and confirm do not mirror.</b> Refuting N cuts nothing below it: the next session must name each node in <code>Prunes:</code> or it stays live (<code>tree.py _effective</code>). Confirming N cuts every later sibling at once.</li>
+    <li><b>A ruling that changes nothing still costs a node.</b> Confirming a node that already stands prunes nothing, yet the task reads "open: the author corrected N, carry it out first" until a session commits a node with <code>Corrects:</code> (<code>tree.py corrections</code>, <code>_status_of</code>).</li>
+    <li><b>You must type a note.</b> The web form refuses an empty one ("a directive is needed"), the terminal cancels on an empty one, but an answer page sends "Confirmed on the page." by default.</li>
+    <li><b>The words disagree.</b> The terminal asks "was <i>really</i> confirmed or refuted?", the web button says "Refute/confirm", the log kind is <code>correct</code>, and the key is <code>f</code> in the terminal but <code>c</code> on the web. One word, confirmed, also means "the check passed" (agent) and "I agree with the assumption" (you).</li>
+    <li><b>"Park" is not what happens.</b> Confirming a node whose later siblings hold work asks you to "park" them, but they are pruned (<code>web.py record_correction</code>, <code>tui.py tree_correct</code>).</li>
+    <li><b>No ruling while a raise is open</b> on the node: you must answer the raise first.</li>
+  </ol>
+</details>
+
+<details>
+  <summary>The versions side by side</summary>
+  <div class="tblwrap"><table>
+    <tr><th></th><th>A · words and form</th><th>B · A + no-op rulings close</th><th>C · B + refute cuts below</th></tr>
+    <tr><th>Fixes</th><td>items 3, 4, 5</td><td>A, and item 2</td><td>B, and item 1</td></tr>
+    <tr><th>Touches</th><td><code>tui.py</code>, <code>web/index.html</code>, answer template, briefing text in <code>state.py</code></td><td>A, and <code>tree.py corrections</code> (a confirm of a standing node counts as carried out); <code>check.py</code> unchanged</td><td>B, and a new <code>Keeps:</code> line in <code>tree.py</code>, <code>check.py</code> and the docs; <code>_effective</code> cuts a refuted node's subtree</td></tr>
+    <tr><th>Risk</th><td>Low: no rule changes</td><td>Low: a no-op ruling is still in the log; it no longer wakes a session</td><td>Medium: reverses a written design ("a correction prunes nothing below N"); a cut node's code stays until reverted</td></tr>
+    <tr><th>Next session</th><td>Same as today</td><td>No chore for a ruling that changes nothing</td><td>Starts at a sibling with nothing to prune; may rescue a node with <code>Keeps:</code></td></tr>
+  </table></div>
+</details>
+
+<p><b>My recommendation: B.</b> It removes the chores and the confusing words and leaves the pruning rules alone. Choose C if what surprised you is that nodes below a refuted node stay live.</p>
+<p class="key">Also found, not part of this decision: the roadmap's L1 names <code>dfs_context.py</code>, but the script is <code>context.py</code>. That is a tooling fault for you to route.</p>
+
+<script>
+(function () {
+  var NOW = 'now';
+  // One entry per case: the nodes (depth 0 or 1), and per version what happens to each, you and the work.
+  var CASES = {
+    s1: { nodes: [['N', 'agent: confirmed, other nodes built on it', 0], ['N.1', 'built on N, confirmed', 1], ['N.2', 'planned under N, open', 1], ['S', 'sibling made after N, open', 0]],
+      ver: {
+        now: { you: ['Press Refute/confirm, pick Refute, type a note (required).', 'You must find the note box; the form says what will happen only after you pick.'],
+               task: 'Task reopens: "the author corrected N, carry it out first".',
+               work: 'Next session writes a node at S naming N.1 and N.2 in its <code>Prunes</code> line; any it forgets stays live.',
+               st: { N: ['youref', 'refuted by you'], 'N.1': ['ok', 'stays as it was: nobody cut it'], 'N.2': ['live', 'stays open: nobody cut it'], S: ['live', 'open, to work next'] } },
+        A:   { you: ['Press "I disagree: refute". The form lists, before you send, what happens to N, N.1, N.2 and S.', 'Note required (it steers the next session).'],
+               task: 'Same as today.', work: 'Same as today.',
+               st: { N: ['youref', 'refuted by you'], 'N.1': ['ok', 'stays as it was: nobody cut it'], 'N.2': ['live', 'stays open: nobody cut it'], S: ['live', 'open, to work next'] } },
+        B:   { you: ['As A.'], task: 'Same as today.', work: 'Same as today.',
+               st: { N: ['youref', 'refuted by you'], 'N.1': ['ok', 'stays as it was: nobody cut it'], 'N.2': ['live', 'stays open: nobody cut it'], S: ['live', 'open, to work next'] } },
+        C:   { you: ['As A.', 'The form says N.1 and N.2 are cut at once.'],
+               task: 'Task reopens, the same.', work: 'Next session starts at S with nothing to prune; it can rescue N.1 with a new <code>Keeps:</code> line.',
+               st: { N: ['youref', 'refuted by you'], 'N.1': ['cut', 'cut with N'], 'N.2': ['cut', 'cut with N'], S: ['live', 'open, to work next'] } } } },
+    s2: { nodes: [['N', 'agent: refuted', 0], ['N.1', 'under N, planned', 1], ['S', 'made after N, confirmed, holds work', 0], ['S.1', 'under S, open', 1]],
+      ver: {
+        now: { you: ['Press Refute/confirm, pick Confirm.', 'A box says "Park S, S.1" and must be ticked. Then type a note (required).'],
+               task: 'Task reopens: "the author corrected N, carry it out first".',
+               work: 'Next session writes a node under N and builds on N.1.',
+               st: { N: ['youconf', 'confirmed by you, not built'], 'N.1': ['live', 'live again'], S: ['cut', 'pruned (the box said "park")'], 'S.1': ['cut', 'pruned'] } },
+        A:   { you: ['Press "I agree: confirm". The box says what it does: "Prune S and S.1: they hold work".', 'Note optional.'],
+               task: 'Same as today.', work: 'Same as today.',
+               st: { N: ['youconf', 'confirmed by you, not built'], 'N.1': ['live', 'live again'], S: ['cut', 'pruned (named as prune)'], 'S.1': ['cut', 'pruned'] } },
+        B:   { you: ['As A.'], task: 'Same as today.', work: 'Same as today.',
+               st: { N: ['youconf', 'confirmed by you, not built'], 'N.1': ['live', 'live again'], S: ['cut', 'pruned (named as prune)'], 'S.1': ['cut', 'pruned'] } },
+        C:   { you: ['As A.'], task: 'Same as today.', work: 'Same as today.',
+               st: { N: ['youconf', 'confirmed by you, not built'], 'N.1': ['live', 'live again'], S: ['cut', 'pruned (named as prune)'], 'S.1': ['cut', 'pruned'] } } } },
+    s3: { nodes: [['N', 'agent: confirmed, rests on a Hypothesis', 0], ['N.1', 'built on N, confirmed', 1]],
+      ver: {
+        now: { you: ['Press Confirm on the Hypothesis page or the form, type a note (web form: required).'],
+               task: 'Task reopens: "carry it out first", though nothing changes.',
+               work: 'A session must commit a node with <code>Corrects:</code> that says nothing changed.',
+               st: { N: ['youconf', 'confirmed by you'], 'N.1': ['ok', 'unchanged'] } },
+        A:   { you: ['Press "I agree: confirm". Note optional; empty sends "Confirmed".'],
+               task: 'Task reopens, the same.', work: 'Same chore as today.',
+               st: { N: ['youconf', 'confirmed by you'], 'N.1': ['ok', 'unchanged'] } },
+        B:   { you: ['As A.'],
+               task: 'Task does not reopen. The ruling is in the log and N reads "confirmed by you".',
+               work: 'None: no node needed.',
+               st: { N: ['youconf', 'confirmed by you'], 'N.1': ['ok', 'unchanged'] } },
+        C:   { you: ['As A.'], task: 'As B.', work: 'As B.',
+               st: { N: ['youconf', 'confirmed by you'], 'N.1': ['ok', 'unchanged'] } } } } };
+  var cls = { youref: 'st-youref', youconf: 'st-youconf', ok: 'st-ok', live: 'st-live', ref: 'st-ref', cut: 'st-cut' };
+  var scn = 's1', opt = NOW;
+  function el(t, c, h) { var e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; }
+  function render() {
+    var c = CASES[scn], cur = c.ver[opt], base = c.ver[NOW];
+    var steps = document.getElementById('steps'), tree = document.getElementById('tree');
+    steps.innerHTML = ''; tree.innerHTML = '';
+    var you = cur.you.join(' '), youBase = base.you.join(' ');
+    steps.appendChild(el('div', 'step' + (you !== youBase ? ' chg' : ''), '<b>You:</b> ' + you));
+    steps.appendChild(el('div', 'step' + (cur.task !== base.task ? ' chg' : ''), '<b>Task status:</b> ' + cur.task));
+    steps.appendChild(el('div', 'step' + (cur.work !== base.work ? ' chg' : ''), '<b>The next session:</b> ' + cur.work));
+    c.nodes.forEach(function (n) {
+      var s = cur.st[n[0]], b = base.st[n[0]];
+      var d = el('div', 'nd d' + n[2] + ' ' + cls[s[0]] + (s[0] !== b[0] || s[1] !== b[1] ? ' chg' : ''),
+        '<b>' + n[0] + '</b> <span class="was">before: ' + n[1] + '</span><span class="now">' + s[1] + '</span>');
+      tree.appendChild(d);
+    });
+  }
+  function press(group, key) {
+    var bs = document.getElementById(group).querySelectorAll('button');
+    return function (v) { for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', bs[i].getAttribute('data-v') === v ? 'true' : 'false'); };
+  }
+  var pScn = press('scn'), pOpt = press('opt');
+  function set(s, o, keep) { scn = s; opt = o; pScn(s); pOpt(o); render(); if (keep && window.dfsAnswer) window.dfsAnswer.keep(); }
+  document.getElementById('scn').addEventListener('click', function (e) { var v = e.target.getAttribute && e.target.getAttribute('data-v'); if (v) set(v, opt, true); });
+  document.getElementById('opt').addEventListener('click', function (e) { var v = e.target.getAttribute && e.target.getAttribute('data-v'); if (v) set(scn, v, true); });
+  window.dfsPageState = function () { return { scn: scn, opt: opt }; };
+  document.addEventListener('dfs-state', function (e) { var d = e.detail || {}; if (CASES[d.scn] && CASES[d.scn].ver[d.opt]) set(d.scn, d.opt, false); });
+  render();
+})();
+</script>
+
+<!-- ===== The answer form: keep from here to the end as it is; edit only the options. ===== -->
+<style>
+  /* The answer form. Its rules all start with .dfs-answer, so the page's own leave it be. */
+  .dfs-answer { margin: 28px 0 0; padding: 12px 14px; border: 1.5px solid #333; border-radius: 6px; background: #fff; }
+  .dfs-answer h2 { font-size: 16px; margin: 0 0 8px; }
+  .dfs-answer p { margin: 8px 0 0; }
+  .dfs-answer fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  .dfs-answer legend { padding: 0; margin: 0 0 4px; color: #444; }
+  /* An option's text is a flex item, which `overflow-wrap: break-word` cannot narrow: `anywhere` can, and a label is one
+     line of text in its own row, so it cannot squeeze a column of other words. */
+  .dfs-answer .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+  .dfs-answer input[type=radio], .dfs-answer input[type=checkbox] { width: 32px; height: 32px; margin: 0; flex: none; }
+  .dfs-answer .note { display: block; margin: 8px 0 2px; }
+  .dfs-answer textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; }
+  .dfs-answer .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dfs-answer button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333;
+                       border-radius: 6px; background: #fff; cursor: pointer; }
+  .dfs-answer button:disabled { opacity: .5; cursor: default; }
+  .dfs-answer #dfs-parkbox { display: flex; gap: 10px; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+  .dfs-answer #dfs-parkbox[hidden] { display: none; }
+  .dfs-answer .where { color: #555; font-size: 14px; }
+</style>
+<section id="dfs-answer" class="dfs-answer" aria-label="Your answer">
+  <h2>Your answer</h2>
+  <!-- One label per option. Its value is the answer as the author should be seen to give
+       it, so write the decision, not a letter. A Hypothesis page whose Confirm and Refute
+       say it all may delete the fieldset. -->
+  <fieldset id="dfs-options">
+    <legend>Which way</legend>
+    <label class="opt"><input type="radio" name="dfs-option" value="Option A: change words and form only (plain agree/disagree labels, note optional on confirm, honest 'prune' wording); no change to what a ruling does."> A · words and form only</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="Option B: A, and a ruling that changes nothing (confirming a node that already stands) is recorded without reopening the task or needing a node. Refuting and pruning stay as they are."> B · A, and no-op rulings close themselves (recommended)</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="Option C: B, and refuting a node cuts everything below it at once, with a new Keeps: line for a session to rescue a node."> C · B, and refuting cuts the subtree</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="Leave the process as it is; my note says what to do instead."> Leave it; I will say in my note</label>
+  </fieldset>
+  <label class="note" for="dfs-note">In your words (optional)</label>
+  <textarea id="dfs-note" rows="3"></textarea>
+  <div id="dfs-answerbox" hidden>
+    <div class="row"><button type="button" id="dfs-send">Send as my answer</button></div>
+    <p id="dfs-answer-status" aria-live="polite"></p>
+  </div>
+  <div id="dfs-rulebox" hidden>
+    <label id="dfs-parkbox" hidden><input type="checkbox" id="dfs-park"> Confirming prunes <span id="dfs-parks"></span>, which hold work: park them</label>
+    <div class="row">
+      <button type="button" id="dfs-confirm">Confirm the node</button>
+      <button type="button" id="dfs-refute">Refute the node</button>
+    </div>
+    <p id="dfs-rule-status" aria-live="polite"></p>
+  </div>
+  <p class="where" id="dfs-where" aria-live="polite"></p>
+</section>
+
+<script>
+  // The answer form. Every id in it starts with dfs-, so a page above it may use any id of its own.
+  // The page's own script may call dfsAnswer.choose(value) to pick an
+  // option from its own controls, define window.dfsPageState() to return what the page
+  // should reopen with, and listen for the "dfs-state" event, whose detail is that state.
+  // A control that changes that state without picking an option calls dfsAnswer.keep(), or
+  // nothing is saved. window.dfsAnswer does not exist while the page's own script runs
+  // (this one comes after it): call it from a handler, or guard with if (window.dfsAnswer).
+  //
+  // The server this page came from keeps what the reader chose, so the page opens as they
+  // left it; it records the answer when an open raise names this page ("Answer with: ...")
+  // and rules on the node whose Hypothesis names it (verdict: confirmed or refuted). Opened
+  // from a file (the artefact check) there is no server and the form only says so. Send
+  // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
+  (function () {
+    var API = /^https?:$/.test(location.protocol) ? '/artefact-state/' + location.pathname.split('/').pop() : '';
+    function call(method, body) {
+      if (!API) return Promise.reject(new Error('no server'));
+      return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
+      });
+    }
+    function $(id) { return document.getElementById(id); }
+    function radios() { return Array.prototype.slice.call(document.querySelectorAll('#dfs-answer input[name="dfs-option"]')); }
+    function option() { var r = radios().filter(function (r) { return r.checked; })[0]; return r ? r.value : ''; }
+    // What the author reads in the log: the option, then their own words.
+    function said() { return [option(), $('dfs-note').value.trim()].filter(Boolean).join('\n\n'); }
+    var touched = false, saving;
+    function mine() {
+      return { option: option(), note: $('dfs-note').value,
+               page: typeof window.dfsPageState === 'function' ? window.dfsPageState() : null };
+    }
+    function keep() {
+      touched = true;
+      clearTimeout(saving);
+      saving = setTimeout(function () { call('POST', { state: mine() }).catch(function () {}); }, 300);
+    }
+    window.dfsAnswer = {
+      choose: function (value) { radios().forEach(function (r) { r.checked = r.value === value; }); keep(); },
+      keep: keep
+    };
+    radios().forEach(function (r) { r.addEventListener('change', keep); });
+    $('dfs-note').addEventListener('input', keep);
+
+    function done(status, text) {
+      status.textContent = text;
+      parent.postMessage({ dfs: 'answered' }, '*');   // the web page's form closes; nothing, opened alone
+    }
+    function rule(verdict) {
+      var status = $('dfs-rule-status'), buttons = document.querySelectorAll('#dfs-rulebox button');
+      if (verdict === 'confirmed' && !$('dfs-parkbox').hidden && !$('dfs-park').checked) {
+        status.textContent = 'Tick the box to park the siblings first: confirming prunes them.';
+        return;
+      }
+      var text = said() || (verdict === 'confirmed' ? 'Confirmed' : 'Refuted') + ' on the page.';
+      buttons.forEach(function (b) { b.disabled = true; });
+      call('POST', { state: mine(), verdict: verdict, answer: text, park: $('dfs-park').checked }).then(function () {
+        done(status, 'Recorded: ' + verdict + '.');
+      }).catch(function (e) {
+        buttons.forEach(function (b) { b.disabled = false; });
+        status.textContent = 'Not recorded: ' + e.message;
+      });
+    }
+    $('dfs-confirm').addEventListener('click', function () { rule('confirmed'); });
+    $('dfs-refute').addEventListener('click', function () { rule('refuted'); });
+    $('dfs-send').addEventListener('click', function () {
+      var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
+      if (!text) { status.textContent = 'Choose an option, or write your answer, first.'; return; }
+      send.disabled = true;
+      call('POST', { state: mine(), answer: text }).then(function () {
+        done(status, 'Recorded as your answer.');
+      }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
+    });
+
+    if (!API) { $('dfs-where').textContent = 'Opened as a file: send the answer from the roadmap’s web page.'; return; }
+    call('GET').then(function (j) {
+      var s = j.state || {};
+      if (!touched) {
+        if (s.option) radios().forEach(function (r) { r.checked = r.value === s.option; });
+        if (s.note) $('dfs-note').value = s.note;
+      }
+      if (s.page != null) document.dispatchEvent(new CustomEvent('dfs-state', { detail: s.page }));
+      $('dfs-rulebox').hidden = !j.node;
+      // Confirming prunes the later siblings; the server wants the author's yes for those holding work.
+      var parks = (j.node && j.node.parks) || [];
+      $('dfs-parks').textContent = parks.join(', ');
+      $('dfs-parkbox').hidden = !parks.length;
+      $('dfs-answerbox').hidden = !j.raise;
+      $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
+    }).catch(function () { $('dfs-where').textContent = 'The roadmap’s server did not answer: answer in the terminal.'; });
+  })();
+</script>
