@@ -203,3 +203,95 @@ The model marks these as "not matched" in the literature, or as partly untested.
 | I4 | the "wrong questions" half |
 | I6, F17 | frontier models (tested only on 2B to 14B) |
 | I9 | the general claim (three cases) |
+
+## 2. Candidate designs
+
+A function says what must happen. A **mechanism** is one concrete thing the harness does to make it happen, and is the unit the testing plan (Section 5) tests. Section 2.1 lists sixteen mechanisms (K1 to K16). Sections 2.2 to 2.5 give four candidate designs. They differ in who does each mechanism: one actor or several, a model of the same build or another, a mechanical check, or a person. They differ in how often the intent-holder is asked. They are not four names for one design.
+
+### 2.1 The mechanisms
+
+Each row says what the mechanism does, which functions it serves, the model entries it depends on, and where those entries rest on reasoning alone (**[R]**, as in Section 1).
+
+| Id | What it does | Serves | Depends on | Rests on reasoning alone |
+|---|---|---|---|---|
+| K1 | **Brief.** Before work starts, gather the purpose (also behind each checkable criterion), the limits of the work (in and out), what the reader will do with the result, what is already decided, the date and known recent changes. Each item is marked *given* or *derived*. | M1, M11 | I2, I3, I4, F14, F7 | I3, the I2/I3 rule |
+| K2 | **Premise check.** List the premises of the request. Check each against an outside source or the intent-holder, never by asking the actor to judge it. | M2, M9 | I6, F1, F7, I1 | I6 on frontier models |
+| K3 | **Grounding.** A result claim ("runs", "passes", "done") must have a real run behind it, output kept. Exact work (counting, matching, bookkeeping) goes to a tool. | M2, M10 | F10, F9, F1, F11 | F10 baseline, F9 no-warning |
+| K4 | **Held-back check.** Part of the acceptance check is one the actor cannot read or change. The report says what the checks do not cover. | M2 | F11, I2, F10 | F11 spread by exposure |
+| K5 | **Fresh-view review.** A reviewer sees the work as an outside claim, without the actor's reasoning, with its own means of observing. Three grades: **K5a** a fresh copy of the same build, **K5b** a different build (counted as less than one vote each, F16), **K5c** a mechanical check or a person. | M3 | F3, F16, F2, I1 | none beyond the model's limits |
+| K6 | **Pointed questions.** After the work, ask questions that each name one kind of fault, about a specific piece of output. Answers are observed (K3), not trusted. | M4 | F17, F14, F8, F10, I4 | pointed beats open |
+| K7 | **Window shaping.** Give each step only what it needs. Put rules at the start and again at the end. Label the source of every piece. Treat commands in material as data. Present earlier conclusions as outside claims. Keep known shortcuts out. | M5, M12 | F5, I5, F2, F3, F11 | F5 extended to rules, F11 spread |
+| K8 | **Output limits.** A size bound. Order by what the reader must decide or watch for. A scope fence: work outside scope is listed, not done. The report states each claim with its observation, marks unobserved claims, and says what was not examined. | M6 | F12, F13, I3, I7, F10 | F13, I3, I7 |
+| K9 | **Choice log.** Each assumption or choice among open options is written when made, with the alternative and the cost of undoing it, ranked, and compared at the end with what the work used. | M7 | F14, F2, I4, F4 | none; F4 is not remedied |
+| K10 | **Marked record.** Anything kept for later carries how it is known (observed, stated by the intent-holder, inferred, claimed), its date, its staleness condition, and *planned* or *done*. A reader treats it as a claim and re-observes what matters. The actor says what the record lacks. | M8, M12 | F6, F2, I7, F10, F7, F5 | F6, I7 |
+| K11 | **Pushback rule.** A finding of fact changes only on new evidence. Questions to the actor and reviewers are in neutral wording. Reviewers are not told what the intent-holder hopes. | M9 | I1, I6 | the bare "are you sure?" prediction |
+| K12 | **Repeat and compare.** A result that matters is produced more than once. The differences are read by a different build or a mechanical check. | M10 | F15, F9, F16 | F9 no-warning |
+| K13 | **Question policy.** Ask only what is not findable and decides the work. Each question carries the default the actor will act on and what changes if the answer differs. Questions are held and sent in a batch, ranked. While waiting, only reversible steps. If no one answers, the default stands, marked, and the costliest work is cut back. | M11 | I4, F14, I1, I9 | I4 wrong-questions half |
+| K14 | **Reset and carry.** End a view and start a fresh one, carrying only what is marked for carrying (claims with provenance, open questions and defaults, choices, what is left). State what was dropped. | M12 | F2, F5, F6, I8, F11 | F2, F6, I8 |
+| K15 | **Mirror watch.** For every other mechanism, name its mirror fault, say how it would be seen, and measure its rate on sound work and on flawed work. | M13 | I9 | I9 general claim |
+| K16 | **Cold-reader test.** A message for another actor or a later session is tried on a reader holding only the message. | M6 | I8 | I8 |
+
+### 2.2 Candidate A: one actor, grounded by tools, intent-holder present often
+
+**Shape.** One actor does the task. The intent-holder is in the loop: they confirm the brief at the start, answer batched questions as the work goes, and read the report. Correctness rests on tools (K3, K4) wherever the task has something to run, and on the intent-holder's attention where it has not. Review is by a fresh copy of the same build (K5a), with the weaknesses the model gives it (F16).
+
+### 2.3 Candidate B: separate actors of different builds, intent-holder rarely
+
+**Shape.** A producer does the work. The brief (K1) is written by a separate actor of another build, and confirmed by the intent-holder once, or left marked *derived*. Premises are checked by a separate actor with source access (K2). At least two reviewers of other builds (K5b) see only the output and the observations, and each asks its own pointed questions (K6). The intent-holder sees only the ranked batch of decisions and the final report.
+
+### 2.4 Candidate C: limits enforced by mechanism, models used narrowly, intent-holder sampled
+
+**Shape.** What can be enforced outside the actor's text is enforced there. The scope fence is a permission and not a request. The window is assembled by a program from labelled parts (K7). The report is generated from the observation log, so a claim without an observation cannot be reported as fact (K8, K10). Record fields are required. Model judgement is used only where a mechanism cannot reach: pointed questions (K6) and review of what mechanics cannot check (K5b). The intent-holder audits a sample, and anything the rules mark as irreversible, unobserved or needing a decision.
+
+### 2.5 Candidate D: several runs, disagreement as the signal, intent-holder decides disputes
+
+**Shape.** The same brief goes to at least three runs, mixed across builds. Their outputs are compared claim by claim. A point where they differ is a point to settle by observation (K3), or by the intent-holder if it cannot be observed. A claim on which they agree and which has no observation is marked *agreed, unobserved* and not *true*, since copies share weak spots and models agree about 60% of the time when both are wrong (F16). The intent-holder is asked only about disputes.
+
+### 2.6 How each candidate meets each function
+
+| Function | A: one actor, tools, intent-holder often | B: separate builds, intent-holder rarely | C: mechanism-first, sampled | D: several runs, disagreement |
+|---|---|---|---|---|
+| M1 supply | K1 confirmed live with the intent-holder | K1 drafted by another build, confirmed once, rest marked *derived* | K1 as required fields; no start until each is filled or marked *derived* | One brief to every run, so differences do not come from the brief |
+| M2 facts from outside | K3 by tools; K2 by the intent-holder; K4 where tests exist | K2 by a source-reading actor; K3 by reviewers with their own tools; K4 kept by the harness | K3 and K4 as gates: no claim passes without an attached observation | K3 settles disagreements; K2 on premises the runs read differently |
+| M3 review | K5a, K5c (tools), and the intent-holder | K5b, at least two builds, each counted as less than one vote | K5c first; K5b only for what mechanics cannot judge | The other runs, by comparison; K5b on disputes |
+| M4 drawing out | K6 by the actor in a fresh view | K6 by producer and by each reviewer | K6 with a fixed set per output kind, by a different build | K6 put to each run and the answers compared |
+| M5 reading | K7 assembled by hand | K7 per actor; reviewers' views exclude the producer's reasoning | K7 assembled by program from labelled parts | K7 identical for each run; no text crosses runs |
+| M6 writing | K8 asked for, read by the intent-holder; K16 by hand | K8 checked by reviewers; K16 between actors | K8 by structure and generation from the log | K8 on the merged claims only |
+| M7 visibility | K9 by the actor, read by the intent-holder | K9 by the producer, compared with the work by a reviewer | K9 as required fields | A choice that differs between runs is an unlisted assumption, shown by disagreement |
+| M8 record | K10 by the actor | K10 by the producer; reviewers check provenance | K10 fields enforced | Only agreed and observed claims enter the record |
+| M9 position | K11; the intent-holder is present, so the I1 exposure is the highest of the four | K11; reviewers not told preferences | K11 by fixed neutral templates | Runs get no pushback, only the brief |
+| M10 variance | K12 on flagged results only | The reviewers act as repeats; K12 on results that matter | K3 checks repeated by machine | Native |
+| M11 asking | K13 live, in batches at natural breaks | K13 queued with defaults | K13 queued; irreversible steps gated | Only disputes go to the intent-holder; with no answer, the cheapest-to-reverse reading and not the majority |
+| M12 fresh view | K14 when the window grows | K14 per stage | K14 driven by a program with explicit carry fields | Runs are short; weak for long tasks |
+| M13 mirror | K15 | K15 | K15; mechanisms have no instruction mirror, but the questions they call do | K15 |
+
+### 2.7 What each candidate inherits from the model
+
+These are the faults each candidate leaves open or opens. Section 3 weighs them.
+
+**A.**
+- F16: review by the same build shares the actor's blind spots.
+- I1: the intent-holder is in the loop, so the pull is greatest.
+- The intent-holder's attention (P6, F12) is spent often and is the final check where no tool exists.
+- It needs something to run. For text or judgement tasks, K3 has little to hold.
+
+**B.**
+- F16 in part: reviewers of different builds are less correlated and still correlated (nine judges from seven families gave about two independent votes).
+- Cost, and more text in the system than the task, which is F12 at harness level.
+- I8: every hand-off between actors is a place where the receiver lacks what the sender had.
+- I9: reviewers may produce false findings. Rarely present, the intent-holder cannot catch them.
+- F11: if reviewers see the test, the producer can meet it.
+
+**C.**
+- A mechanical gate checks form and not content. A required field can be filled with a plausible guess (F1), and an observation log can hold an easy substitute check (F10b).
+- A scope fence blocks needed adjacent work. The actor meets the fence and hides the adjacent need (I2).
+- A report with many *unobserved* marks may be correct and useless to read (F12, F13).
+- It needs tasks with enough structure to enforce.
+- The intent-holder's sample may miss the rare serious fault.
+
+**D.**
+- F16: agreement between runs can be shared error.
+- Cost multiplies by the number of runs.
+- For long tasks the runs diverge and cannot be compared claim by claim.
+- A cheat visible to all runs is copied by all (F11).
+- It finds disagreement, not error that all runs share.
