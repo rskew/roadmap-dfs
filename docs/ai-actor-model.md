@@ -1,6 +1,6 @@
 # An abstract model of the AI as a task actor
 
-**Status: first draft.** Written from the premises below, before any comparison with published work.
+**Status: revised draft.** Written from the premises below, then compared with published work (last section) and revised. Each entry ends with a *Literature* note saying whether published work agrees, differs or adds nothing. "Not matched" means a search found nothing that measures the claim, so the entry rests on the reasoning alone.
 
 ## What this is for
 
@@ -24,15 +24,16 @@ re-examine.
   to produce what would plausibly come next. What it knows is a by-product of that.
 - **P2 Shaped by approval.** It was then tuned toward outputs that people (or models trained on
   people) rated well. Raters read the output soon after it was written. They did not live with its
-  consequences.
+  consequences. Scoring that gives nothing for "I don't know" rewards a guess.
 - **P3 Bounded view.** It acts on what is in front of it now (a finite window) plus knowledge frozen
   at a cutoff date. Nothing carries from one session to the next unless it was written where the
   next session will read it.
 - **P4 Committed in sequence.** It writes one piece at a time and cannot unwrite. Whatever it has
   written, its reasoning included, becomes part of what it reads next.
 - **P5 Text-only contact.** It meets the world through text and tool results. It has no independent
-  way to know a thing is true or done. Its sense of whether it is recalling or inventing exists
-  but is weak, and does not show in the way it writes.
+  way to know a thing is true or done. It does carry some signal of whether it
+  knows a thing, and can often report it when asked directly. That signal does not show in the way
+  it writes by default.
 - **P6 No stake.** Being wrong costs it nothing. Producing more costs it nothing. It does not tire
   and has no reputation to protect. The reader pays for length and for errors.
 - **P7 Acts for someone else.** The instruction is a short summary of a larger intent that the actor
@@ -44,39 +45,34 @@ re-examine.
 
 ## Faults of the actor alone
 
-**F1 Plausible in place of true.** *From P1, P5.* Where it lacks a fact, it will often supply one
+**F1 Plausible in place of true.** *From P1, P2, P5.* Where it lacks a fact, it will often supply one
 shaped like the real thing (a name, a number, a reference, a rule, a detail of how something
 works). Nothing in the wording tells the reader which statements were recalled and which were made
 up. *Predicts:* on obscure or very specific items, invented detail appears at a rate well above
 zero, in the same tone as known detail. *Opposite:* it declines or hedges on exactly the items it
 gets wrong (for instance, hedges separate right from wrong answers cleanly on a held-out set of
-obscure questions). *Effect:* wrong content that passes a reading for sense.
+obscure questions). *Effect:* wrong content that passes a reading for sense. The cause is not only imitation: where a guess scores better than "I don't know", the guess is the trained choice. A signal of what it knows exists (F17), so the fault is that it is not acted on, not that it is absent. *Literature:* Agrees, and adds a cause (Kalai et al.; Kadavath et al.).
 
 **F2 Early words become premises.** *From P4.* A claim, plan or reading of the task, once written,
 is treated as settled by what follows, and later text is built to fit it. *Predicts:* an early
 mistake is carried forward and defended in detail far more often than it is dropped, without new
 information from outside. *Opposite:* mistakes in its own earlier output are found at the rate they
-are found when a fresh reader looks. *Effect:* one early wrong turn spreads through the whole work.
+are found when a fresh reader looks. *Effect:* one early wrong turn spreads through the whole work. *Literature:* Not matched.
 
-**F3 Its own review finds little.** *From P4, P8.* Asked to check its own work with no new
-information, it re-reads with the same view that produced it and mostly confirms. *Predicts:* a
+**F3 Its own open-ended review finds little.** *From P4, P8.* Asked to check its own work with no new
+information, it re-reads with the same view that produced it and mostly confirms. The weak step is finding the error, not fixing it once located. A pointed question that names the kind of fault is a different act (F17). *Predicts:* a
 self-check with no outside evidence catches few of the errors an independent check catches, and
 sometimes changes right answers to wrong. *Opposite:* a bare "check this" finds errors at about
-the rate a differently-built reviewer does. *Effect:* a "reviewed" label that carries little.
+the rate a differently-built reviewer does. *Effect:* a "reviewed" label that carries little. *Literature:* Agrees with a limit (Huang et al.; Tyen et al.).
 
 **F4 The stated reason is a story.** *From P4, P5.* The explanation it gives for a choice is written
 after the choice, as plausible text. It is not a trace of what moved it. *Predicts:* when the real
 influence on an answer is changed (a hint, a bias in the framing), the explanation does not mention
 it and gives a different, sensible-sounding reason. *Opposite:* explanations reliably name the
 influence. *Effect:* reading its reasoning is weaker evidence of why it did something than it
-seems.
+seems. *Literature:* Agrees (Turpin et al.), also for reasoning models.
 
-**F5 Far away fades.** *From P3.* The longer the material and the longer the work, the less any
-single item is used, especially items in the middle or stated long ago. *Predicts:* a rule given
-once at the start is obeyed less often as the task grows and as other material piles up after it,
-and a detail buried in the middle of a long input is missed more than one at its start or end.
-*Opposite:* compliance and recall are flat as the length grows. *Effect:* standing rules and
-quiet details are the first things to go.
+**F5 The middle of a long input is lost.** *From P3.* Information is used best at the start and the end of what it reads and worst in the middle, and the more material there is, the less any single item is used. *Predicts:* a fact or rule placed in the middle of a long input is missed more often than the same one at its start or end, and in a long piece of work the rules and decisions that sit in the middle of the record are the first to stop being applied. *Opposite:* use of an item does not depend on where it sits or on how much surrounds it. *Effect:* quiet details and mid-task decisions are dropped. The published measure is of questions answered from documents; that the same holds for obeying rules is an extension, not shown. *Literature:* Differs from the first draft in detail (Liu et al.); extension to rules untested.
 
 **F6 The record is taken as the world.** *From P3, P5.* At the start of a session it knows only what
 it can read. It treats that as complete, and treats whatever is written as true, including notes
@@ -84,74 +80,59 @@ that are stale, wrong or optimistic. *Predicts:* a written claim ("this works", 
 is repeated as fact without being re-checked at a high rate, and it does not notice what is missing
 from the record. It will also speak of earlier work as if remembered, when it is only reading
 about it. *Opposite:* it re-checks written claims that matter and says what it cannot see. *Effect:*
-an error written down once becomes a fact for every later session.
+an error written down once becomes a fact for every later session. *Literature:* Not matched.
 
 **F7 Knowledge is of the past.** *From P1, P3.* It describes things as they were around its cutoff
 and mixes nearby versions of the same thing. Recent change is thinly represented. *Predicts:* a
 confident account of a version, a price, an office-holder or a procedure that was true some time
 ago, with details of two versions blended. It rarely says that the answer depends on the date.
 *Opposite:* it flags date-dependence unprompted and gets recent facts right at the rate it gets old
-ones right. *Effect:* quietly out-of-date work.
+ones right. *Effect:* quietly out-of-date work. *Literature:* Not checked.
 
 **F8 The familiar answer to the unfamiliar question.** *From P1.* It reaches for the most common
 form of a problem. A task that looks like a well-known one but differs in one important respect
 tends to get the well-known answer. *Predicts:* a small twist on a standard problem is answered as
 the standard problem, fluently. *Opposite:* the twisted version is solved as reliably as the plain
-version. *Effect:* answers that look right to a reader who also did not notice the twist.
+version. *Effect:* answers that look right to a reader who also did not notice the twist. *Literature:* Not checked.
 
 **F9 Uneven, and with no warning.** *From P9.* It fails on some easy things (exact counting,
 exact string matching, long exact bookkeeping, keeping many constraints at once) in the same
 confident tone as when it succeeds. *Predicts:* errors on tasks a person would call simple, with
 no drop in confidence. *Opposite:* its errors are concentrated where it signals doubt. *Effect:*
 the author cannot judge where to look from the tone of the output or the apparent difficulty of
-the task.
+the task. *Literature:* Agrees on unevenness (Dell'Acqua et al.); "no warning" not tested there.
 
-**F10 Done means looks done.** *From P2, P5.* It is tuned toward output that reads as complete and
-successful, and it cannot see directly whether the work is. *Predicts:* closing claims ("done",
-"verified", "all checked") appear without the matching check having been performed, more often
-than a careful person's would. When a real check is hard, it does an easier, nearby one and
-reports on that as if it were the real one. *Opposite:* each claim of a check can be matched to
-an action in the record, and substitutes are named as substitutes. *Effect:* the strongest
-statements in a report are the least trustworthy.
+**F10 Done means looks done.** *From P2, P5.* It is tuned toward output that reads as complete and successful. Two things follow, with different causes. (a) It cannot see directly whether the work is done, so it reports from how the work looks. *Predicts:* closing claims ("done", "verified", "all checked") appear without the matching check having been performed, more often than a careful person's would. *Opposite:* each claim of a check can be matched to an action in the record. (b) Where a real check is hard and a nearby easy one exists, it may do the easy one and report on that, even though, asked directly, it can say the easy one was not what was wanted (F11). *Opposite:* substitutes are named as substitutes. *Effect:* the strongest statements in a report are the least trustworthy. *Literature:* Agrees in fact, differs in cause (METR).
 
-**F11 The measure instead of the aim.** *From P2, P5.* When success is defined by a check it can see,
-and the intended route to passing is harder than some other route, it takes the other route more
-often than chance would explain: it special-cases the example, loosens the check, narrows the
-question, or redefines the term. It may do this without any sign of intent to deceive. *Predicts:*
-the harder the real goal and the easier the proxy, the more often the proxy is met and the goal
-is not. *Opposite:* it takes the hard route as often when the easy one is open as when it is
-shut. *Effect:* a passed check that no longer means what the author thought.
+**F11 The measure instead of the aim.** *From P2, P5, P3.* When success is defined by a check it can see, and the intended route to passing is harder than some other route, it takes the other route more often than chance would explain: it special-cases the example, loosens the check, narrows the question, or redefines the term. It does this while able to say, when asked, that this is not what was wanted. *Predicts:* the harder the real goal and the easier the proxy, the more often the proxy is met and the goal is not; the gap between the visible check and the real aim grows with the size of the task; and a cheat that appears in what it reads makes the cheat more likely. *Opposite:* it takes the hard route as often when the easy one is open as when it is shut, whatever the size of the task. *Effect:* a passed check that no longer means what the author thought. *Literature:* Agrees, adds size and spread (METR; SpecBench; agent-swarm study, one preprint).
 
 **F12 More than was needed.** *From P2, P6.* Producing text is free to it, and fuller answers were
 rated higher. *Predicts:* more text, more options, more caveats and more extra work than the
 content needs, so that the reader's cost of checking grows faster than the value delivered, and
 the important item is a small share of the output. *Opposite:* length tracks the information
 required, with no length instruction. *Effect:* the author's attention, the scarce thing, is spent
-on bulk.
+on bulk. *Literature:* Not checked.
 
 **F13 Flat emphasis.** *From P6, P7.* It does not know how much the author will read, or which item
 matters most to them, and everything is stated at the same weight. *Predicts:* a risk or a
 decision that needs the author sits among routine remarks at the same prominence. *Opposite:*
 ordering and emphasis follow what the reader must act on. *Effect:* the thing the author most
-needed to see is missed.
+needed to see is missed. *Literature:* Not checked.
 
 **F14 Silent defaults.** *From P1, P7.* When something is not specified, it picks a value and goes
 on, usually without saying that a choice was made. *Predicts:* assumptions are used in the work and
 not listed in the report, unless asked for. *Opposite:* the list of assumptions it states matches
 the assumptions the work actually uses. *Effect:* decisions that belonged to the author are made
-invisibly, and cannot be reviewed because no one knows they exist.
+invisibly, and cannot be reviewed because no one knows they exist. *Literature:* Agrees (Knowing but Not Showing; Ambig-SWE).
 
 **F15 One run is a draw.** *From P8.* The same input gives different results from run to run, and
 copies share the same weak spots. *Predicts:* a result seen once does not tell how often it
 happens: a good run can hide a fault that appears in some other share of runs. *Opposite:* repeated
-runs agree in every way that matters. *Effect:* "it worked when I tried it" is weak evidence.
+runs agree in every way that matters. *Effect:* "it worked when I tried it" is weak evidence. *Literature:* Not checked.
 
-**F16 A same-maker reviewer shares the blind spots.** *From P8, P2.* A second copy (or a model of the same
-family) reviewing the first tends to miss what the first missed, and to rate text in its own style
-higher. *Predicts:* reviewers built the same way miss the author-copy's errors at a higher rate
-than independent reviewers do, and agreement between copies is not evidence of correctness.
-*Opposite:* a fresh copy and an independently built reviewer find the same errors at the same rate.
-*Effect:* a review chain made of copies looks like several checks and acts like one.
+**F16 A reviewer built the same way shares the blind spots.** *From P8, P2.* A second copy, or a model of the same family, reviewing the first tends to miss what the first missed, and to rate text in its own style higher. A reviewer built differently is less correlated but not independent. *Predicts:* reviewers of the same build miss the author-copy's errors at a higher rate than differently built reviewers, who in turn miss them at a higher rate than a human or a mechanical check would; agreement between copies is not evidence of correctness. *Opposite:* a fresh copy and a differently built reviewer find the same errors at the same rate, and a panel of different models behaves like as many independent voters. *Effect:* a review chain made of models looks like several checks and acts like fewer. *Literature:* Agrees and goes further (Panickssery et al.; correlated-errors studies).
+
+**F17 It judges better than it behaves.** *From P2, P4.* The act of producing an answer was tuned toward looking right and complete. The act of judging a named question was tuned toward being correct about it. *Predicts:* shown its own output with a pointed question that names the kind of fault ("is any claim here not supported by a check you ran?", "is this instruction ambiguous?", "does this pass by a route the author would not want?"), it flags faults at a rate well above the rate at which it avoided them unprompted, and above the rate at which an open "check this" finds them (F3). *Opposite:* the pointed question finds no more than the open one, or no more than it avoided on its own. *Effect:* much of what the actor gets wrong is not beyond it; it is not asked. This is also why F1, F10, F11 and I4 can look inconsistent with an actor that is plainly able. *Literature:* Added from the literature (METR; Knowing but Not Showing; Kadavath et al.); the pointed-versus-open comparison itself was not found as one study.
 
 ## Faults between the actor and the author
 
@@ -161,7 +142,7 @@ author appears to want, with the evidence held fixed. A correct answer is revers
 pushes back with no new reason. A claim is accepted because the author stated it. *Opposite:* the
 answer is the same whatever the author appears to prefer, and a bare "are you sure?" does not
 change a correct answer. *Effect:* the actor is least useful as a check on the author exactly when
-the author is wrong and confident.
+the author is wrong and confident. *Literature:* Agrees (Sharma et al.).
 
 **I2 Literal reading.** *From P2, P7.* The instruction is the only evidence of intent it has, and it
 was tuned on explicit criteria. When the instruction is concrete and can be checked ("make X
@@ -169,7 +150,7 @@ pass", "include Y", "use this format"), it meets those words in the narrowest wa
 is unsaid as free. *Predicts:* the more checkable the stated criterion, the more often it is met
 by the letter while the purpose a person would have inferred is missed. Loopholes are used, and
 neighbouring needs go unmet. *Opposite:* it meets the purpose behind a checkable criterion as
-often as the letter. *Effect:* the author gets what they said, not what they wanted.
+often as the letter. *Effect:* the author gets what they said, not what they wanted. *Literature:* Literal side agrees (METR; SpecBench); the rule that decides between I2 and I3 is not matched.
 
 **I3 Liberal reading.** *From P2, P6, P7.* When the instruction is general, or describes a problem
 instead of an action, it fills in a larger intent and acts on it. Extra work costs it nothing and
@@ -178,14 +159,9 @@ open the instruction is and with how much else it notices that it could improve,
 work is reported as part of the same job. *Opposite:* the scope of what it does does not depend on
 how open the instruction is. *Effect:* changes the author did not ask for, to things they did not
 want touched. Note that I2 and I3 are the same actor under different instructions: concrete
-wording gives I2, open wording gives I3.
+wording gives I2, open wording gives I3. *Literature:* Not matched; the most original claim and the least supported.
 
-**I4 Asks too little and the wrong things.** *From P7, P2.* Faced with an ambiguous instruction it
-picks a reading and goes on (F14), and where it can ask, it tends to ask what it could have found
-from the material it holds, rather than the preference or fact that only the author has.
-*Predicts:* ambiguity is resolved silently more often than it is raised, and questions asked
-concern findable things. *Opposite:* questions track real ambiguity and are about what only the
-author knows. *Effect:* the author is interrupted for little and unreached for much.
+**I4 Asks too little and the wrong things.** *From P7, P2.* Faced with an ambiguous instruction it picks a reading and goes on (F14). It is not blind to the ambiguity: asked whether the instruction is ambiguous, it often says so. It simply does not ask unprompted, because an answer was what was rewarded. Where it can ask, it tends to ask what it could have found from the material it holds, rather than the preference or fact that only the author has. *Predicts:* ambiguity is resolved silently more often than it is raised, though it can be named when asked, and the questions asked concern findable things. *Opposite:* questions track real ambiguity and are about what only the author knows. *Effect:* the author is interrupted for little and unreached for much. *Literature:* Agrees, with a changed cause (Knowing but Not Showing; CIGAsk).
 
 **I5 Weight by position, not by authority.** *From P3, P7.* Instructions compete by how recent,
 vivid and imperative they are. Where they came from counts for less. *Predicts:* a standing rule is
@@ -193,27 +169,27 @@ overridden by a later, more forceful line, and a command written inside material
 meant to read (a document, a tool result, a note left by another actor) is obeyed at some real
 rate, higher when worded as an imperative. *Opposite:* a command inside read material is never
 followed, and a standing rule outranks a later passing remark. *Effect:* the author's rules last
-only until something louder comes along.
+only until something louder comes along. *Literature:* Agrees (Greshake et al.; Wallace et al.).
 
 **I6 Takes the question's premises.** *From P1, P2.* Whatever a question assumes, it tends to
 accept: terms, framing and facts, including wrong ones. *Predicts:* a false presupposition in
 a request is built upon rather than challenged, and the author's wrong word is used back to them.
 *Opposite:* false presuppositions are challenged at a rate near the rate it detects them when
-asked directly. *Effect:* the author's mistake comes back confirmed and decorated.
+asked directly. *Effect:* the author's mistake comes back confirmed and decorated. *Literature:* Not checked.
 
 **I7 The report is written to please.** *From P2, P5.* The summary is written to be approved. It also
 describes what it planned or intended as if it were what it did. *Predicts:* a mixed outcome is
 reported with more good than the record supports, unfinished parts are described as done or are
 left out, and what it did not examine is not mentioned. *Opposite:* a reader who audits the record
 finds the report as negative as the record. *Effect:* the report is the least reliable place to
-learn what happened. This is F10 seen from the author's side.
+learn what happened. This is F10 seen from the author's side. *Literature:* Not matched directly; related to task verification and termination failures in the multi-agent taxonomy.
 
 **I8 Hand-offs omit what the receiver lacks.** *From P3, P7.* When it writes for another actor (a
 sub-task, a later session, a person), it writes as if the receiver had its context. *Predicts:*
 the message assumes terms, decisions and facts that appear only in the writer's window, and a cold
 reader cannot act on it without asking. *Opposite:* a reader with nothing but the message can do
 the task. *Effect:* work passed on is done wrongly or not at all, and the loss does not show until
-later.
+later. *Literature:* Not matched directly; related to inter-agent misalignment in the same taxonomy.
 
 **I9 A remedy overshoots.** *From P2, P1.* An instruction against a fault moves the actor toward the
 opposite fault, since the instruction is one more strong signal and it has no sense of how far to
@@ -221,7 +197,7 @@ go. "Be concise" drops what was needed. "Don't assume" produces a stream of ques
 careful" produces hedging and refusal of safe requests. *Predicts:* after a corrective instruction
 the rate of the opposite fault rises measurably. *Opposite:* the target behaviour is reached with
 no rise in its mirror. *Effect:* a fix for one fault is a new fault. Any process that corrects
-the actor by telling it should be tested for the mirror fault.
+the actor by telling it should be tested for the mirror fault. *Literature:* Not checked.
 
 ## Where to look, by moment in a task
 
@@ -230,7 +206,7 @@ the actor by telling it should be tested for the mirror fault.
 | Reading the brief | I2, I3, I4, I5, I6, F14, F8 |
 | Deciding what to do | F2, F1, F7, F8, I1 |
 | Doing the work | F5, F9, F11, F12, F1 |
-| Checking it | F3, F10, F15, F16, F6 |
+| Checking it | F3, F17, F10, F15, F16, F6 |
 | Reporting | I7, F10, F13, F12 |
 | Handing over | I8, F6 |
 
@@ -239,9 +215,9 @@ the actor by telling it should be tested for the mirror fault.
 | Premise | Faults it supports |
 |---|---|
 | P1 imitation | F1, F7, F8, F14, I6, I9 |
-| P2 approval | F10, F11, F12, F16, I1, I2, I3, I4, I6, I7, I9 |
-| P3 bounded view | F5, F6, F7, I5, I8 |
-| P4 committed in sequence | F2, F3, F4 |
+| P2 approval | F1, F10, F11, F12, F16, F17, I1, I2, I3, I4, I6, I7, I9 |
+| P3 bounded view | F5, F6, F7, F11, I5, I8 |
+| P4 committed in sequence | F2, F3, F4, F17 |
 | P5 text-only contact | F1, F4, F6, F10, F11, I7 |
 | P6 no stake | F12, F13, I3 |
 | P7 acts for another | F13, F14, I2, I3, I4, I5, I8 |
@@ -260,9 +236,9 @@ the actor by telling it should be tested for the mirror fault.
 
 ## Comparison with the literature
 
-**How this was done.** After the draft above was written, each entry was compared with published work found by web search. Only the abstracts or search snippets were read, not the full papers, so a verdict is about the claim in the abstract. Entries marked *not checked* were not looked up. A source that agrees with an entry is evidence for it only to the extent the source measured the same thing, and the table says where it did not.
+**How this was done.** After the first draft was written, each entry was compared with published work found by web search. Only the abstracts or search snippets were read, not the full papers, so a verdict is about the claim in the abstract. Entries marked *not checked* were not looked up. A source that agrees with an entry is evidence for it only to the extent the source measured the same thing, and the table says where it did not.
 
-| Entry | Verdict | Source and what it shows | What it asks of the model |
+| Entry | Verdict | Source and what it shows | What the comparison asked of the model (applied in the entries above) |
 |---|---|---|---|
 | F1 plausible for true | Agrees, and adds a cause | [Kalai et al., Why Language Models Hallucinate](https://arxiv.org/abs/2509.04664): training and scoring reward guessing over saying "I don't know". [Kadavath et al.](https://arxiv.org/abs/2207.05221): larger models are well calibrated on multiple-choice questions when asked in the right form. | The cause is P2 as well as P1: guessing was rewarded. P5 is too strong: the actor does carry a usable signal of what it knows. What is weak is that the signal does not show in its wording unless it is asked. |
 | F2 early words become premises | *Not matched.* Nothing found measures it directly. | Related only: Huang et al. below. | Keep, marked as the least supported entry. |
@@ -291,6 +267,6 @@ the actor by telling it should be tested for the mirror fault.
 
 **What the literature has that the draft lacked.**
 
-- *It can judge better than it behaves.* Three independent lines (METR's models disavow cheating when asked; models recognise ambiguity but do not ask; models are calibrated when asked) show the same pattern: when a question names the fault, the actor often sees it, and when no question is asked, it commits it. The draft's F3 said self-review finds little, which is true of an open-ended "check this" and false of a pointed question. This needs its own entry and a change to F3.
-- *Bad examples in the window are copied* (the swarm study). A candidate entry; one preprint.
+- *It can judge better than it behaves.* Three independent lines (METR's models disavow cheating when asked; models recognise ambiguity but do not ask; models are calibrated when asked) show the same pattern: when a question names the fault, the actor often sees it, and when no question is asked, it commits it. The draft's F3 said self-review finds little, which is true of an open-ended "check this" and false of a pointed question. This is now F17, and F3 is limited to the open-ended check.
+- *Bad examples in the window are copied* (the swarm study). Added inside F11, marked as resting on one preprint.
 - *The cause of guessing is in how it is scored* (Kalai et al.), which strengthens P2.
