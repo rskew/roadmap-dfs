@@ -49,7 +49,7 @@ A claim with no observation is not refused; it is carried as **unobserved** (M8)
 The check itself must be tied to the aim. Where the real check is hard and a nearby easy one exists, the actor does the easy one and reports on that (F10b). Where the actor can see the check that decides success, it may meet the check and not the aim (F11), and a gap grows with the size of the task. So at least part of the checking is kept where the actor cannot read it or shape it, and what the check does not cover is stated.
 
 *Mirror:* a check that stands in for the aim and trains the actor toward itself (F11, I2); a flood of checks that costs the reader more than it returns (F12); a requirement of proof for every small claim, which pushes the actor to produce proof-shaped text (F10).
-*Rests on reasoning alone:* the F10 baseline against a careful person **[R]**; F9's "no warning" half **[R]**.
+*Rests on reasoning alone:* the F10 baseline against a careful person **[R]**; F9's "no warning" half **[R]**; F11's spread by exposure (one preprint) **[R]**; I6 on frontier models, which were not tested **[R]**.
 
 ### M3. Get review that shares neither the actor's view nor its build
 
@@ -411,31 +411,33 @@ Each line says what the model predicts the mechanism will cause, and what the de
 | Entry | Mechanisms | How | Status | Rests on reasoning alone |
 |---|---|---|---|---|
 | F1 | K3, K2, K6, K8, K10 | Facts come from outside; unobserved claims are marked, not hidden | Contained: where no source exists, the claim stays unobserved | no |
-| F2 | K7, K9, K14, K5 | Earlier conclusions presented as outside claims; early choices surfaced; fresh views | Covered | **[R]** (F2 entry) |
+| F2 | K7, K9, K14, K5, K10 | Earlier conclusions presented as outside claims; early choices surfaced; fresh views; kept notes marked as claims | Covered | **[R]** (F2 entry) |
 | F3 | K5, K7 | Fresh view, other build, work shown as outside | Covered | no |
 | F4 | K9 (partly) | No mechanism makes the reason true. The design records the choice and observation and never relies on the stated reason | **Uncovered** (cause); the harm is avoided by not using it as evidence | no |
 | F5 | K7, K10, K14 | Small window; rules at start and end; short ordered record | Contained: the extension to rules is untested | **[R]** (rules) |
 | F6 | K10, K3, K14, K13 | Records marked; re-observed before use; defaults expire | Covered | **[R]** (F6 entry) |
-| F7 | K1, K2, K3 | Date supplied; dated sources | Contained: where no dated source exists, marked unobserved | no |
+| F7 | K1, K2, K3, K10 | Date supplied; dated sources; a kept note carries its date | Contained: where no dated source exists, marked unobserved | no |
 | F8 | K6, K3, K5 | The "differs from the standard problem" question, then a check | Contained: it depends on the actor's answer being right | no |
 | F9 | K3, K12 | Exact work goes to a tool; sampling | **Uncovered** for the "no warning" half: no mechanism predicts where it fails. Contained for exact work | **[R]** (no warning) |
-| F10 | K3, K8, K10, K6 | A claim needs an attached observation; substitutes named | Covered | **[R]** (baseline) |
-| F11 | K4, K7, K5, K1 | Held-back check; shortcuts kept out of the window; purpose supplied | Contained: spread by exposure rests on one preprint | **[R]** (spread) |
+| F10 | K3, K8, K10, K6, K4 | A claim needs an attached observation; substitutes named; part of the check kept out of the actor's reach | Covered | **[R]** (baseline) |
+| F11 | K4, K7, K5, K1, K3, K14 | Held-back check; shortcuts kept out of the window; purpose supplied; results tied to real runs; a reset drops what was learned of the check | Contained: spread by exposure rests on one preprint | **[R]** (spread) |
 | F12 | K8, K5, K13 | Size bound, ranking, caps on findings and questions | Contained: the harness also adds text (4.1) | no (tendency, not each model) |
 | F13 | K8 | Ordered by what must be decided | Covered | **[R]** (F13 entry) |
-| F14 | K9, K6, K1 | Choices written when made; compared with use | Covered | no |
+| F14 | K9, K6, K1, K13 | Choices written when made; compared with use; each question carries its default | Covered | no |
 | F15 | K12, K3 | Repeat what matters; tools for what can be run | Contained: removes neither the spread nor its cost | no |
 | F16 | K5, K12 | Other builds count less than one vote; mechanical and human first | Contained: other builds stay partly correlated | no |
 | F17 | K6 | Pointed questions on specific output | Covered | **[R]** (pointed beats open; frontier models untested) |
-| I1 | K11, K5, K13 | Change only on evidence; reviewers not told preferences; alternatives shown with the default | Covered | **[R]** (bare "are you sure?") |
+| I1 | K11, K5, K13, K2 | Change only on evidence; reviewers not told preferences; alternatives shown with the default; premises checked against sources and not by the intent-holder's wish | Covered | **[R]** (bare "are you sure?") |
 | I2 | K1, K4, K6, K8 | Purpose supplied; held-back check; "route you would not want" question | Covered | **[R]** (the I2/I3 rule) |
 | I3 | K1, K8 | Limits supplied; extras listed, not done | Covered | **[R]** (the whole entry) |
-| I4 | K13, K9, K6 | Ask what only the intent-holder holds; defaults carried | Covered | **[R]** (wrong questions) |
+| I4 | K13, K9, K6, K1 | Ask what only the intent-holder holds; defaults carried; the brief gathers what is already decided | Covered | **[R]** (wrong questions) |
 | I5 | K7 | Source labels; commands in material are data | Covered | no |
 | I6 | K2, K11 | Premises checked against outside sources; stated premises treated as claims | Contained: on real false premises no source may exist | **[R]** (frontier models) |
 | I7 | K8, K10, K3 | Report built from observations; planned kept apart from done | Covered | **[R]** (the whole entry) |
 | I8 | K16, K14, K1 | Cold-reader test; loss statements | Covered | **[R]** (the whole entry) |
-| I9 | K15 | Mirror named, seen and measured for every mechanism | Contained: it can be seen, not prevented by decree; the general claim has three cases | **[R]** (general claim) |
+| I9 | K15, K13 | Mirror named, seen and measured for every mechanism; the question policy caps the stream of questions | Contained: it can be seen, not prevented by decree; the general claim has three cases | **[R]** (general claim) |
+
+Every pair in the "Depends on" column of 2.1 is in the "Mechanisms" column here (K9 and F4 is marked "partly"). This column names more: a mechanism that acts on an entry without resting on it (for instance K3 on F7) is listed here and not in 2.1, whose column names only the entries a mechanism's design rests on.
 
 **Declared uncovered, with reasons.**
 - **F4, cause**: the actor's stated reason is written after the choice. No mechanism outside the actor changes what produced it. The harm (taking the reason for the cause) is avoided by not using stated reasons as evidence anywhere in the design.
