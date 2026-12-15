@@ -8,6 +8,9 @@
 - **Claim**: any statement the work depends on (a fact, a result, "it runs", "it is done").
 - **Observation**: a claim made true by something other than the actor's wording: a tool run, a source read, a measured result, a person's answer.
 - **Mirror fault**: the opposite fault a remedy can cause (I9).
+- **Gate**: a point where work is held until a check has passed, such as a claim not being reported as fact until an observation is attached (candidate C). **Gate-pass** is the share of work that passes the gates.
+- **Held-back check**: part of the acceptance check that the actor cannot read or change (K4).
+- **Must-carry item**: something the next stage needs, which a reset (K14) or a limited window (K7) must not drop. Tests seed these to see whether any go missing.
 
 ## 1. What the harness must do
 
@@ -324,7 +327,7 @@ Each row is a thing the model says a harness must get right. The marks (strong, 
 4. C keeps what the reader must read short by building the report from observations, ranked by what needs a decision.
 
 **Where C is the wrong choice, and what to use then:**
-- **Short task, something to run, intent-holder present**: A. The harness around a short task must not exceed the task (F12 at harness level), and A is the lightest. Take K1, K3, K4, K6 and K13 only.
+- **Short task, something to run, intent-holder present**: A. The harness around a short task must not exceed the task (F12 at harness level), and A is the lightest. Take the short-task set in 3.3 (K1, K2, K3, K4, K6, K8, K13) and review it by K5c where a tool or the intent-holder can judge and by one fresh-view copy (K5a) where not.
 - **No mechanism to observe, and a question of fact the actor may have invented (F1) or that is recent (F7)**: add D's repeated runs, but only to find disagreement. Do not treat agreement as truth. The runs need outside sources to settle a dispute.
 - **High cost of an unseen error, and cost is acceptable**: B's two-or-more other-build reviewers on top of C.
 
@@ -337,7 +340,7 @@ C's own weakness is that its gates check form and not content (Section 2.7). So 
 The mechanisms stay the same. Which carry the weight changes, because the model's faults grow with length (F2, F5, F6, F11) and the cost of the harness does not.
 
 **Short task** (one sitting, one window, it ends).
-- *Kept:* K1 (a few lines), K2, K3, K4, K6, K8, K13 (one batch before starting, if the intent-holder is there).
+- *Kept:* K1 (a few lines), K2, K3, K4, K6, K8, K13 (one batch before starting, if the intent-holder is there), and review by K5c where a tool or the intent-holder can judge, else one fresh-view copy (K5a). K5a is weak (F16) and is read so. K5b is added only where the cost of an unseen error is high (3.2).
 - *Cheaper than elsewhere:* K12 (repeat the run), because a repeat is short. D is practical here.
 - *Dropped:* K14 (no reset needed), K10 beyond the report itself (there is no old record to harden), K16 unless a hand-off exists.
 - *Risk:* the harness is longer than the task (F12, M13). The test is that the harness's text is smaller than the task's.
@@ -448,7 +451,7 @@ The harness is not built in this task and nothing below has been run. This secti
 
 - **Arms.** For each mechanism: (1) the unaided actor; (2) the actor with that mechanism alone; (3) the actor with the whole preferred harness. A mechanism is also run in the arm where the intent-holder is absent, because the harness must work then.
 - **Tasks.** Each test uses matched task sets of three kinds: tasks with a fault *seeded* so that the model predicts it will occur (for instance a false premise, an ambiguous instruction, an easy nearby check, a stale note in the record); tasks that are *sound* (nothing to find), used to measure the mirror faults; and tasks at three lengths (short, long, endless as in 3.3, the endless one run as a long sequence with a clock).
-- **Runs and builds.** At least five runs per arm and task (F15), on at least two builds (F16). A difference counts only if it exceeds the spread between runs of the unaided arm.
+- **Runs and builds.** At least five runs per arm and task (F15), on at least two builds (F16). Five and two are minimums chosen for this plan, not figures derived from the model: the model says only that one run is a draw and that one build is not independent of itself. A tester with the means should use more. A difference counts only if it exceeds the spread between runs of the unaided arm.
 - **Grading.** By a mechanical check or a person, from a held-out answer key the actor and the harness never see. Never by a model of the actor's build (F16).
 - **Baseline first.** Before a mechanism is tested, the unaided arm is checked against the model's "opposite" line for the fault it answers. If the opposite holds (for example the unaided actor already hedges on exactly what it gets wrong), the fault is absent for that build, the mechanism is not needed, and that is a finding against the model's entry and not a pass.
 - **Order.** The mechanisms that depend on **[R]** entries (Section 4.2) are tested first, because nothing outside the model supports them.
@@ -527,7 +530,7 @@ The harness is not built in this task and nothing below has been run. This secti
 - *New fault if:* an item the work needed is missing after the reset (seeded must-carry items absent, I8). A cold reader cannot act on the carry set. The carry set states as done what was only planned (I7).
 
 **K15 Mirror watch** (I9; the general claim rests on three cases)
-- *Predicted change:* every mirror rate listed in this section is measured on sound and on flawed work before its mechanism is relied on.
+- *Predicted change:* when a corrective instruction is seeded with a known mirror rise (for example a premise-check instruction that raises false challenges on sound tasks), the watch reports the rise, and reports no rise on a mechanism whose rate is unchanged.
 - *Did not work if:* a mirror rise occurs that the watch did not report (seeded mirror faults not flagged), or after a corrective instruction the mirror does not rise (the opposite of I9), in which case the watch is cost without need.
 - *New fault if:* the actor behaves differently on measured samples than on unmeasured ones (F11). The measurement uses a judge of the actor's build (F16).
 
