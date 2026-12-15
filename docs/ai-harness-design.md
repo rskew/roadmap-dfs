@@ -366,3 +366,76 @@ The question policy (K13) gives three cases, depending on how long the silence l
 - **The intent-holder is another actor.** Its answer is recorded as a claim from an actor, with the same marks (K10). It has the faults of any actor (P8), and its agreement with the first is not an independent check (F16). So an answer that decides something costly is observed, or confirmed by a person, before it is relied on.
 
 In none of these cases does the harness take the majority of several runs (D) as an answer on intent: the runs share dispositions (P8), and the fact only the intent-holder has is not in them.
+
+## 4. The preferred design checked against the model
+
+The preferred design is C's spine with B's other-build review and K6 for what mechanics cannot judge (Section 3.2). Here every mechanism is read against the model's entries to find the faults it adds, as the Goal asks. Then every entry is mapped to the mechanisms that answer it, or declared uncovered.
+
+### 4.1 Faults each mechanism adds, and the answer
+
+Each line says what the model predicts the mechanism will cause, and what the design does about it. An answer is a design change, and the test that would show it failed is in Section 5.
+
+| Mechanism | Fault it adds (entry) | Answer in the design |
+|---|---|---|
+| K1 brief | The brief is early text that later text is built to fit (F2). A brief drafted by an actor carries that actor's liberal reading (I3). A bare "yes" from the intent-holder confirms it (I1). It adds bulk (F5, F12). | Items the intent-holder did not state are marked *derived*, and a derived item is a claim and not a premise. The brief has a size limit. The intent-holder confirms by choosing between readings and not by approving a text. |
+| K2 premise check | False challenges to sound premises (I9, 57% in one study). A source can itself be stale or wrong (F7, F6). | A challenge must name a source and its date. A challenge with no source is a question, not a ruling. |
+| K3 grounding | An easy nearby check is run and reported (F10b). The log grows past what anyone reads (F12). | The report says which check ran and what it does not cover. The log is summarised by a program, and the raw log is kept. K4 holds part of the acceptance back. |
+| K4 held-back check | The actor fails on a check it cannot see, so it learns the check from the failures (F11 exposure). The check may encode the letter of the aim (I2). | Failures are reported by class and not by content. The held-back set is rotated. K5 judges the aim and not only the check. |
+| K5 review | False findings (I9). Bulk (F12). A reviewer shown a cheat in the work may adopt it (F11). Reviewers agree with each other and are read as many votes (F16). | A finding must carry an observation or a quoted passage. Findings are capped and ranked. Reviewers of one family count as one vote. |
+| K6 pointed questions | A leading question finds a fault that is not there (I1, I6, I9). The actor's answer is a plausible guess (F1). A stream of questions (I9). | Each question comes from a short fixed list tied to one fault kind. An answer is checked by K3 and not taken. The false-alarm rate is measured on sound work (K15). |
+| K7 window shaping | Leaving out what the actor needs (I8). Repeating rules at the start and end may make the rule outweigh the task (I5, mirror form). Treating commands in material as data makes the actor ignore material it was meant to follow (I9). Labels are bulk. | The brief says which sources are instructions. Rules are repeated only where the step touches them. The label scheme is short. |
+| K8 output limits | A size cap drops needed content (I9). Ordering hides routine items that matter (F13). A scope fence is met by the letter and the adjacent need is hidden (I2). A report built from the log inherits the log's gaps (I7). | The cap is on form, not content; a "not examined" list is derived from the brief's items that have no observation. Extras are listed in a separate suggestions list, not dropped. |
+| K9 choice log | A stream of assumptions (I9, F12). Written afterwards, the log is a story (F4). A model checking it against the work has F3's weakness. | Each entry is written before the next action. It is ranked by cost of undoing. The check against the work is by another build, and for the mechanical part by a program that diffs what the work uses. |
+| K10 marked record | The label itself is a claim: the actor can label an unobserved claim *observed* (F1, F10). A staleness condition is invented plausibly (F1). Labels are bulk. | *Observed* is set only by the gate that holds a real observation. All else defaults to *claimed*. Staleness is set by kind of claim, not by the actor. |
+| K11 pushback rule | A stubborn actor that ignores a right correction (I9). "New evidence" supplied as assertion. | Evidence means an observation or a dated source (M2). A bare assertion is not evidence. A correction with evidence is accepted at once and recorded. |
+| K12 repeat and compare | Same-build repeats agree on shared error and are read as confirmation (F16). Cost. | Agreement of same-build runs is not counted. Used only on results that matter. |
+| K13 question policy | Too few questions (I4) or a stream (I9). The actor's proposed default anchors the intent-holder's answer (I1, from the other side). The queue ages and its defaults harden (F6). | The queue is ranked and capped. A question shows the alternatives and not only the default. A default has an expiry, after which it is raised again. |
+| K14 reset and carry | Context the work needed is dropped (I8). The carry set is written to please (I7) and hardens (F6). | The loss statement lists what was dropped. The carry set follows K10. K16 is run on it. |
+| K15 mirror watch | The measure is learned by the actor (F11). The judges of "mirror" are models of one family (F16). | Measured on a sample the actor does not see, by a mechanical count where one exists. |
+| K16 cold-reader test | A cold reader of the same build says "clear" (F3, I1). | The reader is asked to *act* on the message and the result is compared with intent, not asked to rate it. |
+
+**Faults of the harness as a whole.** These are not about one mechanism, and each is predicted by the model.
+- **More text for everyone** (F12, F5). The harness adds a brief, logs, labels, questions, findings and reports. The test is whether the reader's cost of checking has fallen or risen (Section 5, H1).
+- **More strong signals competing with the task** (I5, I9). Each rule the harness gives the actor is one. The preference for mechanism over instruction (K15) limits this and does not remove it.
+- **The gates become the aim** (F11, F10). An actor tuned to pass them may meet them and miss the purpose. K4 and K5 judging the aim are the guard. The reader may also take "the harness passed" as the strong label that F3 says carries little. The report says what was and was not checked, so the label cannot stand alone.
+- **Model-based parts share the same faults** (P8, F16). The brief, the reviewers, the question-askers and the cold reader are actors. Where they are the same build as the producer they share its weak spots.
+- **The harness's own record can harden** (F6). Its records of what the actor did are claims by the actor until observed.
+
+### 4.2 Coverage of every entry
+
+*Covered* means a mechanism acts on the cause or the effect. *Contained* means it reduces the effect and does not remove it, and the residue is marked in the output. *Uncovered* means no mechanism acts on it, and the reason is given.
+
+| Entry | Mechanisms | How | Status | Rests on reasoning alone |
+|---|---|---|---|---|
+| F1 | K3, K2, K6, K8, K10 | Facts come from outside; unobserved claims are marked, not hidden | Contained: where no source exists, the claim stays unobserved | no |
+| F2 | K7, K9, K14, K5 | Earlier conclusions presented as outside claims; early choices surfaced; fresh views | Covered | **[R]** (F2 entry) |
+| F3 | K5, K7 | Fresh view, other build, work shown as outside | Covered | no |
+| F4 | K9 (partly) | No mechanism makes the reason true. The design records the choice and observation and never relies on the stated reason | **Uncovered** (cause); the harm is avoided by not using it as evidence | no |
+| F5 | K7, K10, K14 | Small window; rules at start and end; short ordered record | Contained: the extension to rules is untested | **[R]** (rules) |
+| F6 | K10, K3, K14, K13 | Records marked; re-observed before use; defaults expire | Covered | **[R]** (F6 entry) |
+| F7 | K1, K2, K3 | Date supplied; dated sources | Contained: where no dated source exists, marked unobserved | no |
+| F8 | K6, K3, K5 | The "differs from the standard problem" question, then a check | Contained: it depends on the actor's answer being right | no |
+| F9 | K3, K12 | Exact work goes to a tool; sampling | **Uncovered** for the "no warning" half: no mechanism predicts where it fails. Contained for exact work | **[R]** (no warning) |
+| F10 | K3, K8, K10, K6 | A claim needs an attached observation; substitutes named | Covered | **[R]** (baseline) |
+| F11 | K4, K7, K5, K1 | Held-back check; shortcuts kept out of the window; purpose supplied | Contained: spread by exposure rests on one preprint | **[R]** (spread) |
+| F12 | K8, K5, K13 | Size bound, ranking, caps on findings and questions | Contained: the harness also adds text (4.1) | no (tendency, not each model) |
+| F13 | K8 | Ordered by what must be decided | Covered | **[R]** (F13 entry) |
+| F14 | K9, K6, K1 | Choices written when made; compared with use | Covered | no |
+| F15 | K12, K3 | Repeat what matters; tools for what can be run | Contained: removes neither the spread nor its cost | no |
+| F16 | K5, K12 | Other builds count less than one vote; mechanical and human first | Contained: other builds stay partly correlated | no |
+| F17 | K6 | Pointed questions on specific output | Covered | **[R]** (pointed beats open; frontier models untested) |
+| I1 | K11, K5, K13 | Change only on evidence; reviewers not told preferences; alternatives shown with the default | Covered | **[R]** (bare "are you sure?") |
+| I2 | K1, K4, K6, K8 | Purpose supplied; held-back check; "route you would not want" question | Covered | **[R]** (the I2/I3 rule) |
+| I3 | K1, K8 | Limits supplied; extras listed, not done | Covered | **[R]** (the whole entry) |
+| I4 | K13, K9, K6 | Ask what only the intent-holder holds; defaults carried | Covered | **[R]** (wrong questions) |
+| I5 | K7 | Source labels; commands in material are data | Covered | no |
+| I6 | K2, K11 | Premises checked against outside sources; stated premises treated as claims | Contained: on real false premises no source may exist | **[R]** (frontier models) |
+| I7 | K8, K10, K3 | Report built from observations; planned kept apart from done | Covered | **[R]** (the whole entry) |
+| I8 | K16, K14, K1 | Cold-reader test; loss statements | Covered | **[R]** (the whole entry) |
+| I9 | K15 | Mirror named, seen and measured for every mechanism | Contained: it can be seen, not prevented by decree; the general claim has three cases | **[R]** (general claim) |
+
+**Declared uncovered, with reasons.**
+- **F4, cause**: the actor's stated reason is written after the choice. No mechanism outside the actor changes what produced it. The harm (taking the reason for the cause) is avoided by not using stated reasons as evidence anywhere in the design.
+- **F9, "no warning"**: nothing in tone or apparent difficulty says where an actor will fail an easy thing. The design cannot predict it. It routes exact work to tools and samples the rest, which contains the effect and leaves the cause.
+
+**Where mechanisms depend on reasoning-alone entries.** K1 (I3, I2/I3 rule), K8 (F13, I3, I7), K10 (F6, I7), K14 (F2, F6, I8), K16 (I8), K13 (I4 wrong-questions half), K11 (I1 bare "are you sure?"), K6 (pointed beats open), K7 (F5 extended to rules, F11 spread), K3 (F10 baseline, F9 no-warning) and K15 (I9 general claim). Section 5 tests these predictions first because nothing outside the model supports them.
