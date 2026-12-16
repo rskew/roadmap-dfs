@@ -1293,15 +1293,32 @@ class Chain(unittest.TestCase):
         self.assertEqual(list((self.root / ".git").glob("worktrees/*/rebase-*")), [])
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
 
-    def test_a_conflicting_rebase_whose_abort_fails_reopens_the_item_with_a_node_saying_so(self):
+    FAIL_REBASE_ABORT = ("lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
+                         "if a[:2] == ('rebase', '--abort') else real(*a, **k)")
+    FAIL_REBASE_ABORT_AND_QUIT = ("lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
+                                  "if a[:2] in (('rebase', '--abort'), ('rebase', '--quit')) else real(*a, **k)")
+
+    def test_a_conflicting_rebase_whose_abort_fails_is_cleared_another_way_and_the_node_survives(self):
         self.conflicting_main()
-        r = self.merge_with_patched_git(
-            "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
-            "if a[:2] == ('rebase', '--abort') else real(*a, **k)")
+        r = self.merge_with_patched_git(self.FAIL_REBASE_ABORT)
         self.assertEqual(r.stdout.strip(), "conflict", r.stdout + r.stderr)
-        self.assertIn("Abort the rebase of dfs/W1 that git would not abort", (self.wt / ".dfs/items/W1.md").read_text())
-        self.assertIn("cannot abort", (self.wt / ".dfs/items/W1.md").read_text())
-        self.assertNotIn("W1.1: the step", self.git("log", "--format=%s", self.git("symbolic-ref", "--short", "HEAD")))
+        self.assertEqual(list((self.root / ".git").glob("worktrees/*/rebase-*")), [])
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
+        self.assertEqual(self.git("status", "--porcelain", cwd=self.wt), "")
+        self.assertIn("Rebase dfs/W1 onto", self.git("show", "dfs/W1:.dfs/items/W1.md"))
+
+    def test_a_rebase_nothing_clears_is_a_raise_and_the_branch_is_left_as_it_was(self):
+        self.conflicting_main()
+        before = self.git("rev-parse", "dfs/W1")
+        r = self.merge_with_patched_git(self.FAIL_REBASE_ABORT_AND_QUIT)
+        self.assertEqual(r.stdout.strip(), "refused", r.stdout + r.stderr)
+        self.assertTrue(list((self.root / ".git").glob("worktrees/*/rebase-*")))
+        self.assertIn("cannot abort", self.log("raise")[0]["body"])
+        # the abort the raise asks for leaves the branch as it was: nothing was committed on the stopped rebase
+        self.git("rebase", "--abort", cwd=self.wt)
+        self.assertEqual(self.git("rev-parse", "dfs/W1"), before)
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
+        self.assertEqual(self.git("log", "--format=%s", "-1", "dfs/W1"), "W1.9: the branch edits app")
 
     def test_a_conflicting_merge_whose_abort_fails_is_a_raise_not_a_silent_unfinished_merge(self):
         self.conflicting_main()
