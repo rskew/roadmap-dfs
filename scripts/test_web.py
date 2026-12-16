@@ -471,6 +471,25 @@ class Web(unittest.TestCase):
         return self.call(method, "/artefact-state/" + page, None if body is None else json.dumps(body),
                          ctype="text/plain", headers=headers)
 
+    def test_an_answer_page_reaches_its_state_by_an_address_relative_to_itself(self):
+        # The template builds `'../artefact-state/' + <its file name>`; a page made when it said `'/artefact-state/'` is
+        # served saying the relative one. Both resolve to the sibling route under any prefix.
+        from urllib.parse import urljoin
+        template = (HERE.parent / "templates" / "_TEMPLATE_ANSWER.html").read_text()
+        self.assertIn("'../artefact-state/' + location.pathname", template)
+        self.assertNotIn("'/artefact-state/'", template)
+        d = self.root / ".dfs" / "artefacts"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "old.html").write_text("<script>var API = ok ? '/artefact-state/' + location.pathname.split('/').pop() : '';</script>")
+        (d / "new.html").write_text("<script>var API = ok ? " + "'../artefact-state/' + location.pathname.split('/').pop() : '';</script>")
+        for name in ("old.html", "new.html"):
+            page = self.call("GET", "/artefacts/" + name)[1].decode()
+            self.assertIn("'../artefact-state/' + location.pathname", page, name)
+            self.assertNotIn("'/artefact-state/'", page, name)
+        for prefix in ("/", "/dfs/"):
+            self.assertEqual(urljoin(prefix + "artefacts/old.html", "../artefact-state/old.html"), prefix + "artefact-state/old.html")
+        self.assertEqual(self.page_call("GET", "old.html")[0], 200)
+
     def test_a_page_may_reach_only_its_own_state_and_is_served_with_the_right_to(self):
         self.put_artefact()
         csp = self.call("GET", "/artefacts/0a1b2c.html")[2].getheader("Content-Security-Policy")

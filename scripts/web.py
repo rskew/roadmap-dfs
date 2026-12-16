@@ -354,6 +354,7 @@ def segment(path, prefix, pattern, what):
 # keeps what the reader left on it and, from the page the raise names, records the answer. Every
 # `/api` write still needs JSON from this server's own origin, and a sandboxed page has neither
 # (JSON asks a preflight this server never grants; its origin is `null`).
+OLD_STATE_URL = b"'/artefact-state/' + location.pathname"      # how the template once built its address
 ART_CSP = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
            "style-src 'unsafe-inline'; img-src data: 'self'; font-src data:; connect-src 'self'")
 
@@ -1460,7 +1461,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused("no such artefact", 404)
         # a browser will not draw a pdf in a sandbox, so a pdf is handed over to open in the phone's own viewer
         down = [("Content-Disposition", 'attachment; filename="%s"' % name)] if p.suffix.lower() == ".pdf" else []
-        return self.send(200, p.read_bytes(), ctype, validate=True,
+        body = p.read_bytes()
+        if p.suffix.lower() == ".html":
+            # Pages made from the template before it went relative post to a path from the root, which an app that
+            # mounts this one under a prefix does not pass on: say the same thing relative to the page (artefacts/<name>).
+            body = body.replace(OLD_STATE_URL, b"'../artefact-state/' + location.pathname")
+        return self.send(200, body, ctype, validate=True,
                          extra=[("Content-Security-Policy", ART_CSP)] + down)
 
     def same_origin(self):
