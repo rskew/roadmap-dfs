@@ -1,0 +1,246 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Writes through a mounting proxy: pass the outer Host on</title>
+<style>
+  body { margin: 0; padding: 16px; background: #fbfaf7; color: #1a1a1a;
+         font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 720px; }
+  p, li, h1, h2, h3, .box, .legend { overflow-wrap: break-word; }
+  @media (min-width: 720px) { body { padding: 28px 32px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 6px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .tabs button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333; border-radius: 6px; background: #fff; cursor: pointer; }
+  .tabs button[aria-pressed=true] { background: #1a1a1a; color: #fff; }
+  .dg { display: flex; flex-direction: column; gap: 0; }
+  .box { border: 1.5px solid #333; border-radius: 6px; padding: 8px 12px; background: #fff; }
+  .box b { display: block; }
+  .link { text-align: center; color: #555; font-size: 14px; padding: 4px 0; }
+  .ok { background: #e6f4e6; border-color: #2b7a2b; }
+  .bad { background: #fbe6e6; border-color: #a22; }
+  .cost { margin: 12px 0 0; padding: 8px 12px; border-left: 4px solid #999; background: #f1efe9; }
+  @media (min-width: 720px) { .dg { flex-direction: row; align-items: stretch; } .link { align-self: center; padding: 0 6px; } .box { flex: 1; } }
+</style>
+
+<h1>Writes through a mounting proxy</h1>
+<p>Another app shows dfs under <code>/dfs/</code> through a reverse proxy. The page's buttons write (POST). The server
+  accepts a write only when the browser's <code>Origin</code> names the same host as the request's <code>Host</code>.</p>
+
+<div class="tabs" role="group" aria-label="Setup">
+  <button type="button" data-s="now" aria-pressed="true">Now: proxy swaps Host</button>
+  <button type="button" data-s="host" aria-pressed="false">A: proxy keeps Host</button>
+  <button type="button" data-s="xfh" aria-pressed="false">B: trust X-Forwarded-Host</button>
+</div>
+
+<div class="dg" aria-live="polite">
+  <div class="box"><b>Browser on the outer app</b>Origin: <code>http://outer.example</code></div>
+  <div class="link">POST /dfs/api/title &rarr;</div>
+  <div class="box"><b>Outer app's proxy</b><span id="proxy"></span></div>
+  <div class="link">POST /api/title &rarr;</div>
+  <div class="box" id="srv"><b>dfs server</b><span id="srvtext"></span></div>
+</div>
+<p class="cost" id="cost"></p>
+
+<script>
+  var S = {
+    now: { proxy: 'strips /dfs, sends Host: 127.0.0.1:PORT (nginx default).', cls: 'bad',
+           srv: 'Origin outer.example is not Host 127.0.0.1:PORT, so 403 "that request came from another site". Every button fails.',
+           cost: 'The test proxy that did only GET hid this. A write test with this setup answers 403 (seen).' },
+    host: { proxy: 'strips /dfs, passes Host: outer.example on (nginx: proxy_set_header Host $host).', cls: 'ok',
+            srv: 'Origin and Host agree: 200. On loopback the name must be given to --allow-host, or 421.',
+            cost: 'No server code changes and the cross-site check stays as strict as now. The cost is a proxy line and a flag, written in the docstring. A write test with this setup answers 421, then 200 once allowed, and 403 for another site (seen).' },
+    xfh: { proxy: 'strips /dfs, keeps its own Host, adds X-Forwarded-Host: outer.example.', cls: 'ok',
+           srv: 'same_origin would also accept Origin = X-Forwarded-Host.',
+           cost: 'Works with a proxy that cannot keep Host, but the check now trusts a header any direct client can set, and the proxy must still add it (nginx does not by default). More code on the one check that stops cross-site writes.' }
+  };
+  function show(k) {
+    var s = S[k];
+    document.getElementById('proxy').textContent = s.proxy;
+    document.getElementById('srvtext').textContent = s.srv;
+    document.getElementById('srv').className = 'box ' + s.cls;
+    document.getElementById('cost').textContent = s.cost;
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.s === k));
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) {
+    b.addEventListener('click', function () { show(b.dataset.s); });
+  });
+  show('now');
+</script>
+
+<h2>The assumption</h2>
+<p>A proxy that mounts dfs can be set to pass the browser's own Host on, so the same-origin check needs no change.
+  It is wrong if the outer app's proxy cannot set Host (then take B).</p>
+
+<!-- ===== The answer form: keep from here to the end as it is; edit only the options. ===== -->
+<style>
+  /* The answer form. Its rules all start with .dfs-answer, so the page's own leave it be. */
+  .dfs-answer { margin: 28px 0 0; padding: 12px 14px; border: 1.5px solid #333; border-radius: 6px; background: #fff; }
+  .dfs-answer h2 { font-size: 16px; margin: 0 0 8px; }
+  .dfs-answer p { margin: 8px 0 0; }
+  .dfs-answer fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  .dfs-answer legend { padding: 0; margin: 0 0 4px; color: #444; }
+  /* An option's text is a flex item, which `overflow-wrap: break-word` cannot narrow: `anywhere` can, and a label is one
+     line of text in its own row, so it cannot squeeze a column of other words. */
+  .dfs-answer .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+  .dfs-answer input[type=radio], .dfs-answer input[type=checkbox] { width: 32px; height: 32px; margin: 0; flex: none; }
+  .dfs-answer .note { display: block; margin: 8px 0 2px; }
+  .dfs-answer textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; }
+  .dfs-answer .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dfs-answer button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333;
+                       border-radius: 6px; background: #fff; cursor: pointer; }
+  .dfs-answer button:disabled { opacity: .5; cursor: default; }
+  .dfs-answer .where { color: #555; font-size: 14px; }
+  .dfs-answer [hidden] { display: none !important; }
+  /* the buttons stay on screen: a bar fixed to the foot of the frame, and room under the form so it hides nothing (only while the bar shows) */
+  .dfs-answer.with-bar { margin-bottom: 140px; }
+  .dfs-answer .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; box-sizing: border-box; max-height: 45vh; overflow-y: auto;
+                     padding: 4px 14px 10px; background: #fff; border-top: 1.5px solid #333; }
+  .dfs-answer .bar .row, .dfs-answer .bar p { margin-top: 6px; }
+</style>
+<section id="dfs-answer" class="dfs-answer" aria-label="Your answer">
+  <h2>Your answer</h2>
+  <label class="note" for="dfs-note">In your words (optional)</label>
+  <textarea id="dfs-note" rows="3"></textarea>
+  <p class="where" id="dfs-ruleinfo" hidden>Correcting overrules the decision at this node, which then reads as refuted. Nothing is cut for you: the next
+    session keeps, reworks or cuts it as you say, and writes down what it did. Say what to do instead above.</p>
+  <!-- The send and Correct buttons sit in a bar fixed to the foot of the frame, so they are on screen however far
+       up the page the reader is, and need no scroll in the frame. -->
+  <div id="dfs-bar" class="bar" hidden>
+    <div id="dfs-answerbox" hidden>
+      <div class="row"><button type="button" id="dfs-send">Send as my answer</button></div>
+      <p id="dfs-answer-status" aria-live="polite"></p>
+    </div>
+    <div id="dfs-rulebox" hidden>
+      <div class="row"><button type="button" id="dfs-correct">Correct this decision</button></div>
+      <p id="dfs-rule-status" aria-live="polite"></p>
+    </div>
+  </div>
+  <p class="where" id="dfs-where" aria-live="polite"></p>
+</section>
+
+<script>
+  // The answer form. Every id in it starts with dfs-, so a page above it may use any id of its own.
+  // The page's own script may call dfsAnswer.choose(value) to pick an
+  // option from its own controls, define window.dfsPageState() to return what the page
+  // should reopen with, and listen for the "dfs-state" event, whose detail is that state.
+  // A control that changes that state without picking an option calls dfsAnswer.keep(), or
+  // nothing is saved. window.dfsAnswer does not exist while the page's own script runs
+  // (this one comes after it): call it from a handler, or guard with if (window.dfsAnswer).
+  //
+  // The server this page came from keeps what the reader chose, so the page opens as they
+  // left it; it records the answer when an open raise names this page ("Answer with: ...")
+  // and rules on the node whose Hypothesis names it (a correction with your directive). Opened
+  // from a file (the artefact check) there is no server and the form only says so. Send
+  // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
+  (function () {
+    // Relative to this page (served at artefacts/<name>), so the roadmap may be mounted under a prefix by another app.
+    var API = /^https?:$/.test(location.protocol) ? '../artefact-state/' + location.pathname.split('/').pop() : '';
+    // The web page serves this one sandboxed, so the browser sends its own fetches with no login, and a reverse proxy that
+    // wants one refuses them. Framed by the web page, then, ask it to make the request: it is same-origin and has the login
+    // (it answers "state-ping" at once, and a "state" with the reply). Opened alone, or under a page that does not answer, fetch.
+    var bridge = null, asked = {}, seq = 0;
+    window.addEventListener('message', function (ev) {
+      var m = ev.data, w;
+      if (ev.source !== parent || !m || m.dfs !== 'state-reply' || !(w = asked[m.id])) return;
+      delete asked[m.id];
+      clearTimeout(w.timer);
+      w.done(m);
+    });
+    function ask(msg, ms) {
+      return new Promise(function (resolve, reject) {
+        var id = ++seq, w = asked[id] = { done: resolve };
+        w.timer = setTimeout(function () { delete asked[id]; reject(new Error(msg.method === 'POST'
+          ? 'the roadmap’s web page did not reply in time, so this may already be recorded: reload this page before sending again'
+          : 'the roadmap’s web page did not reply')); }, ms);
+        parent.postMessage(Object.assign({ id: id }, msg), '*');
+      });
+    }
+    function framed() {
+      if (bridge !== null) return Promise.resolve(bridge);
+      if (window.parent === window) return Promise.resolve(bridge = false);
+      return ask({ dfs: 'state-ping' }, 1500).then(function () { return bridge = true; }, function () { return bridge = false; });
+    }
+    function reply(ok, status, j, error) {
+      // The reason is kept, not only that it failed: a login the proxy wants, a server that said no, or one that is not there.
+      if (!ok) throw new Error(error || (j && j.error) || 'HTTP ' + status + (status === 401 || status === 403 ? ' (a login is wanted)' : ''));
+      return j;
+    }
+    function call(method, body) {
+      if (!API) return Promise.reject(new Error('no server'));
+      return framed().then(function (viaParent) {
+        if (viaParent) {
+          return ask({ dfs: 'state', method: method, body: body }, 30000).then(function (m) { return reply(m.ok, m.status, m.data, m.error); });
+        }
+        return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+          return r.json().then(function (j) { return j; }, function () { return {}; }).then(function (j) { return reply(r.ok, r.status, j); });
+        }, function () { throw new Error('the roadmap’s server did not answer'); });
+      });
+    }
+    function $(id) { return document.getElementById(id); }
+    function radios() { return Array.prototype.slice.call(document.querySelectorAll('#dfs-answer input[name="dfs-option"]')); }
+    function option() { var r = radios().filter(function (r) { return r.checked; })[0]; return r ? r.value : ''; }
+    // What the author reads in the log: the option, then their own words.
+    function said() { return [option(), $('dfs-note').value.trim()].filter(Boolean).join('\n\n'); }
+    var touched = false, saving;
+    function mine() {
+      return { option: option(), note: $('dfs-note').value,
+               page: typeof window.dfsPageState === 'function' ? window.dfsPageState() : null };
+    }
+    function keep() {
+      touched = true;
+      clearTimeout(saving);
+      saving = setTimeout(function () { call('POST', { state: mine() }).catch(function () {}); }, 300);
+    }
+    window.dfsAnswer = {
+      choose: function (value) { radios().forEach(function (r) { r.checked = r.value === value; }); keep(); },
+      keep: keep
+    };
+    radios().forEach(function (r) { r.addEventListener('change', keep); });
+    $('dfs-note').addEventListener('input', keep);
+
+    function done(status, text) {
+      status.textContent = text;
+      parent.postMessage({ dfs: 'answered' }, '*');   // the web page's form closes; nothing, opened alone
+    }
+    function correct() {
+      var status = $('dfs-rule-status'), button = $('dfs-correct'), text = said();
+      if (!text) { status.textContent = 'Say what the work should do instead, above first.'; $('dfs-note').scrollIntoView({ block: 'center' }); return; }
+      button.disabled = true;
+      call('POST', { state: mine(), directive: text }).then(function () {
+        done(status, 'Recorded: the node is corrected.');
+      }).catch(function (e) {
+        button.disabled = false;
+        status.textContent = 'Not recorded: ' + e.message;
+      });
+    }
+    $('dfs-correct').addEventListener('click', correct);
+    $('dfs-send').addEventListener('click', function () {
+      var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
+      if (!text) { status.textContent = 'Choose an option, or write your answer, above first.'; $('dfs-note').scrollIntoView({ block: 'center' }); return; }
+      send.disabled = true;
+      call('POST', { state: mine(), answer: text }).then(function () {
+        done(status, 'Recorded as your answer.');
+      }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
+    });
+
+    if (!API) { $('dfs-where').textContent = 'Opened as a file: send the answer from the roadmap’s web page.'; return; }
+    call('GET').then(function (j) {
+      var s = j.state || {};
+      if (!touched) {
+        if (s.option) radios().forEach(function (r) { r.checked = r.value === s.option; });
+        if (s.note) $('dfs-note').value = s.note;
+      }
+      if (s.page != null) document.dispatchEvent(new CustomEvent('dfs-state', { detail: s.page }));
+      $('dfs-rulebox').hidden = !j.node;
+      $('dfs-ruleinfo').hidden = !j.node;
+      $('dfs-answerbox').hidden = !j.raise;
+      $('dfs-bar').hidden = !(j.node || j.raise);
+      $('dfs-answer').classList.toggle('with-bar', !!(j.node || j.raise));
+      $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
+    }).catch(function (e) {
+      $('dfs-where').textContent = 'This page could not read its state: ' + e.message + '. Open the roadmap’s web page again (and sign in), or answer in the terminal.';
+    });
+  })();
+</script>

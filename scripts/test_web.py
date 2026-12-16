@@ -1800,19 +1800,25 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         for value in [m["id"], m["start_url"], m["scope"]] + [i["src"] for i in m["icons"]]:
             self.assertFalse(value.startswith("/"), "the manifest's %r is from the root" % value)
 
-    def test_the_page_works_behind_a_proxy_that_mounts_it_under_a_prefix(self):
+    def mount(self, keep_host=False):
+        """A reverse proxy that mounts this server under /dfs/ and strips the prefix, as another app would. It
+        sends the upstream's own Host (nginx's default) unless `keep_host`, when it passes the browser's on
+        (`proxy_set_header Host $host`). Returns `through(url, method, body, headers)` -> (status, bytes)."""
         import http.server
         import socketserver
-        from urllib.parse import urljoin, urlsplit
         upstream = self.port
 
         class Proxy(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
+            def forward(self):
                 if not self.path.startswith("/dfs/"):
                     self.send_error(404)        # what the outer app answers for anything outside the mount
                     return
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else None
+                headers = {k: v for k, v in self.headers.items() if k.lower() in ("origin", "content-type")}
+                headers["Host"] = self.headers["Host"] if keep_host else "127.0.0.1:%d" % upstream
                 conn = http.client.HTTPConnection("127.0.0.1", upstream, timeout=10)
-                conn.request("GET", self.path[len("/dfs"):], headers={"Host": "127.0.0.1:%d" % upstream})
+                conn.request(self.command, self.path[len("/dfs"):], body, headers)
                 r = conn.getresponse()
                 raw = r.read()
                 self.send_response(r.status)
@@ -1820,6 +1826,8 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+
+            do_GET = do_POST = forward
 
             def log_message(self, *a):
                 pass
@@ -1829,11 +1837,42 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.addCleanup(proxy.server_close)
         self.addCleanup(proxy.shutdown)
 
-        def through(url):
+        def through(url, method="GET", body=None, headers=None):
             conn = http.client.HTTPConnection("127.0.0.1", proxy.server_address[1], timeout=10)
-            conn.request("GET", url)
+            conn.request(method, url, body, headers or {})
             r = conn.getresponse()
             return r.status, r.read()
+        return through
+
+    def test_a_write_through_a_mounting_proxy_needs_the_proxy_to_pass_the_outer_host_on(self):
+        # A browser on the outer app sends `Origin: http://outer.example` and a Host of the same. This server accepts a
+        # write only when the two agree, so a proxy that swaps the Host for the upstream's makes every write 403.
+        outer = {"Origin": "http://outer.example", "Host": "outer.example", "Content-Type": "application/json"}
+        d = self.root / ".dfs" / "artefacts"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "ask.html").write_text("<p>a page</p>")
+        writes = (("/dfs/api/title", json.dumps(dict(title="Outer"))),
+                  ("/dfs/artefact-state/ask.html", json.dumps(dict(state=dict(option="a")))))
+
+        def title():
+            return (self.root / ".dfs" / "title").read_text().strip() if (self.root / ".dfs" / "title").exists() else None
+        swapped = self.mount()
+        for url, body in writes:
+            self.assertEqual(swapped(url, "POST", body, outer)[0], 403, "an upstream Host does not match the outer Origin: " + url)
+        self.assertIsNone(title(), "a refused write changes nothing")
+        kept = self.mount(keep_host=True)
+        self.assertEqual(kept(*writes[0][:1], "POST", writes[0][1], outer)[0], 421, "the outer name is not allowed until it is named")
+        dfs_web.ALLOW_HOSTS.add("outer.example")
+        for url, body in writes:
+            self.assertEqual(kept(url, "POST", body, outer)[0], 200, url)
+        self.assertEqual(title(), "Outer")
+        self.assertEqual(self.page_call("GET", "ask.html")[1]["state"], dict(option="a"))
+        evil = dict(outer, Origin="http://evil.example")
+        self.assertEqual(kept("/dfs/api/title", "POST", writes[0][1], evil)[0], 403, "another site is still refused")
+
+    def test_the_page_works_behind_a_proxy_that_mounts_it_under_a_prefix(self):
+        from urllib.parse import urljoin
+        through = self.mount()
 
         page_url = "/dfs/"
         status, raw = through(page_url)

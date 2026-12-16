@@ -65,7 +65,9 @@ TLS proxy such as `tailscale serve` (bind 127.0.0.1 and name the proxy's hostnam
 INSIDE ANOTHER APP: every link the page makes (its files, `api/...`, the manifest's icons and scope) is relative to
 the page's own address, so a reverse proxy may mount the server under a prefix and strip it, such as `/dfs/` (the
 trailing slash is part of the address: relative links from `/dfs` would resolve to `/`, so the outer app redirects
-`/dfs` to `/dfs/`). The server needs no setting for it; it is a proxy's name for `--allow-host`, as above.
+`/dfs` to `/dfs/`). The page's writes need the proxy to pass the browser's own `Host` on (nginx's
+`proxy_set_header Host $host;`; its default sends the upstream's, and every write is then refused as coming from another
+site, since the `Origin` names the outer app), and, bound to loopback, the outer app's name given to `--allow-host`, as above.
 CHAT (`chat.py`, a button on a task and on the list) talks about a task or the project with claude,
 with full permissions (the screen's flags: Edit, Write and Bash all work) when the page runs the turn;
 when a screen serves the page the chats are agents that screen keeps running in the background. The
