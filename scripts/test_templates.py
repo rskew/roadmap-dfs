@@ -91,6 +91,17 @@ class MobileFirst(unittest.TestCase):
         self.assertIn("dfsAnswer", script, "the page's own controls can pick an option")
         self.assertIn(".dfs-answer {", form, "the form carries its own style")
 
+    def test_the_answer_form_leaves_no_gap_without_a_bar_and_says_a_late_send_may_be_recorded(self):
+        page = (TEMPLATES / "_TEMPLATE_ANSWER.html").read_text()
+        self.assertNotRegex(page, r"\.dfs-answer \{[^}]*margin-bottom", "room under the form only while the bar shows")
+        self.assertRegex(page, r"\.dfs-answer\.with-bar \{ margin-bottom")
+        self.assertIn("classList.toggle('with-bar'", page)
+        self.assertIn("may already be recorded", page, "a send that timed out may have been recorded")
+
+    def test_the_viewer_answers_the_state_bridge_of_the_thumbnails_too(self):
+        web = (Path(__file__).resolve().parent / "web" / "index.html").read_text()
+        self.assertIn("a.tile .thumb iframe\")]", web, "a thumbnail of an answer page reads its state through the viewer")
+
 
 if __name__ == "__main__":
     unittest.main()

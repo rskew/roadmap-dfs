@@ -1926,11 +1926,11 @@ addEventListener("message", ev => {
    with no login, and a reverse proxy that wants basic auth refuses them (401, no CORS headers). This page is same-origin
    and carries the login, so the frame asks it to make the one request it may make. The frame is found by its window, not
    by anything in the message, and the page it reaches is the one in that frame's own `src`: a frame can read and write
-   its own state and nothing else. The frame's sandbox, its CSP and the server's route are unchanged. */
+   its own state and nothing else. The task page's thumbnails of answer pages are answered the same way, so they read their state and print no error. The frame's sandbox, its CSP and the server's route are unchanged. */
 addEventListener("message", async ev => {
   const m = ev.data;
   if (!m || (m.dfs !== "state" && m.dfs !== "state-ping")) return;
-  const frame = [...document.querySelectorAll("iframe.artview, iframe#answerpage")].find(f => f.contentWindow === ev.source);
+  const frame = [...document.querySelectorAll("iframe.artview, iframe#answerpage, a.tile .thumb iframe")].find(f => f.contentWindow === ev.source);
   if (!frame) return;
   const reply = o => ev.source.postMessage({ dfs: "state-reply", id: m.id, ...o }, "*");
   if (m.dfs === "state-ping") return reply({ ok: true });
