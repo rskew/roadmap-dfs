@@ -16,7 +16,8 @@
   a page whose only buttons pick an option is refused. The drawing rules (.dg, .box, .link) are in
   _TEMPLATE.html: copy them if the page draws boxes and arrows.
   SELF-CONTAINED: no CDN, no fonts, no fetch but the form's own to /artefact-state (the
-  web page serves the page sandboxed, scripts allowed, the network off).
+  web page serves the page sandboxed, scripts allowed, the network off; the form asks that
+  page to make the request, so a reverse proxy's login is carried).
   MOBILE FIRST: the author reads on a phone. Write the rules for a 360px screen, widen
   them under @media (min-width: ...), and check the page with
       <scripts>/artefact_check.sh .dfs/artefacts/<uuid>.html
@@ -99,10 +100,42 @@
   // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
   (function () {
     var API = /^https?:$/.test(location.protocol) ? '/artefact-state/' + location.pathname.split('/').pop() : '';
+    // The web page serves this one sandboxed, so the browser sends its own fetches with no login, and a reverse proxy that
+    // wants one refuses them. Framed by the web page, then, ask it to make the request: it is same-origin and has the login
+    // (it answers "state-ping" at once, and a "state" with the reply). Opened alone, or under a page that does not answer, fetch.
+    var bridge = null, asked = {}, seq = 0;
+    window.addEventListener('message', function (ev) {
+      var m = ev.data, w;
+      if (ev.source !== parent || !m || m.dfs !== 'state-reply' || !(w = asked[m.id])) return;
+      delete asked[m.id];
+      clearTimeout(w.timer);
+      w.done(m);
+    });
+    function ask(msg, ms) {
+      return new Promise(function (resolve, reject) {
+        var id = ++seq, w = asked[id] = { done: resolve };
+        w.timer = setTimeout(function () { delete asked[id]; reject(new Error('the roadmap’s web page did not reply')); }, ms);
+        parent.postMessage(Object.assign({ id: id }, msg), '*');
+      });
+    }
+    function framed() {
+      if (bridge !== null) return Promise.resolve(bridge);
+      if (window.parent === window) return Promise.resolve(bridge = false);
+      return ask({ dfs: 'state-ping' }, 1500).then(function () { return bridge = true; }, function () { return bridge = false; });
+    }
+    function reply(ok, status, j, error) {
+      if (!ok) throw new Error(error || (j && j.error) || 'HTTP ' + status);
+      return j;
+    }
     function call(method, body) {
       if (!API) return Promise.reject(new Error('no server'));
-      return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
-        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
+      return framed().then(function (viaParent) {
+        if (viaParent) {
+          return ask({ dfs: 'state', method: method, body: body }, 30000).then(function (m) { return reply(m.ok, m.status, m.data, m.error); });
+        }
+        return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+          return r.json().then(function (j) { return reply(r.ok, r.status, j); });
+        });
       });
     }
     function $(id) { return document.getElementById(id); }

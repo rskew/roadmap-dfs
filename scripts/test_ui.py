@@ -349,6 +349,7 @@ class Flows(unittest.TestCase):
         import urllib.request
         with self.assertRaises(urllib.error.HTTPError) as no:
             urllib.request.urlopen(proxy.url + "artefact-state/c0ffee-ans.html")
+        no.exception.close()
         self.assertEqual(no.exception.code, 401)
 
     def test_a_lookup_the_page_cannot_make_says_why_on_the_page(self):
