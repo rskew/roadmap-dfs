@@ -712,7 +712,7 @@ HIDDEN_IN_PAGE = re.compile(r"<!--.*?-->|<(script|style)\b.*?</\1\s*>", re.S | r
 
 def falsifier_notes(task, text, head, read, archive="", head_archive=""):
     """Notes (not violations) on a live Hypothesis, new or changed in `text`, whose named
-    answer page never says what would show the assumption wrong. The web page's confirm/refute
+    answer page never says what would show the assumption wrong. The web page's correct
     form shows only the page, so a page without it asks the author to rule without the test.
     Judged on the same nodes as `check_assumptions`. Advice only: the guard does not
     refuse a commit for it, and a page that does not exist is that check's to refuse."""
@@ -733,7 +733,7 @@ def falsifier_notes(task, text, head, read, archive="", head_archive=""):
         pages = [p for p in pages if p is not None]
         if pages and not any(FALSIFIER_ON_PAGE.search(HIDDEN_IN_PAGE.sub('', p)) for p in pages):
             out.append("%s's answer page never says what would show the assumption wrong. "
-                       "The web page's confirm/refute form shows only the page: put the `Wrong if` "
+                       "The web page's correct form shows only the page: put the `Wrong if` "
                        "test on it, in words the author can check." % nd["id"])
     return out
 

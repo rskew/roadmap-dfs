@@ -7,8 +7,8 @@ the entry was written. There are two kinds:
 - **A picture** for a raise, a Summary or any node: wiring before and after, options side
   by side, what ran and what it showed, measured results. Use one whenever the author
   would otherwise rebuild a shape from prose.
-- **An answer page**: one the author operates and that posts their ruling. A Hypothesis
-  always names one (it confirms or refutes the node), and a raise may name one (it answers
+- **An answer page**: one the author operates and that posts their word. A Hypothesis
+  always names one (it corrects the node), and a raise may name one (it answers
   the raise). It is drawn freely, above the one part every answer page shares: the
   answer form in `templates/_TEMPLATE_ANSWER.html`.
 
@@ -123,9 +123,9 @@ The form at the foot of `templates/_TEMPLATE_ANSWER.html`, from the comment that
 keep it to the end of the file, is the one part every answer page shares. It carries its
 own style and script and needs nothing above it, so the page around it is yours. Edit
 only its options: one radio button each, whose `value` is the answer as the author should
-be seen to give it, so write the decision, not a letter (a Hypothesis page whose Confirm
-and Refute say it all may drop them). The form sends the option chosen and the author's
-note as the answer to an open raise, or with Confirm or Refute as the ruling on the node,
+be seen to give it, so write the decision, not a letter (a Hypothesis page whose Correct
+button says it all may drop them). The form sends the option chosen and the author's
+note as the answer to an open raise, or with Correct as the directive for the node,
 and keeps both so the page reopens as the author left it. The page's own script may call
 `dfsAnswer.choose(<value>)` so its option buttons pick the answer too, define
 `window.dfsPageState()` to keep its own state, and listen for the `dfs-state` event,
@@ -140,7 +140,7 @@ answer.
 
 `check.py` tests that the page exists, has a control (`<input>`, `<button>`, `<select>`,
 `<textarea>` or `<details>`), has a handler (`addEventListener` or an `onclick`-style
-attribute), and can post a ruling: it reaches `/artefact-state/` and sends a `verdict`.
+attribute), and can post a correction: it reaches `/artefact-state/` and sends a `directive`.
 
 ### The route a page may reach
 
@@ -155,17 +155,19 @@ content type needs a preflight this server never grants.
 - **Answer a raise.** `POST {"answer": "<text>"}` appends the `answer` entry the terminal
   would write, only for an open raise that names this page in its `Answer with:` line. The
   GET's `raise` is that raise while it is open, so show the send button only then.
-- **Confirm or refute a node.** `POST {"state": ..., "verdict": "confirmed" | "refuted",
-  "answer": "<why>"}` appends the `correct` entry the web form's Confirm and Refute write,
-  with `answer` as its directive. It is accepted only while the node is live, not parked
-  and not yet ruled on. The GET's `node` (`{task, id}`) is that node, or `null`, so show
-  the buttons only when it can rule.
+- **Correct a node.** `POST {"state": ..., "directive": "<what the work should do>"}` appends
+  the `correct` entry the web form's Correct button writes, with `directive` as its body. The node
+  then reads refuted and nothing is cut: the next session carries the directive out. It is
+  accepted only while the node is live, not parked and not yet corrected. A page made before
+  there was one correction may still post `"verdict": "refuted"` with `"answer"`; `"confirmed"`
+  is refused. The GET's `node` (`{task, id}`) is that node, or `null`, so show the button only
+  when it can correct.
 
 When the web page opens the artefact (tapping a raise node with an `Answer with:` page, which
-opens it in full, or Confirm or Refute on a node whose Hypothesis names one, which opens it
+opens it in full, or Correct on a node whose Hypothesis names one, which opens it
 beside its form), `parent.postMessage({dfs: "answered"}, "*")` after a successful post returns
 to the task, or closes the form; opened alone, that message goes nowhere. The text box stays,
-for ruling in words. The answer form's "Send as my answer", Confirm and Refute buttons do all
+for a directive in words. The answer form's "Send as my answer" and Correct buttons do all
 of this. The author reads what is posted, so write it as the decision, not a dump of the state.
 
 ## Screenshots
