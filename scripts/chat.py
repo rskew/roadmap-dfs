@@ -143,7 +143,7 @@ STEERED = ("claude", "codex", "opencode", "kiro")      # the agents whose headle
 def transcript_messages(sid, agent="claude"):
     """The human turns and the agent's words in a session's transcript, in order:
     [{role: prompt|you|agent, text}], an agent's also with a `question` when it asked one through its own
-    question tool (claude's AskUserQuestion): [{text, header, multi, options: [{label, description}]}]. Other tool calls and results, thinking, and the harness's own
+    question tool (claude's AskUserQuestion, codex's request_user_input, opencode's question): [{text, header, multi, options: [{label, description}]}]. Other tool calls and results, thinking, and the harness's own
     notes are not part of a conversation. The opening prompt the screen's chat or the page's
     first turn starts with is the tool's, not something the author said, so it is a `prompt`,
     shown at the top for what the agent was asked. Each agent keeps its transcript
@@ -241,16 +241,17 @@ def claude_turns(rec):
     if rec.get("type") == "assistant" and not rec.get("isSidechain") and isinstance(content, list):
         text = "".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
         asked = [q for b in content if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "AskUserQuestion"
-                 for q in claude_questions(b.get("input"))]
+                 for q in tool_questions(b.get("input"))]
         return [("agent", text, msg.get("id"), asked)] if asked else [("agent", text, msg.get("id"))]
     return []
 
 
-def claude_questions(args):
-    """The questions of one `AskUserQuestion` call as the page shows them: [{text, header, multi,
-    options: [{label, description}]}]. Claude writes `input.questions[]`, each with `question`, `header`,
-    `multiSelect` and `options[]` of `label` and `description` (read from claude-code's own transcripts);
-    a question with no words, or a shape that is not that, is not shown."""
+def tool_questions(args):
+    """The questions of one question-tool call as the page shows them: [{text, header, multi,
+    options: [{label, description}]}]. The three agents that have such a tool write the same arguments, `questions[]`,
+    each with `question`, `header` and `options[]` of `label` and `description`; they differ in `multiSelect`
+    (claude, read from its own transcripts), `multiple` (opencode's `packages/schema/src/question.ts`) and none
+    (codex's `request_user_input`, one answer each). A question with no words, or a shape that is not that, is not shown."""
     out = []
     for q in (args or {}).get("questions") or [] if isinstance(args, dict) else []:
         if not isinstance(q, dict) or not isinstance(q.get("question"), str) or not q["question"].strip():
@@ -258,7 +259,7 @@ def claude_questions(args):
         options = [dict(label=o["label"], description=o.get("description") if isinstance(o.get("description"), str) else "")
                    for o in q.get("options") or [] if isinstance(o, dict) and isinstance(o.get("label"), str)]
         out.append(dict(text=q["question"].strip(), header=q.get("header") if isinstance(q.get("header"), str) else "",
-                        multi=bool(q.get("multiSelect")), options=options))
+                        multi=bool(q.get("multiSelect") or q.get("multiple")), options=options))
     return out
 
 
@@ -268,7 +269,20 @@ def codex_turns(rec):
     instructions codex sends beside it as user messages of its own, and an `AgentMessage`
     is what it said (a `commentary` phase between tool calls as well as the final answer).
     Read from codex-cli 0.162.0's rollout (and found to read the same under 0.163.0), `exec`
-    and `exec resume` both appending to one file."""
+    and `exec resume` both appending to one file. A question it asks through `request_user_input` is a
+    `function_call` response item whose `arguments` is a JSON string (from codex's source, not a rollout
+    read here: none of the local ones asks one)."""
+    if rec.get("type") == "response_item":              # a question is a tool call, not an item_completed event: the rollout keeps no event for it
+        call = rec.get("payload")
+        if isinstance(call, dict) and call.get("type") == "function_call" and str(call.get("name")).endswith(
+                ("request_user_input", "request_user_input_async")):
+            try:
+                asked = tool_questions(json.loads(call.get("arguments")))
+            except (ValueError, TypeError):
+                asked = []
+            if asked:
+                return [("agent", "", call.get("call_id"), asked)]
+        return []
     payload = rec.get("payload") if rec.get("type") == "event_msg" else None
     if not isinstance(payload, dict) or payload.get("type") != "item_completed":
         return []
@@ -308,7 +322,8 @@ def opencode_turns(sid):
     """(role, text, message id) for an opencode session, from its `session_message` table
     (opencode 2.1.1): a row's `type` is `user`, `assistant` or `idle` (a turn marker), and its
     `data` holds the words, a user's as `text` and an assistant's as the `text` items of
-    `content`, in order. Tool and reasoning items are not words, and a `synthetic` or
+    `content`, in order. Tool and reasoning items are not words (but a `question` tool item is the
+    agent's question, read from `state.input` as the source's schema writes it, not from a store here), and a `synthetic` or
     `ignored` text is opencode's own note to the model. A user message repeated with no answer
     between is read once: run.sh runs a turn again when opencode's server crashes as it starts
     (a Bun bug), and the crashed attempt may already have stored the message the new one stores.
@@ -335,6 +350,11 @@ def opencode_turns(sid):
         for item in items:
             if isinstance(item.get("text"), str) and not item.get("synthetic") and not item.get("ignored"):
                 out.append(("you" if kind == "user" else "agent", item["text"], mid))
+        if kind == "assistant":             # a question is a `question` tool item; after the words, so it joins their message
+            asked = [q for i in body.get("content") or [] if isinstance(i, dict) and i.get("type") == "tool" and i.get("name") == "question"
+                     for q in tool_questions((i.get("state") or {}).get("input") if isinstance(i.get("state"), dict) else None)]
+            if asked:
+                out.append(("agent", "", mid, asked))
     return out
 
 
