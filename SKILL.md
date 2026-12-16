@@ -160,8 +160,7 @@ Prunes: <only with a correction's Corrects: the ids below the corrected node tha
   drops it.** `git checkout -- .dfs/items/<task>.md` puts `Status: open` back; only
   `git stash` then `pop` brings it back. A log line written since is in the log file,
   which a restore of the task file leaves. That is accepted, not guarded. Nothing decides
-  on `started` (every derivation reads it as `open`); it shows as a mark on the screens
-  and makes the author confirm before a correction prunes a sibling that holds work. A
+  on `started` (every derivation reads it as `open`); it shows as a mark on the screens. A
   session cut off mid-node is still told by the uncommitted code in the briefing and its
   `session` line with no `end`. So after a restore, if you are mid-node, run `start` again.
   A restore also drops the node's unsaved Evidence, which is the larger loss: do not

@@ -160,7 +160,8 @@ content type needs a preflight this server never grants.
   then reads refuted and nothing is cut: the next session carries the directive out. It is
   accepted only while the node is live, not parked and not yet corrected. A page made before
   there was one correction may still post `"verdict": "refuted"` with `"answer"`; `"confirmed"`
-  is refused. The GET's `node` (`{task, id}`) is that node, or `null`, so show the button only
+  is refused: a page made before then still shows a Confirm button, and it no longer works (the
+  server answers "confirming is gone"). The GET's `node` (`{task, id}`) is that node, or `null`, so show the button only
   when it can correct.
 
 When the web page opens the artefact (tapping a raise node with an `Answer with:` page, which
