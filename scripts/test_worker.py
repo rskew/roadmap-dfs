@@ -461,6 +461,7 @@ class Models(unittest.TestCase):
     def test_the_drop_down_lists_the_agents_models_and_keeps_a_name_already_chosen(self):
         self.assertEqual(self.w.model_choices(), dfs_work.MODEL_CHOICES["claude"])
         self.assertIn("opus[1m]", self.w.model_choices())
+        self.assertIn("fable", self.w.model_choices())
         self.w.set_model("plan", "claude-opus-4-5")
         self.assertEqual(self.w.model_choices()[-1], "claude-opus-4-5")
         self.w.agent = "kiro"
