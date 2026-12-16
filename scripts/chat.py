@@ -148,9 +148,11 @@ def transcript_messages(sid, agent="claude"):
     first turn starts with is the tool's, not something the author said, so it is a `prompt`,
     shown at the top for what the agent was asked. Each agent keeps its transcript
     in its own shape (`READERS`: a file of JSON lines, or opencode's sqlite store); one with
-    no reader here reads as no conversation yet. A question asked in a headless `claude -p` turn (the page's
-    own turns) has not been seen to reach the transcript as a card: no real turn has asked one here, so if one
-    shows no card, the tool failed in that mode, and the author's typed answer still resumes the chat."""
+    no reader here reads as no conversation yet. A headless `claude -p` turn (the page's
+    own turns) is not offered `AskUserQuestion` (claude 2.1.346 and 2.1.347, whatever `--tools` or `--allowedTools`
+    say), so a real model asks in plain text, which shows as it is; a model that calls the tool anyway gets an
+    error result, and the card shows the question, whose tap or typed answer resumes the chat as the next message.
+    Only a screen chat's claude (a terminal) is offered the tool. codex and opencode in a headless turn were not run."""
     out, agent_at = [], {}
     for role, text, key, *ask in turns(sid, agent):
         text = text.strip()

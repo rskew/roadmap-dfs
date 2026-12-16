@@ -188,5 +188,49 @@ class QuestionDialog(FirstMessage):
         self.assertIsNone(self.asked({"questions": [COLOUR, size]}, "Blue", wait=8))
 
 
+@unittest.skipUnless(CLAUDE, "no claude here")
+class HeadlessTurn(unittest.TestCase):
+    """The page's own chats are `claude -p` turns (run.sh `--chat-turn`: `-p`, `--output-format json`, `--session-id`, then
+    `--resume`). What a question means there, checked on the newest claude in /nix/store against the fake model."""
+
+    def setUp(self):
+        self.model = FakeClaudeModel(ask={"questions": [COLOUR]})
+        self.addCleanup(self.model.close)
+        self.home = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude.json").write_text(json.dumps({
+            "hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": [KEY[-20:]], "rejected": []},
+            "projects": {str(self.home): {"hasTrustDialogAccepted": True}}}))
+        (self.home / ".claude" / "settings.json").write_text(json.dumps({"skipDangerousModePermissionPrompt": True}))
+
+    def turn(self, flags, prompt):
+        import subprocess
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "AI_AGENT", "ANTHROPIC"))}
+        env.update(HOME=str(self.home), ANTHROPIC_API_KEY=KEY, ANTHROPIC_BASE_URL=self.model.url(), DISABLE_AUTOUPDATER="1")
+        done = subprocess.run([CLAUDE, "-p", prompt, "--output-format", "json", *flags, "--dangerously-skip-permissions"],
+                              env=env, cwd=str(self.home), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_headless_turn_is_not_offered_the_question_tool_and_the_label_resumes_it_as_the_next_message(self):
+        import uuid
+        import chat as dfs_chat
+        sid = str(uuid.uuid4())
+        self.turn(["--session-id", sid], "ask me a colour")
+        tools = [t["name"] for t in json.loads(self.model.requests[0])["tools"]]
+        self.assertNotIn("AskUserQuestion", tools)      # so a real model asks in plain text, which the page shows as it is
+        result = json.loads(self.model.requests[1])["messages"][-1]["content"][0]["content"]
+        self.assertIn("disabled", result)               # a model that calls it anyway gets an error and goes on
+        n = len(self.model.requests)
+        self.turn(["--resume", sid], "Blue")
+        self.assertEqual(json.loads(self.model.requests[n])["messages"][-1]["content"][0]["text"], "Blue")
+        os.environ["HOME"], was = str(self.home), os.environ.get("HOME")
+        try:
+            got = [(m["role"], m["text"]) for m in dfs_chat.transcript_messages(sid, "claude") if m["role"] == "you"]
+        finally:
+            os.environ["HOME"] = was
+        self.assertEqual(got[-1], ("you", "Blue"), got)
+
+
 if __name__ == "__main__":
     unittest.main()
