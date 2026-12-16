@@ -2517,6 +2517,17 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual(self.call("POST", "/api/draft", dict(task=task))[0], 400)
         self.assertEqual(self.call("POST", "/api/draft", dict(task="W99", draft=True))[0], 404)
 
+    def test_a_row_says_whether_its_branch_is_unmerged(self):
+        # W241: the page shows `unmerged` instead of `done` for a finished task whose branch is held.
+        task = self.call("POST", "/api/new", dict(name="Held"))[1]["added"]
+        row = lambda: {i["id"]: i for i in self.call("GET", "/api/state")[1]["items"]}[task]
+        dfs_web._FULL.update(sig=None)
+        self.assertIs(row()["unmerged"], False)
+        with mock.patch.object(dfs_tree, "unmerged", lambda t: t["task"] == task):
+            dfs_web._FULL.update(sig=None)
+            self.assertIs(row()["unmerged"], True)
+        dfs_web._FULL.update(sig=None)
+
     def test_open_pr_is_refused_unless_github_mode_holds_the_task_and_carries_the_link(self):
         task = self.call("POST", "/api/new", dict(name="Later, maybe"))[1]["added"]
         data = self.call("GET", "/api/task/" + task)[1]

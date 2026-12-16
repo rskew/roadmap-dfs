@@ -1771,7 +1771,9 @@ def row_state(it):
     them: "open" is true of a held item and useless. A `done` item is finished
     wherever it sits and a `blocked` one has a question of its own to answer — so
     saying either of those is waiting on something else is a sentence that is not
-    true, and a fence would otherwise have said it about whole segments at a time.
+    true, and a fence would otherwise have said it about whole segments at a time. The one
+    thing said of a `done` row is `unmerged` (the row's own fact): its code is not on the
+    default branch yet, so the list does not call it finished.
     """
     held = it.get("blocked_by") or it.get("waiting_on")
     if it["status"] == "open" and not it.get("blocked_by") and it.get("draft"):
@@ -1779,6 +1781,10 @@ def row_state(it):
         # break above it does not hide the mark (a draft holds no fence and is passed over
         # whatever is before it); a raise above it does, since that is the move to make.
         return "draft"
+    if it["status"] == "done" and it.get("unmerged"):
+        # W241: finished, but the code is only on its item branch until the merge, so the app
+        # does not say "done". The status itself stays `done` for the runner.
+        return "unmerged"
     if it["status"] != "open" or not held:
         return it["status"]
     return ("↳" if it.get("blocked_by") else "»") + held
@@ -2847,7 +2853,7 @@ class UI(WorkMixin):
             # word: that one word's colour was the only thing telling a finished
             # task from an open one, and it is lost in a list of forty. The cursor
             # row keeps its band so it is still the one that is found.
-            if it["status"] == "done" and not band:
+            if it["status"] == "done" and not it.get("unmerged") and not band:
                 attr = look("chrome")
             self.put(y, 0, line.ljust(self.main_w() - 1), selected(attr) if band else attr)
             if band and LOOK.get("band"):
@@ -2862,6 +2868,7 @@ class UI(WorkMixin):
                 # A draft is bold amber, not chrome: it is the author's own mark and
                 # was lost in the grey of the held rows' markers it shared a colour with.
                 st_at = (look("amber") | curses.A_BOLD if state == "draft"
+                         else look("amber") if state == "unmerged"
                          else look("chrome") if state not in (it["status"], "✓ done")
                          else self.status_attr(it["status"]))
                 self.put(y, 3 + idw, state.ljust(statw), st_at)
@@ -4160,7 +4167,7 @@ class UI(WorkMixin):
         take, held, blocked, done = [], [], [], 0
         for it in self.items:
             state = row_state(it)
-            if it["status"] == "done":
+            if it["status"] == "done" and not it.get("unmerged"):
                 done += 1
             elif it["status"] == "blocked":
                 blocked.append(it)
@@ -4186,6 +4193,7 @@ class UI(WorkMixin):
             out.append(("held back", grey))
             for it, state in held:
                 why = ("a draft: the work passes it over, n pins it" if state == "draft"
+                       else "finished, its branch is not merged yet" if state == "unmerged"
                        else "a raise above it, on %s" % state[1:] if state.startswith("↳")
                        else "a fence, until %s is done" % state[1:])
                 out.append(("      %-6s %s — %s" % (it["id"], it["goal"], why), grey))
@@ -4211,7 +4219,7 @@ class UI(WorkMixin):
         rows = tree_entries(t, self.tree_folded, self.tree_flagged)
         self.tree_sel = max(0, min(self.tree_sel, len(rows) - 1))
         para("%s — %s" % (it["id"], it["goal"]), curses.A_BOLD)
-        out.append((it["why"], self.status_attr(it["status"])))
+        out.append((it["why"], self.status_attr("unmerged" if it.get("unmerged") else it["status"])))
         if it.get("pr"):
             out.append(("pull request: %s" % it["pr"], look("accent")))
         elif it.get("pr_ready"):

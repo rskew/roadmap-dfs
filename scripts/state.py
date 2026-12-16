@@ -174,6 +174,9 @@ def state_for(task: str):
         # GitHub mode: the pull request's url once opened ("" before), and whether the
         # Open PR mark applies now (a finished task held for it).
         pr=dfs_tree.pr_url(t), pr_ready=int(dfs_tree.pr_ready(t)),
+        # Done, but the item's branch is not merged yet (its worktree is still held): the app
+        # says "unmerged" where it would say "done". `status` stays `done` for the runner.
+        unmerged=int(dfs_tree.unmerged(t)),
         # No node yet: the work session's job is to lay the tree out, not to build.
         plan=int(not t["nodes"]),
         open_raises=[r["ts"] for r in raises],

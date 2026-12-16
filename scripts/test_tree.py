@@ -293,6 +293,20 @@ class Derivation(unittest.TestCase):
         t = self.t(node(1, "confirmed"), node(2, parent=1), log=log)
         self.assertFalse(dfs_tree.accepted(t))
 
+    def test_a_finished_task_whose_branch_is_held_is_unmerged_and_still_done(self):
+        # W241: the app said "done" while the code was only on its branch. The status stays
+        # `done` (the runner reads it); `unmerged` is what the app says instead.
+        done = self.t(node(1, "confirmed"))
+        unfinished = self.t(node(1, "confirmed"), node(2, parent=1))
+        with mock.patch.object(dfs_paths, "worktree", lambda task: None):
+            self.assertFalse(dfs_tree.unmerged(done))
+            self.assertEqual(dfs_tree.status_of(done), ("done", "every live node confirmed"))
+        with mock.patch.object(dfs_paths, "worktree", lambda task: Path("/tmp/wt")):
+            self.assertTrue(dfs_tree.unmerged(done))
+            self.assertEqual(dfs_tree.status_of(done)[0], "done")
+            self.assertIn("its branch is not merged yet", dfs_tree.status_of(done)[1])
+            self.assertFalse(dfs_tree.unmerged(unfinished))      # not finished: open, not unmerged
+
     def test_an_accept_takes_a_complete_tree_without_its_review(self):
         # W13, 2026-09-28: the author accepted a complete tree whose review was due,
         # and the task still read review-due, so the runner would have reviewed the

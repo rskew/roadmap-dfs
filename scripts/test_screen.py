@@ -1499,6 +1499,31 @@ class ADoneTaskRecedesInTheList(unittest.TestCase):
         self.assertTrue(draft[3] & curses.A_BOLD and draft[3] & curses.A_UNDERLINE, draft)
         self.assertFalse([p for p in ui.scr.puts if p[0] == 0 and p[2].strip() == "»W9"])
 
+    def test_a_done_task_whose_branch_is_not_merged_says_unmerged_and_is_not_dimmed(self):
+        # W241: the list called it finished, though its code was only on its item branch.
+        items = [item("W1", status="done"), dict(item("W2", status="done"), unmerged=1),
+                 item("W3", status="open")]
+        self.assertEqual([TUI.row_state(i) for i in items], ["done", "unmerged", "open"])
+        ui = a_screen(items, sel=2, list_scroll=0)
+        ui.scr = self.Rec()
+        ui.run_tag = lambda iid: ("", 0)
+        ui.list_rows = lambda: [("item", n) for n in range(3)]
+        ui.status_attr = lambda status: 7
+        saved = dict(TUI.LOOK)
+        TUI.LOOK.clear()
+        TUI.LOOK.update(chrome=curses.A_DIM, amber=curses.A_UNDERLINE)
+        try:
+            ui.draw_list(0, 10)
+        finally:
+            TUI.LOOK.clear()
+            TUI.LOOK.update(saved)
+        row = lambda y: [p for p in ui.scr.puts if p[0] == y]
+        self.assertIn("✓ done", [p[2].strip() for p in row(0)])
+        self.assertIn("unmerged", [p[2].strip() for p in row(1)])
+        self.assertNotIn("✓ done", [p[2].strip() for p in row(1)])
+        self.assertTrue(row(0)[0][3] & curses.A_DIM, "a merged done row recedes")
+        self.assertFalse(row(1)[0][3] & curses.A_DIM, "an unmerged one does not")
+
     def test_the_whole_row_is_dim_and_the_status_says_done_with_a_tick(self):
         puts = self.draw()
         row = lambda y: [p for p in puts if p[0] == y]
