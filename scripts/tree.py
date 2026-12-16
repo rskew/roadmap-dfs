@@ -1767,6 +1767,14 @@ def pr_ready(t):
                 and dfs_paths.worktree(t["task"]))
 
 
+def unmerged(t):
+    """Whether the task is finished but its code is not on the default branch: its status is
+    `done` and its item branch is still held in a worktree (the merge removes it). What the app
+    says in place of "done"; the status itself stays `done`, which the runner, the order and the
+    archive read. A task worked in place has no worktree and nothing to merge."""
+    return bool(dfs_paths.worktree(t["task"]) and status_of(t)[0] == "done")
+
+
 def author_marks(t):
     return [e for e in t["log"] if e["kind"] in ("answer", "correct", "accept")]
 
@@ -1853,7 +1861,8 @@ def _status_of(t):
     held = (("; its pull request is closed unmerged" if shut else "; its pull request is open"
              if pr_url(t) else "; held unmerged for its pull request")
             if dfs_paths.read_github() and dfs_paths.worktree(t["task"]) else
-            "; its pull request is merged" if pr_merged(t) else "")
+            "; its pull request is merged" if pr_merged(t) else
+            "; its branch is not merged yet" if dfs_paths.worktree(t["task"]) else "")
     if last_acc and (not rv or last_acc > rv["ts"]):
         return "done", "every live node confirmed, and accepted by the author" + held
     if rv:
