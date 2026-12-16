@@ -1,0 +1,182 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reorder: how a task is indented on the web page</title>
+<!--
+  An answer page: the page a raise names on its "Answer with:" line, or a node's
+  Hypothesis names. Copy this file to .dfs/artefacts/<uuid>.html. Everything above the
+  answer form is yours and has no layout to fill in: draw the issue the way it is best
+  seen, which is usually how the relevant part of the system works now and what each
+  option changes in it (docs/artefacts.md, "What an answer page shows"). Show, then
+  caption: a drawing the reader switches between options beats paragraphs.
+  The answer form at the end is the one shared part. Keep it as it is and edit only its
+  options (replace the two placeholder ones: a page that keeps them is refused); it is
+  what posts the author's answer or ruling.
+  Its buttons (dfs-send, dfs-correct) are the ones the commit and the log look for:
+  a page whose only buttons pick an option is refused. The drawing rules (.dg, .box, .link) are in
+  _TEMPLATE.html: copy them if the page draws boxes and arrows.
+  SELF-CONTAINED: no CDN, no fonts, no fetch but the form's own to /artefact-state (the
+  web page serves the page sandboxed, scripts allowed, the network off).
+  MOBILE FIRST: the author reads on a phone. Write the rules for a 360px screen, widen
+  them under @media (min-width: ...), and check the page with
+      <scripts>/artefact_check.sh .dfs/artefacts/<uuid>.html
+-->
+<style>
+  body { margin: 0; padding: 16px; background: #fbfaf7; color: #1a1a1a;
+         font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 720px; }
+  /* A long name or path wraps, not off a phone's edge. Prose only: on a table cell or grid column `anywhere`
+     would shrink the column to one letter and split ordinary words (113 on the 175 pages made before). */
+  p, li, h1, h2, h3, .box, .legend, .lede { overflow-wrap: break-word; }
+  @media (min-width: 720px) { body { padding: 28px 32px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 6px; }
+</style>
+
+<style>
+  .row3 { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+  .card { border: 1.5px solid #333; border-radius: 6px; padding: 10px 12px; background: #fff; }
+  .card h3 { font-size: 16px; margin: 0 0 4px; }
+  .mock { font: 14px/1.4 ui-monospace, monospace; background: #f1efe9; border-radius: 4px; padding: 6px 8px; margin: 6px 0; overflow-x: auto; }
+  .mock .ind { padding-left: 18px; }
+  @media (min-width: 720px) { .row3 { flex-direction: row; } .card { flex: 1; } }
+</style>
+<h1>Reorder: how a task is indented on the web page</h1>
+<p>The terminal can nest a task under the one beside it (<code>}</code>) and lift it out (<code>{</code>). The web Reorder
+  row can only move a task among its siblings: its ← and → buttons were removed on request, and the drag grip never changes the parent.
+  This task puts nesting back. The Goal does not say how.</p>
+<p><strong>Wrong if</strong> you want the ← and → buttons back in the Reorder strip, or want only the terminal to nest tasks. Use Correct below and say which.</p>
+<div class="row3">
+  <div class="card" data-node="chosen"><h3>Taken: grip keys and sideways drag</h3>
+    <div class="mock">⠿ W2<br><span class="ind">⠿ W3</span> ← Right on the grip, or a drag right</div>
+    <p>No new buttons. On the grip, Right Arrow nests the task and Left Arrow lifts it out. Dragging the grip sideways by
+      a row's indent step does the same. Break, Stop break and the vertical drag stay as they are.</p></div>
+  <div class="card" data-node="buttons"><h3>Parked: bring the buttons back</h3>
+    <div class="mock">W3 [←] [→] [Break] [Stop break]</div>
+    <p>Easiest to find and to tap, but it undoes what was asked for earlier, when the author had the arrow buttons taken out.</p></div>
+</div>
+
+<!-- ===== The answer form: keep from here to the end as it is; edit only the options. ===== -->
+<style>
+  /* The answer form. Its rules all start with .dfs-answer, so the page's own leave it be. */
+  .dfs-answer { margin: 28px 0 0; padding: 12px 14px; border: 1.5px solid #333; border-radius: 6px; background: #fff; }
+  .dfs-answer h2 { font-size: 16px; margin: 0 0 8px; }
+  .dfs-answer p { margin: 8px 0 0; }
+  .dfs-answer fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  .dfs-answer legend { padding: 0; margin: 0 0 4px; color: #444; }
+  /* An option's text is a flex item, which `overflow-wrap: break-word` cannot narrow: `anywhere` can, and a label is one
+     line of text in its own row, so it cannot squeeze a column of other words. */
+  .dfs-answer .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+  .dfs-answer input[type=radio], .dfs-answer input[type=checkbox] { width: 32px; height: 32px; margin: 0; flex: none; }
+  .dfs-answer .note { display: block; margin: 8px 0 2px; }
+  .dfs-answer textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; }
+  .dfs-answer .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dfs-answer button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333;
+                       border-radius: 6px; background: #fff; cursor: pointer; }
+  .dfs-answer button:disabled { opacity: .5; cursor: default; }
+  .dfs-answer .where { color: #555; font-size: 14px; }
+</style>
+<section id="dfs-answer" class="dfs-answer" aria-label="Your answer">
+  <h2>Your answer</h2>
+  <!-- One label per option. Its value is the answer as the author should be seen to give
+       it, so write the decision, not a letter. A Hypothesis page whose Correct button
+       says it all may delete the fieldset. -->
+    <label class="note" for="dfs-note">In your words (optional)</label>
+  <textarea id="dfs-note" rows="3"></textarea>
+  <div id="dfs-answerbox" hidden>
+    <div class="row"><button type="button" id="dfs-send">Send as my answer</button></div>
+    <p id="dfs-answer-status" aria-live="polite"></p>
+  </div>
+  <div id="dfs-rulebox" hidden>
+    <p class="where">Correcting overrules the decision at this node, which then reads as refuted. Nothing is cut for you: the next
+      session keeps, reworks or cuts it as you say, and writes down what it did. Say what to do instead above.</p>
+    <div class="row">
+      <button type="button" id="dfs-correct">Correct this decision</button>
+    </div>
+    <p id="dfs-rule-status" aria-live="polite"></p>
+  </div>
+  <p class="where" id="dfs-where" aria-live="polite"></p>
+</section>
+
+<script>
+  // The answer form. Every id in it starts with dfs-, so a page above it may use any id of its own.
+  // The page's own script may call dfsAnswer.choose(value) to pick an
+  // option from its own controls, define window.dfsPageState() to return what the page
+  // should reopen with, and listen for the "dfs-state" event, whose detail is that state.
+  // A control that changes that state without picking an option calls dfsAnswer.keep(), or
+  // nothing is saved. window.dfsAnswer does not exist while the page's own script runs
+  // (this one comes after it): call it from a handler, or guard with if (window.dfsAnswer).
+  //
+  // The server this page came from keeps what the reader chose, so the page opens as they
+  // left it; it records the answer when an open raise names this page ("Answer with: ...")
+  // and rules on the node whose Hypothesis names it (a correction with your directive). Opened
+  // from a file (the artefact check) there is no server and the form only says so. Send
+  // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
+  (function () {
+    var API = /^https?:$/.test(location.protocol) ? '/artefact-state/' + location.pathname.split('/').pop() : '';
+    function call(method, body) {
+      if (!API) return Promise.reject(new Error('no server'));
+      return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
+      });
+    }
+    function $(id) { return document.getElementById(id); }
+    function radios() { return Array.prototype.slice.call(document.querySelectorAll('#dfs-answer input[name="dfs-option"]')); }
+    function option() { var r = radios().filter(function (r) { return r.checked; })[0]; return r ? r.value : ''; }
+    // What the author reads in the log: the option, then their own words.
+    function said() { return [option(), $('dfs-note').value.trim()].filter(Boolean).join('\n\n'); }
+    var touched = false, saving;
+    function mine() {
+      return { option: option(), note: $('dfs-note').value,
+               page: typeof window.dfsPageState === 'function' ? window.dfsPageState() : null };
+    }
+    function keep() {
+      touched = true;
+      clearTimeout(saving);
+      saving = setTimeout(function () { call('POST', { state: mine() }).catch(function () {}); }, 300);
+    }
+    window.dfsAnswer = {
+      choose: function (value) { radios().forEach(function (r) { r.checked = r.value === value; }); keep(); },
+      keep: keep
+    };
+    radios().forEach(function (r) { r.addEventListener('change', keep); });
+    $('dfs-note').addEventListener('input', keep);
+
+    function done(status, text) {
+      status.textContent = text;
+      parent.postMessage({ dfs: 'answered' }, '*');   // the web page's form closes; nothing, opened alone
+    }
+    function correct() {
+      var status = $('dfs-rule-status'), button = $('dfs-correct'), text = said();
+      if (!text) { status.textContent = 'Say what the work should do instead, first.'; return; }
+      button.disabled = true;
+      call('POST', { state: mine(), directive: text }).then(function () {
+        done(status, 'Recorded: the node is corrected.');
+      }).catch(function (e) {
+        button.disabled = false;
+        status.textContent = 'Not recorded: ' + e.message;
+      });
+    }
+    $('dfs-correct').addEventListener('click', correct);
+    $('dfs-send').addEventListener('click', function () {
+      var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
+      if (!text) { status.textContent = 'Choose an option, or write your answer, first.'; return; }
+      send.disabled = true;
+      call('POST', { state: mine(), answer: text }).then(function () {
+        done(status, 'Recorded as your answer.');
+      }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
+    });
+
+    if (!API) { $('dfs-where').textContent = 'Opened as a file: send the answer from the roadmap’s web page.'; return; }
+    call('GET').then(function (j) {
+      var s = j.state || {};
+      if (!touched) {
+        if (s.option) radios().forEach(function (r) { r.checked = r.value === s.option; });
+        if (s.note) $('dfs-note').value = s.note;
+      }
+      if (s.page != null) document.dispatchEvent(new CustomEvent('dfs-state', { detail: s.page }));
+      $('dfs-rulebox').hidden = !j.node;
+      $('dfs-answerbox').hidden = !j.raise;
+      $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
+    }).catch(function () { $('dfs-where').textContent = 'The roadmap’s server did not answer: answer in the terminal.'; });
+  })();
+</script>

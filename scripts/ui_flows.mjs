@@ -2486,6 +2486,21 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.keyboard.press("ArrowUp");
     await page.waitForSelector("#toast.err");
     assert((await page.textContent("#toast")).includes("first"), "a refused move says why");
+    // the right arrow nests the row under the task below it on the screen, and the left arrow lifts it out again
+    const depth = id => page.evaluate(i => S.state.items.find(x => x.id === i).depth, id);
+    same(await depth(before[0]), 0, "the top row starts at the root");
+    await page.focus(`[data-grip=${before[0]}]`);
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(i => S.state.items.find(x => x.id === i).depth === 1 && !S.inflight, before[0], { timeout: 8000 });
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(i => S.state.items.find(x => x.id === i).depth === 0 && !S.inflight, before[0], { timeout: 8000 });
+    // a drag sideways with no gap chosen does the same: right nests it, left lifts it out
+    for (const [dx, want] of [[60, 1], [-60, 0]]) {
+      const g = await box(`[data-grip=${before[0]}]`);
+      await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+      await page.mouse.down(); await page.mouse.move(g.x + g.width / 2 + dx, g.y + g.height / 2, { steps: 4 }); await page.mouse.up();
+      await page.waitForFunction(([i, d]) => S.state.items.find(x => x.id === i).depth === d && !S.inflight, [before[0], want], { timeout: 8000 });
+    }
     await page.click("[data-act=reorder]");
     assert(await page.$("button.item") && !(await page.$(".moves")), "switching Reorder off restores the rows");
     same(errors.filter(e => !/status of 409/.test(e)), [], "no page errors but the refused move's 409");
