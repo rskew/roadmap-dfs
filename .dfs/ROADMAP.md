@@ -47,9 +47,10 @@ call, since the author orders the tasks. Anything you could
 reasonably choose, choose, and write it down as the node's hypothesis: the author
 reviews the whole tree when the task is done. A raise blocks the task until it is
 answered, and an answer reopens it until a work session acts on the answer. When the
-author corrects a node, everything below it is pruned; confirmed, the work resumes
-under it and the siblings made after it are pruned too; refuted, it resumes at a
-sibling.
+author corrects a node with a directive, the correction overrules the decision made
+there: the node reads refuted, and nothing is cut by the correction itself. The next
+session carries the directive out and says, in a `Prunes:` line on its node, which
+of the nodes below (or the corrected node) to cut; it builds on the rest.
 
 ## §1 Settled law
 

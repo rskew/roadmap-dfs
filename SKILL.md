@@ -29,12 +29,13 @@ session carries it out.
    node, or a critic's backtrack is the first work; the briefing lists each with what
    it does to the tree. A picture or file the author attached is named in their words as
    `.dfs/artefacts/<name>`: open it (Read shows a picture) before acting on them.
-   After a correction, resume with a node carrying `Corrects: <the correction's ts>`: under the corrected node if the author said
-   confirmed, or at a sibling if refuted (unpark one, or add a new alternative). A
-   correction prunes nothing below the corrected node. You decide for each node below it:
-   name it in `Prunes: <ids>` on your node to cut it with everything under it, or leave it live
-   and build on it as part of the correction. An open node left under a refuted node is never
-   workable, so cut it. A
+   A correction is the author's directive at a node: the node reads refuted and nothing is
+   cut by the correction itself. Resume with a node carrying `Corrects: <the correction's ts>`
+   that does what the directive says: under the corrected node to build on it, or at a
+   sibling to rework it (unpark one, or add a new alternative). You decide what is cut: name
+   it in `Prunes: <ids>` on your node, which may name the corrected node itself, to cut it
+   with everything under it, or leave it live and build on it. An open node left under a
+   refuted node is never workable, so cut it. Say in your Determination what you did and why. A
    backtrack withdraws the node itself as well: redo its step beside it, under its
    parent, with `Corrects: <the backtrack's ts>`.
 4. **Uncommitted work the briefing says is yours** is the current node's, left by a
@@ -159,8 +160,7 @@ Prunes: <only with a correction's Corrects: the ids below the corrected node tha
   drops it.** `git checkout -- .dfs/items/<task>.md` puts `Status: open` back; only
   `git stash` then `pop` brings it back. A log line written since is in the log file,
   which a restore of the task file leaves. That is accepted, not guarded. Nothing decides
-  on `started` (every derivation reads it as `open`); it shows as a mark on the screens
-  and makes the author confirm before a correction prunes a sibling that holds work. A
+  on `started` (every derivation reads it as `open`); it shows as a mark on the screens. A
   session cut off mid-node is still told by the uncommitted code in the briefing and its
   `session` line with no `end`. So after a restore, if you are mid-node, run `start` again.
   A restore also drops the node's unsaved Evidence, which is the larger loss: do not
@@ -363,7 +363,7 @@ EOF
 
 The first line comes first because the author often answers in a word or two, and a long
 raise (often several hundred words) hides what is being asked. A Hypothesis page likewise says on
-the page what would show the assumption wrong: the confirm/refute form shows only the page,
+the page what would show the assumption wrong: the correct form shows only the page,
 and `check.py` prints a note when it does not.
 
 A raise that asks the author to choose between options names an answer page. The raises

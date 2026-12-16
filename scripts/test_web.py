@@ -531,28 +531,38 @@ class Web(unittest.TestCase):
             "Approach: Run test_churn.py", "Hypothesis: Churn is from many clients. Wrong if one client. "
             ".dfs/artefacts/%s\nApproach: Run test_churn.py" % page))
 
-    def test_the_page_a_hypothesis_names_confirms_or_refutes_its_node_and_no_other_page_can(self):
+    def test_the_page_a_hypothesis_names_corrects_its_node_and_no_other_page_can(self):
         self.put_artefact()
         self.put_artefact("other.html", "Another page")
         self.assume()
-        self.assertEqual(self.page_call("GET", "0a1b2c.html")[1]["node"], {"task": "W1", "id": "W1.3", "parks": []})
+        self.assertEqual(self.page_call("GET", "0a1b2c.html")[1]["node"], {"task": "W1", "id": "W1.3"})
         rows = {r["key"]: r for r in self.task()["rows"]}
         self.assertEqual((rows["W1.3"]["page"], rows["W1.1"]["page"]), ("0a1b2c.html", ""),
                          "the row tells the page which artefact is its node's")
         self.assertIsNone(self.page_call("GET", "other.html")[1]["node"])
-        verdict = lambda page, **b: self.page_call("POST", page, b)[0]
-        self.assertEqual(verdict("other.html", verdict="refuted", answer="From the wrong page."), 409)
-        self.assertEqual(verdict("0a1b2c.html", verdict="maybe", answer="x"), 400)
-        self.assertEqual(verdict("0a1b2c.html", verdict="refuted", answer=" "), 400)
+        post = lambda page, **b: self.page_call("POST", page, b)[0]
+        self.assertEqual(post("other.html", directive="From the wrong page."), 409)
+        self.assertEqual(post("0a1b2c.html", directive=" "), 400)
+        self.assertEqual(post("0a1b2c.html", verdict="maybe", answer="x"), 400)
+        self.assertEqual(post("0a1b2c.html", verdict="confirmed", answer="Fine."), 400,
+                         "confirming is gone: the page is told to give a directive")
         self.assertEqual([e for e in self.log() if e["kind"] == "correct"], [])
         status, data, _ = self.page_call("POST", "0a1b2c.html", {
-            "state": {"pick": "one"}, "verdict": "refuted", "answer": "It was one client."})
+            "state": {"pick": "one"}, "directive": "It was one client."})
         self.assertEqual((status, data["answered"], data["node"], data["state"]),
-                         (200, {"task": "W1", "node": "W1.3", "verdict": "refuted"}, None, {"pick": "one"}))
+                         (200, {"task": "W1", "node": "W1.3"}, None, {"pick": "one"}))
         e = [e for e in self.log() if e["kind"] == "correct"][-1]
-        self.assertEqual((e["args"], e["body"].strip()), (["W1.3", "refuted"], "It was one client."))
-        self.assertEqual(verdict("0a1b2c.html", verdict="confirmed", answer="Again."), 409,
-                         "the author has ruled; the page no longer decides it")
+        self.assertEqual((e["args"], e["body"].strip()), (["W1.3"], "It was one client."))
+        self.assertEqual(post("0a1b2c.html", directive="Again."), 409,
+                         "the author has corrected it; the page no longer decides it")
+
+    def test_a_page_made_before_one_correction_still_refutes_its_node(self):
+        self.put_artefact()
+        self.assume()
+        status, data, _ = self.page_call("POST", "0a1b2c.html", {"verdict": "refuted", "answer": "It was one client."})
+        self.assertEqual((status, data["answered"]), (200, {"task": "W1", "node": "W1.3"}))
+        e = [e for e in self.log() if e["kind"] == "correct"][-1]
+        self.assertEqual((e["args"], e["body"].strip()), (["W1.3"], "It was one client."))
 
     def test_a_parked_nodes_page_decides_nothing(self):
         self.put_artefact()
@@ -560,7 +570,7 @@ class Web(unittest.TestCase):
         f = self.root / ".dfs" / "items" / "W1.md"
         f.write_text(f.read_text().replace("Status: open\nHypothesis", "Status: parked\nHypothesis"))
         self.assertIsNone(self.page_call("GET", "0a1b2c.html")[1]["node"])
-        self.assertEqual(self.page_call("POST", "0a1b2c.html", {"verdict": "confirmed", "answer": "x"})[0], 409)
+        self.assertEqual(self.page_call("POST", "0a1b2c.html", {"directive": "x"})[0], 409)
 
     def test_a_raise_that_names_no_answering_page_is_answered_by_no_page(self):
         self.put_artefact()
@@ -808,19 +818,19 @@ class Web(unittest.TestCase):
         self.assertIn('r.raises.some(answerPage) ? `<span class="tag page"', src)
         self.assertIn('${answerPage(r) ? ` <span class="tag page">answer page</span>` : ""}</h4>', src)
 
-    def test_the_refute_confirm_form_does_not_say_a_correction_drops_what_is_below(self):
-        """Read from the page's source: a correction keeps the nodes below the corrected one and the next session decides
-        which to cut, so the form's help must not say they are dropped. A confirm still drops the later siblings."""
+    def test_the_correct_form_says_what_will_happen_and_offers_no_confirm(self):
+        """Read from the page's source: the one Correct form asks for a directive only, and says before it is sent that the
+        node reads as refuted, nothing is cut for the author, and the next session keeps, reworks or cuts."""
         src = (HERE / "web" / "index.html").read_text()
         i = src.index("function correctForm(id)")
-        form = src[i:src.index("const page = r.assumes", i)]
-        v = form[form.index("VERDICT = {"):form.index("};", form.index("VERDICT = {"))]
-        self.assertNotIn("sub-steps} ${be} dropped", v)
-        self.assertNotIn("${sub} ${be}", v)
-        self.assertNotIn("${sub} and the siblings", v)
-        self.assertEqual(v.count("nothing below it is dropped"), 2)
-        self.assertIn("the next session decides which to cut", v)
-        self.assertIn("the siblings made after it are dropped", v)
+        form = src[i:src.index("/* ── chat: basic", i)]
+        self.assertIn("then reads as refuted", form)
+        self.assertIn("Nothing is cut for you", form)
+        self.assertIn("keeps, reworks or cuts", form)
+        self.assertIn('name="body" required', form)
+        for old in ('name="verdict"', "park", "Confirm", "Refute"):
+            self.assertNotIn(old, form)
+        self.assertNotIn("verdict", form[form.index("api("):])
 
     def test_only_the_chat_about_the_project_button_asks_for_a_fresh_chat(self):
         """Read from the page's source: the project button carries data-fresh, the chat action passes it to chatOpen and
@@ -2066,11 +2076,12 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
     def test_a_correction_overrules_a_node_and_says_so(self):
         self.assertEqual(self.call("POST", "/api/correct", dict(
             task="W1", node="W1.2", verdict="maybe", body="x"))[0], 400)
+        self.assertEqual(self.call("POST", "/api/correct", dict(task="W1", node="W1.2", body=" "))[0], 400)
         status, data, _ = self.call("POST", "/api/correct", dict(
-            task="W1", node="W1.2", verdict="refuted", body="It leaks under churn."))
+            task="W1", node="W1.2", body="It leaks under churn."))
         self.assertEqual(status, 200)
         e = self.log()[-1]
-        self.assertEqual((e["kind"], e["args"]), ("correct", ["W1.2", "refuted"]))
+        self.assertEqual((e["kind"], e["args"], e["body"].strip()), ("correct", ["W1.2"], "It leaks under churn."))
         row = {r["key"]: r for r in data["task"]["rows"]}["W1.2"]
         self.assertTrue(row["overruled"])
         self.assertTrue(row["skim"].startswith("overruled by you:"))
@@ -2082,39 +2093,30 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
             "## Log", "### W1.4 · Another way\nParent: W1.2\nStatus: confirmed\n"
             "Determination: Done.\n\n### W1.5 · Idle\nParent: W1.2\nStatus: open\n\n## Log"))
 
-    def test_confirming_over_siblings_with_work_needs_the_author_to_agree_to_park_them(self):
+    def test_confirming_is_refused_and_a_correction_prunes_and_asks_nothing_about_siblings(self):
         self.add_worked_sibling()
         rows = {r["key"]: r for r in self.task()["rows"] if r["kind"] == "node"}
-        self.assertEqual((rows["W1.3"]["parks"], rows["W1.4"]["parks"]), (["W1.4"], []))
+        self.assertNotIn("parks", rows["W1.3"])
         ask = dict(task="W1", node="W1.3", verdict="confirmed", body="Fine as it is.")
         status, data, _ = self.call("POST", "/api/correct", ask)
-        self.assertEqual(status, 409)
-        self.assertIn("W1.4", data["error"])
-        self.assertEqual(self.call("POST", "/api/correct", dict(ask, park="yes"))[0], 409)
+        self.assertEqual(status, 400)
+        self.assertIn("directive", data["error"])
         self.assertEqual([e for e in self.log() if e["kind"] == "correct"], [])
         self.assertEqual(self.call("POST", "/api/correct", dict(
-            task="W1", node="W1.3", verdict="refuted", body="No."))[0], 200, "a refutation prunes no sibling")
-        self.assertEqual(self.call("POST", "/api/correct", dict(ask, park=True))[0], 200)
+            task="W1", node="W1.3", body="No."))[0], 200, "no sibling holding work is asked about")
         e = self.log()[-1]
-        self.assertEqual((e["kind"], e["args"]), ("correct", ["W1.3", "confirmed"]))
+        self.assertEqual((e["kind"], e["args"]), ("correct", ["W1.3"]))
 
-    def test_a_page_confirming_over_siblings_with_work_needs_park_too(self):
-        self.put_artefact()
-        self.assume()
-        self.add_worked_sibling()
-        self.assertEqual(self.page_call("GET", "0a1b2c.html")[1]["node"],
-                         {"task": "W1", "id": "W1.3", "parks": ["W1.4"]})
-        body = {"verdict": "confirmed", "answer": "Fine."}
-        self.assertEqual(self.page_call("POST", "0a1b2c.html", body)[0], 409)
-        self.assertEqual([e for e in self.log() if e["kind"] == "correct"], [])
-        self.assertEqual(self.page_call("POST", "0a1b2c.html", dict(body, park=True))[0], 200)
-
-    def test_a_node_the_author_confirmed_is_not_ticked(self):
-        """Confirming an open node is the author's word; nothing may be built, so no tick."""
-        status, data, _ = self.call("POST", "/api/correct", dict(
-            task="W1", node="W1.3", verdict="confirmed", body="Fine as it is."))
+    def test_an_older_form_that_refutes_still_works(self):
+        status, _, _ = self.call("POST", "/api/correct", dict(
+            task="W1", node="W1.3", verdict="refuted", body="No."))
         self.assertEqual(status, 200)
-        rows = {r["key"]: r for r in data["task"]["rows"] if r["kind"] == "node"}
+        self.assertEqual(self.log()[-1]["args"], ["W1.3"])
+
+    def test_a_node_an_older_confirmation_ruled_on_is_not_ticked(self):
+        """An older `correct <node> confirmed` line is the author's word; nothing may be built, so no tick."""
+        dfs_tree.append_log("W1", "correct", ["W1.3", "confirmed"], "Fine as it is.")
+        rows = {r["key"]: r for r in self.task()["rows"] if r["kind"] == "node"}
         self.assertEqual((rows["W1.3"]["status"], rows["W1.3"]["progress"]), ("confirmed", "ruled"))
         self.assertEqual(rows["W1.1"]["progress"], "done")
 

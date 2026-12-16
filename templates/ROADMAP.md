@@ -54,11 +54,11 @@ reasonably choose, choose: and where the choice matters and could go the other w
 write it down as that node's hypothesis, so
 the author, who reviews the whole tree when the task is done, finds it. A raise blocks the task until it is
 answered, and an answer reopens it until a work session acts on the answer. When the
-author corrects a node, nothing below it is pruned: the next session decides which of
-the nodes below to cut (a `Prunes:` line on the node that carries the correction out)
-and which to build on as part of the correction. Confirmed, the work resumes under it
-and the siblings made after it are pruned; refuted, it resumes at a sibling.
-Confirming a node that already stood confirmed prunes nothing.
+author corrects a node with a directive, the correction overrules the decision made
+there: the node reads refuted, and nothing is cut by the correction itself. The next
+session carries the directive out and decides which of the nodes below (or the
+corrected node) to cut, in a `Prunes:` line on the node that carries the correction
+out, and which to build on as part of the correction.
 
 ## §1 Settled law
 

@@ -769,25 +769,26 @@ def brief(task: str) -> str:
                         "time shown." % (c["node"], c["node"], c["ts"])]
                 out += ["  " + ln for ln in c["body"].splitlines()]
                 continue
-            confirmed = c["disp"] == "confirmed"
-            if c.get("keeps"):
-                out += ["- **Note at %s — the author confirms it.** Not yet carried out. %s already "
-                        "stood confirmed, so nothing is pruned. Resume under %s: make a new node "
-                        "with `Corrects: %s`." % (c["node"], c["node"], c["node"], c["ts"])]
-                out += ["  " + ln for ln in c["body"].splitlines()]
-                continue
             n = c["node"]
-            out += ["- **Correction at %s — the author says %s.** Not yet carried out. Nothing "
-                    "below %s is pruned: you decide. %s Resume %s: make a new node with "
-                    "`Corrects: %s`, and name in `Prunes:` each node below %s that you cut "
-                    "(it and everything under it); the rest stay live, to build on as part of "
-                    "the correction.%s" % (
-                        n, c["disp"], n,
-                        ("The siblings made after it are pruned." if confirmed else ""),
-                        ("under %s" % n) if confirmed
-                        else "at a sibling, under its parent (unpark one or add one)", c["ts"], n,
-                        "" if confirmed else " An open node left under a refuted %s is never "
-                        "workable, so do its work in your node and cut it, or just cut it." % n)]
+            if c["disp"] == "confirmed":
+                # a line written before there was one kind of correction: nothing writes one now
+                out += ["- **Correction at %s — the author said it was right (an older kind of "
+                        "correction).** Not yet carried out. The siblings made after it are "
+                        "pruned. Resume under %s: make a new node with `Corrects: %s`, and name "
+                        "in `Prunes:` each node below %s that you cut (it and everything under "
+                        "it); the rest stay live." % (n, n, c["ts"], n)]
+            else:
+                out += ["- **Correction at %s — the author overrules the model's decision there, "
+                        "and gives a directive.** Not yet carried out. %s now reads refuted. "
+                        "Re-plan the tree from the directive below: make a new node with "
+                        "`Corrects: %s`, under the parent of %s or under %s, wherever the "
+                        "directive needs it. Nothing is cut for you. You may keep, rework or cut "
+                        "%s and everything under it: name in `Prunes:` each node you cut (%s "
+                        "itself too; it and everything under it go), and the rest stay live, to "
+                        "build on. An open node left under %s is never workable, so do its work "
+                        "in your node and cut it, or just cut it. Say in your node's "
+                        "Determination what you did with %s and what was under it, and why." % (
+                            n, n, c["ts"], n, n, n, n, n, n)]
             out += ["  " + ln for ln in c["body"].splitlines()]
         out += [""]
     raises = dfs_tree.open_raises(t)

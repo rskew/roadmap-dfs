@@ -1112,7 +1112,7 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
-  // A node with an open raise is settled by answering it: its card and its menu offer no Refute/confirm.
+  // A node with an open raise is settled by answering it: its card and its menu offer no Correct.
   async no_correct_on_raise(b) {
     const { page, errors } = await open(b, PHONE);
     await task(page, "W9");
@@ -1120,7 +1120,7 @@ const FLOWS = {
     await page.click(".row.hasraise .main");
     await page.waitForSelector("#sheet.open");
     assert(await page.locator("#sheet [data-act=answer]").count() === 1, "the raise is answered from the card");
-    assert(await page.locator("#sheet [data-act=correct]").count() === 0, "a node with a raise offers no Refute/confirm");
+    assert(await page.locator("#sheet [data-act=correct]").count() === 0, "a node with a raise offers no Correct");
     await page.keyboard.press("c");
     assert(await page.locator("dialog[open]").count() === 0, "the c shortcut opens no correction on it");
     await page.click("#sheet [data-act=close]");
@@ -1139,9 +1139,9 @@ const FLOWS = {
       await desk.page.keyboard.press("Escape");
       return n;
     };
-    assert(await menu(".row.hasraise") === 0, "its menu offers no Refute/confirm either");
-    assert(await menu(".row:not(.hasraise)") === 1, "a node without a raise keeps Refute/confirm");
-    // Answering the raise gives Refute/confirm back (last: it removes the raise the checks above need).
+    assert(await menu(".row.hasraise") === 0, "its menu offers no Correct either");
+    assert(await menu(".row:not(.hasraise)") === 1, "a node without a raise keeps Correct");
+    // Answering the raise gives Correct back (last: it removes the raise the checks above need).
     await page.click(".row.hasraise .main");
     await page.waitForSelector("#sheet.open");
     await page.click("#sheet [data-act=answer]"); await dialog(page);
@@ -1152,7 +1152,7 @@ const FLOWS = {
       await page.click(".row .main[data-act=node][data-id=" + JSON.stringify(id) + "]");
       await page.waitForSelector("#sheet.open");
     }
-    assert(await page.locator("#sheet [data-act=correct]").count() === 1, "once the raise is answered the card offers Refute/confirm again");
+    assert(await page.locator("#sheet [data-act=correct]").count() === 1, "once the raise is answered the card offers Correct again");
     same(desk.errors, [], "no page errors on desktop");
     same(errors, [], "no page errors");
   },
@@ -1210,18 +1210,16 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
-  // Refute/confirm: the form says what each choice does, then writes the correction.
+  // Correct: the form says what will happen before it is sent, then writes the one correction.
   async correct(b) {
     const { page, errors } = await open(b, PHONE);
     await task(page, "W9");
     await page.click("[data-id='W9.2'].main");
     await page.waitForSelector("#sheet.open");
     await page.click("#sheet [data-act=correct]"); await dialog(page);
-    const both = await page.textContent("#verdicthelp");
-    assert(/Refuted:/.test(both) && /Confirmed:/.test(both), "both outcomes are stated before a choice");
-    assert(!/sub-steps? (is|are) dropped/.test(both) && /nothing below it is dropped/.test(both), "a correction says it drops nothing below the node");
-    await page.click("dialog label:has(input[value=refuted])");
-    assert(/^Refuted:/.test(await page.textContent("#verdicthelp")), "then only the chosen one");
+    const help = await page.textContent("#correcthelp");
+    assert(/reads as refuted/.test(help) && /Nothing is cut for you/.test(help) && /keeps, reworks or cuts/.test(help), "the form says what will happen before it is sent");
+    assert(await page.locator("dialog input[name=verdict], dialog #parkbox").count() === 0, "there is no Confirm, Refute or park choice");
     await page.fill("dialog textarea", "WAL is wrong on this disk.");
     await page.click("dialog button[value=ok]");
     await page.waitForFunction(() => /overruled by you/.test(document.body.textContent));
@@ -1237,7 +1235,6 @@ const FLOWS = {
     await page.click("[data-id='W9.2'].main");
     await page.waitForSelector("#sheet.open");
     await page.click("#sheet [data-act=correct]"); await dialog(page);
-    await page.click("dialog label:has(input[value=refuted])");
     await page.fill("dialog textarea", "Look at this:");
     assert(await page.isVisible("dialog .attach button"), "the box has an Attach button");
     await page.setInputFiles("dialog .attach input[type=file]", { name: "the bar.png", mimeType: "image/png", buffer: png });
@@ -1271,29 +1268,6 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
-  // Confirming over a later sibling that holds work asks first: the box shows only for Confirm and Confirm needs it ticked.
-  async park(b) {
-    const { page, errors } = await open(b, PHONE);
-    await task(page, "W9");
-    await page.click("[data-id='W9.9'].main");
-    await page.waitForSelector("#sheet.open");
-    await page.click("#sheet [data-act=correct]"); await dialog(page);
-    assert(await page.locator("#parkbox").count() === 1, "the form lists the siblings it would park");
-    assert(/W9\.10/.test(await page.textContent("#parkbox")), "and names W9.10");
-    assert(!(await page.isVisible("#parkbox")), "not before a choice");
-    await page.click("dialog label:has(input[value=refuted])");
-    assert(!(await page.isVisible("#parkbox")), "nor for a refutation, which prunes nothing");
-    await page.click("dialog label:has(input[value=confirmed])");
-    assert(await page.isVisible("#parkbox"), "but for a confirmation");
-    await page.fill("dialog textarea", "Spinning disks are fine.");
-    await page.click("dialog button[value=ok]");
-    assert(await page.locator("dialog[open]").count() === 1, "the form stays open until the box is ticked");
-    await page.check("#parkbox input");
-    await page.click("dialog button[value=ok]");
-    await page.waitForFunction(() => !document.querySelector("dialog[open]"), null, { timeout: 5000 });
-    same(errors, [], "no page errors");
-  },
-
   // The answer template's own form answers a raise with the option chosen and the author's words.
   async template_answer(b) {
     const { page, errors } = await open(b, PHONE);
@@ -1314,21 +1288,21 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
-  // The assumption template's own Confirm waits for the park box when the node would prune sibling work.
-  async park_page(b) {
+  // The assumption template's own Correct button waits for a directive, then records the correction.
+  async correct_page(b) {
     const { page, errors } = await open(b, PHONE);
     await task(page, "W9");
     await page.click("[data-id='W9.9'].main");
     await page.waitForSelector("#sheet.open");
     await page.click("#sheet [data-act=correct]"); await dialog(page);
     const f = page.frameLocator("dialog #answerpage");
-    await f.locator("#dfs-parkbox").waitFor({ state: "visible" });
-    assert(/W9\.10/.test(await f.locator("#dfs-parks").textContent()), "the page names W9.10");
-    await f.locator("#dfs-confirm").click();
-    assert(/park/i.test(await f.locator("#dfs-rule-status").textContent()), "Confirm is held until the box is ticked");
+    await f.locator("#dfs-rulebox").waitFor({ state: "visible" });
+    assert(await f.locator("#dfs-confirm, #dfs-refute, #dfs-parkbox").count() === 0, "the page offers no Confirm, Refute or park box");
+    await f.locator("#dfs-correct").click();
+    assert(/what the work should do/i.test(await f.locator("#dfs-rule-status").textContent()), "Correct is held until a directive is given");
     assert(await page.locator("dialog[open]").count() === 1, "and nothing was recorded");
-    await f.locator("#dfs-park").check();
-    await f.locator("#dfs-confirm").click();
+    await f.locator("#dfs-note").fill("Spinning disks are fine; keep it.");
+    await f.locator("#dfs-correct").click();
     await page.waitForFunction(() => !document.querySelector("dialog[open]"), null, { timeout: 5000 });
     same(errors, [], "no page errors");
   },
@@ -1340,7 +1314,6 @@ const FLOWS = {
     await task(page, "W9");
     await page.click("[data-id='W9.2'].main"); await page.waitForSelector("#sheet.open");
     await page.click("#sheet [data-act=correct]"); await dialog(page);
-    await page.click("dialog label:has(input[value=refuted])");
     for (const sel of ["dialog button[value=ok]", "dialog button[value=cancel]"]) {
       const r = await page.$eval(sel, e => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; });
       assert(r.top >= 0 && r.bottom <= 330, `${sel} is in view above the keys (${Math.round(r.top)}..${Math.round(r.bottom)} of 330)`);

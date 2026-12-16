@@ -186,55 +186,53 @@ class Derivation(unittest.TestCase):
         self.assertEqual(status["W1.1"], "confirmed")
         self.assertEqual(pruned, {"W1.2", "W1.3"})
 
-    def test_confirming_what_already_stands_confirmed_prunes_nothing(self):
-        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, "parked"),
-                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  yes\n")
+    def test_an_older_confirmed_line_on_a_node_already_confirmed_prunes_nothing(self):
+        # Read as it always was: confirming what already stood confirmed only added words, so the
+        # later siblings (one parked, one confirmed) stay as they were.
+        t = self.t(node(1, "confirmed"), node(2, "parked"), node(3, "confirmed"),
+                   node(4, parent=3),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n")
         status, pruned = dfs_tree.effective(t)
-        self.assertEqual((status["W1.1"], pruned), ("confirmed", set()))
-        self.assertTrue(dfs_tree.corrections(t)[0]["keeps"])
+        self.assertEqual((status["W1.1"], status["W1.2"], status["W1.3"]),
+                         ("confirmed", "parked", "confirmed"))
+        self.assertEqual(pruned, set())
+
+    def test_a_correction_with_no_verdict_overrules_the_node_and_cuts_nothing_by_itself(self):
+        # The one kind of correction: `correct <node>` and a directive. It reads refuted, even at a
+        # node that stands confirmed, and nothing below it or beside it is cut until a node names it.
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, "parked"),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1\n  go another way\n")
+        status, pruned = dfs_tree.effective(t)
+        c = dfs_tree.corrections(t)[0]
+        self.assertEqual((status["W1.1"], status["W1.3"], pruned), ("refuted", "parked", set()))
+        self.assertEqual((c["disp"], c["done"]), ("refuted", False))
+        self.assertNotIn("keeps", c)
+
+    def test_a_correction_the_older_confirmed_way_still_needs_a_node_to_carry_it_out(self):
+        # The older `confirmed` line at a node that already stood confirmed was once counted as done
+        # at once. Nothing says that now: it is an ordinary correction until a node carries it out.
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  yes\n")
+        self.assertFalse(dfs_tree.corrections(t)[0]["done"])
+        self.assertIn("corrected W1.1", dfs_tree.status_of(t)[1])
+
+    def test_prunes_may_name_the_corrected_node_itself_but_not_the_carrier_or_its_ancestors(self):
+        log = "- 2026-09-25T09:00:00Z · correct · W1.2\n  drop this and what is under it\n"
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1), node(3, "confirmed", 2),
+                   node(4, parent=1, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2\n"), log=log)
+        status, pruned = dfs_tree.effective(t)
+        self.assertEqual(pruned, {"W1.2", "W1.3"})
+        self.assertEqual({n["id"] for n in dfs_tree.frontier(t)}, {"W1.4"})
+        # a carrier under the corrected node is on its lineage, so it cannot cut it
+        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1),
+                   node(3, parent=2, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2\n"), log=log)
+        self.assertEqual(dfs_tree.effective(t)[1], set())
 
     def test_confirming_after_an_earlier_refute_correction_still_prunes(self):
         t = self.t(node(1, "confirmed"), node(2, "confirmed"),
                    log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  no\n"
                        "- 2026-09-25T10:00:00Z · correct · W1.1 · confirmed\n  yes after all\n")
         self.assertEqual(dfs_tree.effective(t)[1], {"W1.2"})
-
-    def test_actioned_siblings_are_the_later_ones_holding_work(self):
-        # W1.1 is open and being confirmed; later siblings: open, parked, ruled, an open one with
-        # a ruled child, a started one. Only the last three hold work. An earlier one is not asked.
-        t = self.t(node(1, "confirmed"), node(2, "open"), node(3, "open"),
-                   node(4, "parked"), node(5, "refuted"), node(6, "open"),
-                   node(7, "confirmed", 6), node(8, "started"))
-        self.assertEqual(dfs_tree.actioned_siblings(t, "W1.2"), ["W1.5", "W1.6", "W1.8"])
-        self.assertEqual(dfs_tree.actioned_siblings(t, "W1.1"), [])  # stands confirmed: keeps
-        self.assertEqual(dfs_tree.actioned_siblings(t, "W1.8"), [])  # nothing after it
-        self.assertEqual(dfs_tree.actioned_siblings(t, "W1.9"), [])  # no such node
-
-    def test_actioned_siblings_are_asked_only_when_confirming_prunes(self):
-        t = self.t(node(1, "refuted"), node(2, "confirmed"))
-        self.assertEqual(dfs_tree.actioned_siblings(t, "W1.1"), ["W1.2"])
-        self.assertEqual(dfs_tree.actioned_siblings(t, "W1.1", "refuted"), [])
-
-    def test_actioned_siblings_count_only_siblings_of_the_same_parent_still_live(self):
-        t = self.t(node(1, "confirmed"), node(2, "open", 1), node(3, "confirmed", 1),
-                   node(4, "confirmed"), node(5, "confirmed", 1),
-                   log="- 2026-09-25T09:00:00Z · backtrack · W1.5\n  not carried\n")
-        self.assertEqual(dfs_tree.actioned_siblings(t, "W1.2"), ["W1.3"])
-        t = self.t(node(1, "confirmed"), node(2, "open", 1), node(3, "refuted", 1),
-                   node(4, "confirmed", 3))   # W1.4 is pruned under the refuted W1.3, which still counts
-        self.assertEqual(dfs_tree.actioned_siblings(t, "W1.2"), ["W1.3"])
-
-    def test_keeps_is_the_one_rule_and_judges_by_what_the_node_stands_as_now(self):
-        self.assertTrue(dfs_tree.keeps("confirmed", "confirmed"))
-        for verdict, was in (("confirmed", "refuted"), ("confirmed", "parked"),
-                             ("confirmed", "open"), ("refuted", "confirmed"), ("refuted", "refuted")):
-            self.assertFalse(dfs_tree.keeps(verdict, was), (verdict, was))
-        # The node says confirmed in the file; the author refuted it, so what it stands as
-        # NOW is refuted, and confirming it again is an overrule that prunes, not a note.
-        t = self.t(node(1, "confirmed"), node(2, "confirmed", 1),
-                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  no\n")
-        self.assertEqual(dfs_tree.effective(t)[0]["W1.1"], "refuted")
-        self.assertFalse(dfs_tree.keeps("confirmed", dfs_tree.effective(t)[0]["W1.1"]))
 
     def test_parked_alternatives_and_their_plans_do_not_hold_the_task_open(self):
         t = self.t(node(1, "confirmed"), node(2, "parked"), node(3, parent=2))
@@ -835,10 +833,10 @@ class Check(InARepo):
         self.assertEqual(dfs_check.falsifier_notes("W1", text, None, read({})), [],
                          "a missing page is check_assumptions's to refuse")
 
-    RULES = "<script>fetch('/artefact-state/a1.html', {body: JSON.stringify({verdict: 'refuted', answer: 'x'})})</script>"
-    # The template's Confirm and Refute buttons, each used by the script: the buttons that send a ruling.
-    SEND = ('<button id="dfs-confirm">Confirm</button><button id="dfs-refute">Refute</button>'
-            "<script>$('dfs-confirm').addEventListener('click', f);$('dfs-refute').addEventListener('click', f)</script>")
+    RULES = "<script>fetch('/artefact-state/a1.html', {body: JSON.stringify({directive: 'x'})})</script>"
+    # The template's Correct button, used by the script: the button that sends a correction.
+    SEND = ('<button id="dfs-correct">Correct</button>'
+            "<script>$('dfs-correct').addEventListener('click', f)</script>")
     PAGE = SEND + RULES
 
     def test_a_hypothesis_must_name_an_interactive_artefact(self):
@@ -872,16 +870,17 @@ class Check(InARepo):
         for page in (pick,
                      # a send button in a comment, or never used by the script, is not one
                      pick + "<!-- " + self.SEND + " -->",
-                     pick + '<button id="dfs-confirm">Confirm</button><button id="dfs-refute">Refute</button>',
-                     # one of the two is not enough
-                     pick + '<button id="dfs-confirm">Confirm</button><script>$("dfs-confirm").onclick=f</script>'):
-            self.assertIn("none that sends a ruling", self.assumed(hyp(art), pages={"a1.html": page + self.RULES}), page)
+                     pick + '<button id="dfs-correct">Correct</button>',
+                     # an older page's Confirm and Refute buttons are not the Correct button
+                     pick + '<button id="dfs-confirm">Confirm</button><button id="dfs-refute">Refute</button>'
+                            "<script>$('dfs-confirm').onclick=f;$('dfs-refute').onclick=f</script>"):
+            self.assertIn("none that sends a correction", self.assumed(hyp(art), pages={"a1.html": page + self.RULES}), page)
         # a page the reader can operate that cannot rule on its node is a picture of a decision
         for page in ("<button onclick=\"go()\">x</button>",
                      "<button onclick=\"go()\">x</button><script>fetch('/artefact-state/a1.html', "
                      "{body: JSON.stringify({answer: 'x'})})</script>",
                      "<button onclick=\"go()\">x</button><script>({verdict: 'refuted'})</script>"):
-            self.assertIn("cannot rule on its node", self.assumed(hyp(art), pages={"a1.html": page}), page)
+            self.assertIn("cannot correct its node", self.assumed(hyp(art), pages={"a1.html": page}), page)
         self.assertIn("placeholder options", self.assumed(
             hyp(art), pages={"a1.html": self.PAGE + '<input type="radio" value="Take the first option: what it commits the work to.">'}))
         self.assertIn("names no artefact", self.assumed(hyp(".dfs/artefacts/../x.html")))
@@ -1337,6 +1336,18 @@ class Check(InARepo):
         brief = dfs_state.brief("W1")
         self.assertIn("    .dfs/artefacts/" + other, brief)
         self.assertNotIn("    .dfs/artefacts/" + name, brief)
+
+    def test_the_briefing_gives_a_correction_as_the_authors_directive_and_the_sessions_freedom(self):
+        self.logged_task()
+        dfs_tree.append_log("W1", "correct", ["W1.1"], "Take the other way: drop the cache.")
+        brief = dfs_state.brief("W1")
+        self.assertIn("the author overrules the model's decision there", brief)
+        self.assertIn("W1.1 now reads refuted", brief)
+        self.assertIn("keep, rework or cut W1.1 and everything under it", brief)
+        self.assertIn("Say in your node's Determination what you did with W1.1", brief)
+        self.assertIn("  Take the other way: drop the cache.", brief)
+        for old in ("the author confirms it", "already stood confirmed", "nothing is pruned"):
+            self.assertNotIn(old, brief)
 
     def test_the_briefing_compares_each_part_with_its_own_copy_at_head(self):
         name = self.attached_picture()
@@ -2064,16 +2075,19 @@ class Check(InARepo):
         dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "The bar is cut off:\n" + ref)
         self.assertIn("  " + ref, dfs_state.brief("W1"))
 
-    def test_the_work_briefing_says_a_correction_prunes_nothing_and_names_prunes(self):
+    def test_the_work_briefing_says_a_correction_cuts_nothing_and_names_prunes(self):
         self.write(task(node(1, "confirmed", extra="Approach: done.\nDetermination: Confirmed: ok.\n")
                         + node(2, "confirmed", 1, extra="Approach: built on it.\nDetermination: ok.\n"),
                         self.LOG))
         self.commit()
-        dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "Wrong premise.")
+        dfs_tree.append_log("W1", "correct", ["W1.1"], "Wrong premise.")
         brief = dfs_state.brief("W1")
-        self.assertIn("Nothing below W1.1 is pruned", brief)
+        self.assertIn("Nothing is cut for you", brief)
         self.assertIn("`Prunes:`", brief)
         self.assertNotIn("Everything below W1.1", brief)
+        # the older shape is still told, once, as what it was
+        dfs_tree.append_log("W1", "correct", ["W1.1", "confirmed"], "Right after all.")
+        self.assertIn("an older kind of correction", dfs_state.brief("W1"))
 
     def test_the_work_briefing_shows_what_the_author_deleted(self):
         self.write(task(node(1, "confirmed", extra="Approach: done.\nDetermination: Confirmed: ok.\n")
@@ -2134,11 +2148,11 @@ class Check(InARepo):
         self.assertEqual(dfs_tree.assumed(dfs_tree.load("W1")), ["W1.1"])
 
     def test_a_node_the_author_has_ruled_on_is_no_longer_flagged(self):
-        """Confirmed or refuted by the author's correction, the assumption is answered."""
+        """Corrected by the author, the assumption is answered. The older `confirmed` line counts too."""
         hyp = "Hypothesis: it holds. Wrong if it leaks.\n"
-        for verdict in ("confirmed", "refuted"):
-            self.write(task(node(1, "confirmed", extra=hyp) + node(2, "confirmed", extra=hyp),
-                            self.LOG + "- 2026-09-25T09:12:00Z · correct · W1.1 · %s\n  Seen.\n" % verdict))
+        for verdict in ("", " · refuted", " · confirmed"):
+            self.write(task(node(1, "confirmed", extra=hyp) + node(2, "confirmed", 1, extra=hyp),
+                            self.LOG + "- 2026-09-25T09:12:00Z · correct · W1.1%s\n  Seen.\n" % verdict))
             self.assertEqual(dfs_tree.assumed(dfs_tree.load("W1")), ["W1.2"], verdict)
 
     def test_a_node_that_points_instead_of_saying_gets_a_note_not_a_refusal(self):
