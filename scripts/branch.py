@@ -1171,6 +1171,7 @@ def merge(task):
                       file=sys.stderr)
         if held and not _put_back(*held.pop()):
             _stash_kept(task, paths, saved, "is merged into %s, but" % dfs_paths.branch())
+            raise_resources(task)   # merged, its worktree gone all the same
             return "blocked"
     except BaseException:
         # An interrupt (Stop chain's SIGINT) or a crash anywhere after the edits were set aside

@@ -1634,6 +1634,42 @@ class Chain(unittest.TestCase):
         self.assertIn("and its log under /tmp/x", raised[0]["body"])
         self.assertNotIn("scratch directory", raised[0]["body"])
 
+    def test_a_task_merged_but_blocked_on_the_authors_stash_raises_the_resources_too(self):
+        self.with_resources()
+        (self.root / "app.txt").write_text("the author's edit\n")
+        rc, meta, out = self.run_chain("code,confirm,racceptfail", MAIN_ROOT=str(self.root))
+        self.assertEqual(self.git("log", "--merges", "--format=%s"), "W1: merge the item's branch dfs/W1", out)
+        self.assertIn("dfs-merge-W1", self.stashes())
+        raised = [e for e in self.log("raise") if "without a passing review" in e["body"]]
+        self.assertEqual(len(raised), 1, out)
+        self.assertIn("a fake service on port 9", raised[0]["body"])
+
+    def test_a_task_landed_through_github_without_a_passing_review_raises_the_resources(self):
+        self.with_resources()
+        bare, view, gh = self.github_task()
+        gh("pr", "W1")
+        subprocess.run([sys.executable, str(HERE / "tree.py"), "log", "W1", "accept"], cwd=self.wt,
+                       stdin=subprocess.DEVNULL, capture_output=True, check=True)   # an accept after the ok review
+        self.merge_on_github(bare)
+        view.write_text('{"state": "MERGED"}')
+        r = gh("watch")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.wt.exists())
+        raised = [e for e in self.log("raise") if "without a passing review" in e["body"]]
+        self.assertEqual(len(raised), 1, r.stdout + r.stderr)
+        self.assertIn("a fake service on port 9", raised[0]["body"])
+        self.assertNotIn("scratch directory", raised[0]["body"])
+
+    def test_a_task_landed_through_github_after_a_passing_review_raises_no_resources(self):
+        self.with_resources()
+        bare, view, gh = self.github_task()
+        gh("pr", "W1")
+        self.merge_on_github(bare)
+        view.write_text('{"state": "MERGED"}')
+        r = gh("watch")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.log("raise"), [], r.stdout + r.stderr)
+
     def test_a_task_a_review_passed_raises_no_resources_and_all_removed_raises_none(self):
         self.with_resources()
         rc, meta, out = self.run_chain("work,confirm,rok")
