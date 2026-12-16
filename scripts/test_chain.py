@@ -1330,6 +1330,28 @@ class Chain(unittest.TestCase):
         self.assertIn("could not merge", self.log("raise")[0]["body"])
         self.assertIn("cannot abort", self.log("raise")[0]["body"])
 
+    def test_an_interrupt_during_the_rebase_itself_aborts_it_before_it_goes_on(self):
+        self.conflicting_main()
+        r = self.merge_with_patched_git(
+            "lambda *a, **k: self_interrupt(real(*a, **k)) if 'rebase' in a and '--abort' not in a "
+            "else real(*a, **k)",
+            before="def self_interrupt(r):\n    raise KeyboardInterrupt\n")
+        self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
+        self.assertEqual(list((self.root / ".git").glob("worktrees/*/rebase-*")), [])
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
+
+    def test_an_interrupted_merge_whose_abort_fails_is_a_raise(self):
+        self.conflicting_main()
+        r = self.merge_with_patched_git(
+            "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
+            "if a[:2] == ('merge', '--abort') else "
+            "(_ for _ in ()).throw(KeyboardInterrupt) if a[:2] == ('diff', '--name-only') and '--diff-filter=U' in a "
+            "else real(*a, **k)",
+            before="branch._rebase = lambda *a: True\n")
+        self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
+        self.assertIn("cannot abort", self.log("raise")[0]["body"])
+        self.git("merge", "--abort")
+
     def test_a_conflicting_rebase_is_aborted_and_the_node_names_the_conflict(self):
         self.conflicting_main()
         r = self.merge_with_patched_git("real")

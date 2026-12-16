@@ -1230,7 +1230,14 @@ def merge(task):
         # leaves them in the stash alone, so no way out may skip putting them back: an unfinished
         # merge is aborted first, and a stash that no longer applies is raised for by name.
         if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
-            _git("merge", "--abort")
+            aborted = _git("merge", "--abort")
+            if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
+                _raise_blocked(task, (
+                    "What I need from you: clear the unfinished merge in %s, then answer this.\n"
+                    "%s was being merged into %s when the chain was interrupted, and `git merge "
+                    "--abort` failed: %s In %s run `git status`, find out what stops it, and run "
+                    "`git merge --abort`.") % (dfs_paths.work_root(), task, dfs_paths.branch(),
+                                              _gist(out_of(aborted)), dfs_paths.work_root()))
         if held and not _put_back(*held.pop()):
             _stash_kept(task, paths, saved, "was interrupted, and")
         raise
