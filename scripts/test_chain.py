@@ -1374,6 +1374,18 @@ class Chain(unittest.TestCase):
         self.assertIn("cannot abort", self.log("raise")[0]["body"])
         self.git("merge", "--abort")
 
+    def test_an_interrupted_merge_whose_raise_cannot_be_logged_still_ends_in_the_interrupt(self):
+        self.conflicting_main()
+        r = self.merge_with_patched_git(
+            "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
+            "if a[:2] == ('merge', '--abort') else "
+            "(_ for _ in ()).throw(KeyboardInterrupt) if a[:2] == ('diff', '--name-only') and '--diff-filter=U' in a "
+            "else real(*a, **k)",
+            before="branch._rebase = lambda *a: True\n"
+                   "branch._raise_blocked = lambda *a: (_ for _ in ()).throw(OSError('log is read-only'))\n")
+        self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
+        self.git("merge", "--abort")
+
     def test_a_conflicting_rebase_is_aborted_and_the_node_names_the_conflict(self):
         self.conflicting_main()
         r = self.merge_with_patched_git("real")

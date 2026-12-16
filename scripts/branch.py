@@ -833,9 +833,10 @@ def _rebase(task, wt, name):
 def _raise_stuck_rebase(task, wt, name, aborted):
     """A stopped rebase that neither `git rebase --abort` (`aborted` is its result) nor
     `_quit_rebase` cleared: a raise. A node cannot say so: it would be committed on the stopped
-    rebase, and the `git rebase --abort` it asks for would drop that commit. The raise stays
-    uncommitted in the worktree, so that abort drops it too, and then there is nothing left to
-    answer: the chain merges the item when the next review passes."""
+    rebase, and the `git rebase --abort` it asks for would drop that commit. The raise is
+    written to the main checkout's log, not the worktree's, so the author's abort does not
+    clear it: it stays until answered, and the chain merges the item when the next review
+    passes."""
     default = dfs_paths.branch()
     _raise_blocked(task, (
         "What I need from you: clear the stopped rebase in %s, then answer this.\n"
@@ -843,8 +844,9 @@ def _raise_stuck_rebase(task, wt, name, aborted):
         "abort it (`git rebase --abort` failed: %s). Neither did `git rebase --quit` and "
         "a forced checkout of %s clear it. Run `git status` in %s, find out what stops it, and "
         "put the worktree back on %s: `git rebase --abort` if the rebase is still stopped, else "
-        "`git checkout -f %s`. That clears this raise too, or answer it: either way the chain "
-        "rebases the item again when the next review passes.")
+        "`git checkout -f %s`. This raise is in the main checkout's log, so putting the worktree "
+        "right does not clear it: answer it, after which the chain rebases the item again when "
+        "the next review passes.")
         % (dfs_paths.rel(wt), name, default, _gist(out_of(aborted)), name, dfs_paths.rel(wt),
            name, name))
 
@@ -1248,12 +1250,15 @@ def merge(task):
         if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
             aborted = _git("merge", "--abort")
             if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
-                _raise_blocked(task, (
-                    "What I need from you: clear the unfinished merge in %s, then answer this.\n"
-                    "%s was being merged into %s when the chain was interrupted, and `git merge "
-                    "--abort` failed: %s In %s run `git status`, find out what stops it, and run "
-                    "`git merge --abort`.") % (dfs_paths.work_root(), task, dfs_paths.branch(),
-                                              _gist(out_of(aborted)), dfs_paths.work_root()))
+                try:
+                    _raise_blocked(task, (
+                        "What I need from you: clear the unfinished merge in %s, then answer this.\n"
+                        "%s was being merged into %s when the chain was interrupted, and `git merge "
+                        "--abort` failed: %s In %s run `git status`, find out what stops it, and run "
+                        "`git merge --abort`.") % (dfs_paths.work_root(), task, dfs_paths.branch(),
+                                                  _gist(out_of(aborted)), dfs_paths.work_root()))
+                except Exception:
+                    pass    # the interrupt is what goes on up, not a failure to log
         if held and not _put_back(*held.pop()):
             _stash_kept(task, paths, saved, "was interrupted, and")
         raise
