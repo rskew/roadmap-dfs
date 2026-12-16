@@ -1616,6 +1616,42 @@ class Chain(unittest.TestCase):
                 self.assertFalse(self.wt.exists(), out)
                 self.assertEqual(self.git("branch", "--list", "dfs/W1"), "", out)
 
+    def with_resources(self):
+        f = self.root / ".dfs" / "items" / "W1.md"
+        f.write_text(f.read_text().replace(
+            "## Tree", "## Resources\n\n- a fake service on port 9; remove: `kill-it`\n"
+            "  and its log under /tmp/x\n- removed: a scratch directory\n\n## Tree"))
+        subprocess.run("git add -A && git -c user.name=t -c user.email=t@t commit -qm resources",
+                       shell=True, cwd=self.root, check=True)
+
+    def test_a_task_merged_on_an_accept_raises_the_resources_not_marked_removed(self):
+        self.with_resources()
+        rc, meta, out = self.run_chain("work,confirm,racceptfail", MAIN_ROOT=str(self.root))
+        self.assertEqual(self.git("branch", "--list", "dfs/W1"), "", out)
+        raised = [e for e in self.log("raise") if "without a passing review" in e["body"]]
+        self.assertEqual(len(raised), 1, out)
+        self.assertIn("a fake service on port 9", raised[0]["body"])
+        self.assertIn("and its log under /tmp/x", raised[0]["body"])
+        self.assertNotIn("scratch directory", raised[0]["body"])
+
+    def test_a_task_a_review_passed_raises_no_resources_and_all_removed_raises_none(self):
+        self.with_resources()
+        rc, meta, out = self.run_chain("work,confirm,rok")
+        self.assertEqual((rc, meta.get("stop")), (0, "done"), out)
+        self.assertEqual(self.log("raise"), [], out)
+
+    def test_resource_lines_are_read_by_their_mark(self):
+        import branch as dfs_branch
+        t = {"sections": {"Resources": "- `removed`: a\n- **Removed** b\n- [removed] c\n"
+                                       "* live d\n  more of d\n- removed-not e\n"}}
+        self.assertEqual(dfs_branch.unremoved_resources(t), ["* live d more of d", "- removed-not e"])
+        self.assertEqual(dfs_branch.unremoved_resources({"sections": {}}), [])
+        review = lambda *k: {"log": [{"kind": a, "args": b} for a, b in k]}
+        self.assertTrue(dfs_branch.passed_review(review(("accept", []), ("review", ["ok"]))))
+        self.assertFalse(dfs_branch.passed_review(review(("review", ["ok"]), ("accept", []))))
+        self.assertFalse(dfs_branch.passed_review(review(("review", ["issues"]))))
+        self.assertFalse(dfs_branch.passed_review(review()))
+
     def test_an_accept_held_back_for_a_chain_killed_outright_is_acceptable_again_and_merges(self):
         rc, meta, out = self.run_chain("work,confirm,racceptkill", MAIN_ROOT=str(self.root))
         # no trap ran: the task reads done and accepted, unmerged, its worktree kept

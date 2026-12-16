@@ -299,7 +299,8 @@ your lines are yours.
   is the one that gets left out. Something only the session itself uses, and that is
   gone when its turn ends, is not a resource and gets no line.
 - **The review that comes back ok removes them.** That review is the last session on
-  the task, so it runs each `## Resources` command and marks the line `removed`. Check
+  the task, so it runs each `## Resources` command and marks the line `removed` (the text after the
+  list mark begins with the word `removed`). Check
   first that the port, database or path still belongs to this task. Something that
   belongs to more than one task stays: it is removed by the last of those tasks to
   close, and each task's line says which other tasks share it. Never remove something
