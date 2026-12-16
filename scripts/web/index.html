@@ -405,6 +405,8 @@ a.shot { display: block; margin: var(--s2) 0; } a.shot img { display: block; max
 .msg .ask { margin: var(--s2) 0 0; padding: var(--s2) var(--s3); border-left: var(--rule-status) solid var(--attention); background: var(--attention-wash); }
 .msg .ask p { margin: 0 0 var(--s2); }
 .msg .ask .ask-options { margin: 0; padding-left: var(--s4); }
+.msg .ask .ask-options.open { list-style: none; padding-left: 0; }
+.msg .ask .ask-pick { display: block; width: 100%; min-height: var(--hit); margin: 0 0 var(--s2); text-align: left; white-space: normal; }
 pre { margin: var(--s2) 0; padding: var(--s2) var(--s3); background: var(--paper); border: var(--rule) solid var(--line); overflow-x: auto; font-size: var(--fs-small); white-space: pre; }
 ul.md, ol.md { margin: var(--s1) 0; padding-left: 1.4em; white-space: normal; } ul.md li, ol.md li { margin: 0 0 2px; overflow-wrap: anywhere; }
 .msg .what table.md, .msg .what blockquote.md, .msg .what h4.md, .msg .what hr.md { white-space: normal; }
@@ -2003,14 +2005,27 @@ function chatWaitText(st) {
   return parts.join(" · ");
 }
 /* A question the agent asked through its own question tool (`m.question`, from chat.py): its words and the options it
-   offered, one card each. The author answers by typing below. */
-function questionCard(qs) {
+   offered, one card each. While it is the last thing said (`open`) each option is a button: a tap sends the option's words
+   as the author's next message, through the chat box and Send like typed words (for a question that takes several, a tap adds
+   the option to the box and the author sends). Once the conversation has gone on, the options are only listed. */
+function questionCard(qs, open) {
   return (qs || []).map(q => {
-    const options = (q.options || []).map(o => `<li><strong>${esc(o.label)}</strong>${o.description ? `<span class="muted"> · ${esc(o.description)}</span>` : ""}</li>`).join("");
+    const item = o => {
+      const words = `<strong>${esc(o.label)}</strong>${o.description ? `<span class="muted"> · ${esc(o.description)}</span>` : ""}`;
+      return open ? `<li><button class="btn ask-pick" type="button" data-act="chatpick" data-label="${esc(o.label)}" data-multi="${q.multi ? 1 : ""}">${words}</button></li>` : `<li>${words}</li>`;
+    };
+    const options = (q.options || []).map(item).join("");
     return `<section class="ask" aria-label="Question from the agent">${q.header ? `<span class="who cap">${esc(q.header)}</span>` : ""}`
-      + `<p class="ask-text">${esc(q.text)}</p>${options ? `<ul class="ask-options">${options}</ul>` : ""}`
-      + `${q.multi ? `<p class="muted">More than one may be chosen.</p>` : ""}</section>`;
+      + `<p class="ask-text">${esc(q.text)}</p>${options ? `<ul class="ask-options${open ? " open" : ""}">${options}</ul>` : ""}`
+      + `${q.multi ? `<p class="muted">More than one may be chosen${open ? ": tap each, then Send" : ""}.</p>` : ""}</section>`;
   }).join("");
+}
+/* A tap on an option of the question that ends the chat: its label is the author's answer, sent as typed words are. */
+function chatPick(label, multi) {
+  const input = $("#chat-input");
+  if (multi) { input.value = input.value.trim() ? input.value.trim().replace(/,$/, "") + ", " + label : label; chatGrow(); chatDraft(CHAT.scope, input.value); input.focus(); return; }
+  input.value = label; chatGrow();
+  $("#chat-form").requestSubmit();
 }
 function chatDraw(st) {
   // The title is read before the early return below: it changes with nothing else in the state. A box being typed in is left alone.
@@ -2050,7 +2065,7 @@ function chatDraw(st) {
   log.innerHTML = (st.ended ? `<p class="muted">Archived. Send a message to pick it up again.</p>` : "")
     + (st.elsewhere ? `<p class="muted">Another terminal has this conversation open. Type there; what is said shows here.</p>` : st.live ? `<p class="muted">The agent is running in the background: type here, or press <code>c</code> in the terminal to look at it.</p>` : "")
     + (st.note ? `<p class="muted">${esc(st.note)}</p>` : "")
-    + st.messages.map((m, i) => `<div class="msg ${esc(m.role)}"><div class="msghead"><span class="who cap">${who[m.role] || esc(m.role)}${m.steer ? ` · steering, ${m.steer === "waiting" ? "waiting to be read" : "read"}` : ""}</span>${m.text ? `<button class="btn copy" type="button" data-act="chatcopy" data-i="${i}" aria-label="Copy this message from ${esc(from[m.role] || m.role)}" title="Copy this message">Copy</button>` : ""}</div><div class="what">${m.role === "agent" ? md(m.text) : m.role === "you" ? chatText(m.text) : esc(m.text)}</div>${questionCard(m.question)}</div>`).join("")
+    + st.messages.map((m, i) => `<div class="msg ${esc(m.role)}"><div class="msghead"><span class="who cap">${who[m.role] || esc(m.role)}${m.steer ? ` · steering, ${m.steer === "waiting" ? "waiting to be read" : "read"}` : ""}</span>${m.text ? `<button class="btn copy" type="button" data-act="chatcopy" data-i="${i}" aria-label="Copy this message from ${esc(from[m.role] || m.role)}" title="Copy this message">Copy</button>` : ""}</div><div class="what">${m.role === "agent" ? md(m.text) : m.role === "you" ? chatText(m.text) : esc(m.text)}</div>${questionCard(m.question, !st.ended && !st.busy && i === st.messages.length - 1)}</div>`).join("")
     + (st.busy ? `<div class="msg wait"><span class="who cap">Agent</span><div class="what">${esc(chatWaitText(st))}</div></div>` : "")
     + `<div class="chat-newest" aria-live="off"><button class="btn" type="button" data-act="chatbottom">Newest ↓</button></div>`;
   chatButtons(st);
@@ -2520,7 +2535,7 @@ document.addEventListener("click", e => {
     answer: () => answerForm(d.ts), correct: () => correctForm(d.id), rename: renameForm, newtask: newTaskForm,
     // from the project's dialog: its close (which empties the dialog) runs before this one opens
     account: () => { const f = $("#form"); if (!f.open) return accountForm(); f.addEventListener("close", () => setTimeout(accountForm), { once: true }); f.close(); }, edittask: editTaskForm, deletetask: deleteTaskForm, archive: () => archiveTaskForm(d.id), deletenode: () => deleteNodeForm(d.id), editnode: () => editNodeForm(d.id),
-    chat: () => chatOpen(d.scope, !!d.fresh), chattop: chatTop, chatcopy: () => chatCopy(+d.i), chatbottom: () => $("#chat-log").scrollTo({ top: $("#chat-log").scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), chatclose: () => $("#chat").close(), chatlist: toChats,
+    chat: () => chatOpen(d.scope, !!d.fresh), chattop: chatTop, chatcopy: () => chatCopy(+d.i), chatpick: () => chatPick(d.label, !!d.multi), chatbottom: () => $("#chat-log").scrollTo({ top: $("#chat-log").scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), chatclose: () => $("#chat").close(), chatlist: toChats,
     chatnew: async () => { try { const st = await api("/api/chat/new", { task: d.task }); chatOpen(st.scope); } catch (e) { toast(e.message, true); } },
     chatend: async () => { try { CHAT.last = ""; await api("/api/chat/end", { scope: CHAT.scope }); if ($("#chat").open) { $("#chat").close(); if (route().view === "chats") render(true); } toast("Chat archived."); } catch (e) { toast(e.message, true); } },
     chatunarchive: async () => { try { const st = await api("/api/chat/unarchive", { scope: CHAT.scope }); chatDraw(st); if (route().view === "chats") render(true); toast("Chat unarchived."); } catch (e) { toast(e.message, true); } },

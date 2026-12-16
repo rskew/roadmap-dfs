@@ -656,6 +656,15 @@ const FLOWS = {
     assert(/One file, no server\./.test(await page.$eval("#chat-log .msg.agent .ask li", e => e.textContent)), "an option's description is shown with it");
     assert(/Database/.test(await page.$eval("#chat-log .msg.agent .ask", e => e.textContent)), "the question's header is shown");
     assert(/More than one/.test(await page.$$eval("#chat-log .ask", e => e[e.length - 1].textContent)), "a question that takes several answers says so");
+    // Only the question that ends the chat has buttons; a tap sends the option's words through the same route as typed words.
+    same(await page.$$eval("#chat-log .ask-pick", e => e.length), 0, "no buttons while the question is not the last thing said");
+    state.messages = [state.messages[0], { role: "agent", text: "I need one choice.", question }];
+    const sent = [];
+    await page.route("**/api/chat/send", r => { sent.push(JSON.parse(r.request().postData()).message); r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }); });
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .ask-pick").length === 2, null, { timeout: 6000 });
+    await page.click("#chat-log .ask-pick >> nth=1");
+    await page.waitForFunction(() => true);
+    same(sent, ["Postgres"], "a tap on an option sends its label as the author's message");
     same(errors.length, 0, "no page errors");
     await ctx.close();
   },

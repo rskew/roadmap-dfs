@@ -2262,5 +2262,15 @@ class QuestionTool(unittest.TestCase):
         self.assertFalse(got[0]["question"][0]["multi"])
 
 
+    def test_the_authors_pick_after_a_question_is_the_next_message_of_the_author(self):
+        ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
+        self.write("q3",
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "user", "message": {"role": "user", "content": "No"}})
+        got = dfs_chat.transcript_messages("q3", "claude")
+        self.assertEqual([(m["role"], m["text"]) for m in got], [("agent", ""), ("you", "No")])
+        self.assertEqual(got[0]["question"][0]["text"], "Ship it?")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
