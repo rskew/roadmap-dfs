@@ -1308,6 +1308,29 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // The answer form's buttons are on screen with the frame unscrolled, however long the page above the form is, at phone and desktop width.
+  async send_in_view(b) {
+    for (const [name, size] of [["phone", PHONE], ["desktop", DESKTOP]]) {
+      const { ctx, page, errors } = await open(b, size);
+      await task(page, "W9");
+      await page.click(".row.hasraise .main");
+      await page.waitForSelector("iframe.artview");
+      const f = page.frameLocator("iframe.artview");
+      await f.locator("#dfs-send").waitFor({ state: "visible", timeout: 5000 });
+      const frame = page.frames().find(x => x.url().includes("/artefacts/c0ffee-ans.html"));
+      const at = await frame.evaluate(() => { const r = document.getElementById("dfs-send").getBoundingClientRect();
+        return { scrolled: scrollY, top: r.top, bottom: r.bottom, left: r.left, right: r.right, h: innerHeight, w: innerWidth, tall: document.documentElement.scrollHeight }; });
+      assert(at.tall > at.h * 2, `${name}: the page above the form is long (${at.tall} in ${at.h})`);
+      assert(at.scrolled === 0, `${name}: the frame is not scrolled`);
+      assert(at.top >= 0 && at.bottom <= at.h && at.left >= 0 && at.right <= at.w, `${name}: the send button is inside the frame: ${JSON.stringify(at)}`);
+      const hit = await frame.evaluate(() => { const r = document.getElementById("dfs-send").getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e && e.id; });
+      assert(hit === "dfs-send", `${name}: nothing covers the send button (${hit})`);
+      if (process.env.DFS_SHOT) await page.screenshot({ path: process.env.DFS_SHOT.replace(/(\.png)?$/, `-${name}.png`) });
+      same(errors, [], `${name}: no page errors`);
+      await ctx.close();
+    }
+  },
+
   // A lookup the proxy cannot serve says why on the page, not only that the server did not answer.
   async proxied_failed(b) {
     const { page } = await open(b, PHONE);

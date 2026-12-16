@@ -331,9 +331,13 @@ class Flows(unittest.TestCase):
     def test_the_answer_templates_form_answers_a_raise_with_the_option_and_the_note(self):
         self.answer_template_raises()
 
+    def test_the_send_button_is_on_screen_without_scrolling_the_frame_at_phone_and_desktop_width(self):
+        self.answer_template_page('<div style="height:2400px">A long page above the form.</div>')
+        self.flow("send_in_view")
+
     def behind_proxy(self):
         """The answer template named by W9's open raise, and the viewer reached only through a basic-auth proxy."""
-        self.answer_template_page()
+        self.answer_template_page('<div style="height:2400px">A long page above the form.</div>')
         proxy = AuthProxy(self.handle.url)
         self.addCleanup(proxy.stop)
         return proxy, dict(DFS_UI_AUTH="%s:%s" % (proxy.USER, proxy.PASSWORD))
