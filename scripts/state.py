@@ -1142,6 +1142,15 @@ def review_brief(task: str) -> str:
            "and queue paths from the functions a lens lights on the page. End the body of "
            "your log entry with a line `Explanation: N claims, T true, L loose, F false`, "
            "so the notes' errors can be counted round by round. No page named, no line.",
+           "6. **Are the task's resources removed?** If the task file has a `## Resources` "
+           "section and you come back ok, you are the last session on the task: run each "
+           "line's command and mark the line `removed` (begin its text with that word, and "
+           "only once the command has run). First check that the port, database "
+           "or path still belongs to this task. Something shared with another task stays "
+           "until the last of them closes, and nothing the task did not make is ever "
+           "removed. A teardown that fails is a finding (an open node): the review is not "
+           "ok until every line is `removed` or says why it has to stay. If you find issues "
+           "instead, remove nothing, since the task will be worked again.",
            "",
           ] + _round_note(t) + _record_block(task, "review") + [
            "### The task's commits, oldest first", ""]

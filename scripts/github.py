@@ -307,6 +307,7 @@ def land(task, url, head=""):
                       % (task, what, " ".join(dfs_branch.out_of(r).split())), file=sys.stderr)
     dfs_tree.append_log(task, "pr", [url, "merged"])
     _settle(task, tag)
+    dfs_branch.raise_resources(task)   # its worktree is gone, and what was started from it is not
     print("dfs_github: %s: %s merged on GitHub; %s is at %s/%s%s" % (task, url, default, remote, default, kept))
 
 

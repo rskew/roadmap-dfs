@@ -709,6 +709,51 @@ def _raise_blocked(task, text):
     dfs_tree.append_log(task, "raise", [], text)
 
 
+def _bullet(line):
+    """A `## Resources` line's text without its list mark, emphasis or brackets."""
+    return re.sub(r"^[\s\-*+>\[`_]+", "", line)
+
+
+def unremoved_resources(t):
+    """The `## Resources` lines of the loaded task `t` not marked `removed`: a list line whose
+    text, past its mark, does not begin with the word `removed`, each with its indented
+    continuation lines joined on. A closing review that came back ok marks each line it ran."""
+    lines, out = (t["sections"].get("Resources") or "").splitlines(), []
+    for ln in lines:
+        if re.match(r"^\s*[-*+] ", ln):
+            out.append(ln.strip())
+        elif ln.strip() and out and ln[:1].isspace():
+            out[-1] += " " + ln.strip()
+    return [ln for ln in out if not re.match(r"removed(?![\w-])", _bullet(ln), re.I)]
+
+
+def passed_review(t):
+    """Whether the task closed on a review that came back ok: of its `review` and `accept`
+    log entries the last is a review `ok`. The author's accept takes the code as it is
+    (`tree.review_due`), so one after the last ok review means no review passed it."""
+    seen = [e for e in t["log"] if e["kind"] in ("review", "accept")]
+    return bool(seen) and seen[-1]["kind"] == "review" and seen[-1]["args"][:1] == ["ok"]
+
+
+def raise_resources(task):
+    """A task merged without a passing review (the author's accept, or a chain killed
+    outright and accepted later) has no closing review to run its `## Resources`: a raise
+    that lists every line not marked `removed`. Removing the worktree does not stop what was
+    started from it. Nothing is logged for a task with none left, or one a review passed."""
+    import tree as dfs_tree
+    t = dfs_tree.load(task)
+    left = unremoved_resources(t)
+    if not left or passed_review(t):
+        return False
+    _raise_blocked(task, (
+        "What I need from you: remove these resources, or tell me they can stay.\n"
+        "%s was merged without a passing review, so no review ran the `## Resources` of its "
+        "task file. Removing its worktree does not stop what was started from it. These lines "
+        "are not marked `removed`:\n%s\nCheck each still belongs to %s, run its command, and "
+        "mark the line `removed`.") % (task, "\n".join("  " + ln for ln in left), task))
+    return True
+
+
 def raise_unmerged(task, error):
     """The merge of a finished item could not start (`BranchError`: the checkout is on another
     branch): a raise, so the screen and the web page show it and the task is not done."""
@@ -1126,6 +1171,7 @@ def merge(task):
                       file=sys.stderr)
         if held and not _put_back(*held.pop()):
             _stash_kept(task, paths, saved, "is merged into %s, but" % dfs_paths.branch())
+            raise_resources(task)   # merged, its worktree gone all the same
             return "blocked"
     except BaseException:
         # An interrupt (Stop chain's SIGINT) or a crash anywhere after the edits were set aside
@@ -1136,6 +1182,7 @@ def merge(task):
         if held and not _put_back(*held.pop()):
             _stash_kept(task, paths, saved, "was interrupted, and")
         raise
+    raise_resources(task)
     return "merged"
 
 
