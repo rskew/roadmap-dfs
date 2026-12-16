@@ -1922,6 +1922,27 @@ addEventListener("message", ev => {
   toast("Recorded by the page.");
   S.sig = ""; up();          // back to the task, which is read again: the raise is no longer open
 });
+/* The state bridge. An answer page runs in a sandboxed frame: its origin is opaque, so the browser sends its own fetches
+   with no login, and a reverse proxy that wants basic auth refuses them (401, no CORS headers). This page is same-origin
+   and carries the login, so the frame asks it to make the one request it may make. The frame is found by its window, not
+   by anything in the message, and the page it reaches is the one in that frame's own `src`: a frame can read and write
+   its own state and nothing else. The task page's thumbnails of answer pages are answered the same way, so they read their state and print no error. The frame's sandbox, its CSP and the server's route are unchanged. */
+addEventListener("message", async ev => {
+  const m = ev.data;
+  if (!m || (m.dfs !== "state" && m.dfs !== "state-ping")) return;
+  const frame = [...document.querySelectorAll("iframe.artview, iframe#answerpage, a.tile .thumb iframe")].find(f => f.contentWindow === ev.source);
+  if (!frame) return;
+  const reply = o => ev.source.postMessage({ dfs: "state-reply", id: m.id, ...o }, "*");
+  if (m.dfs === "state-ping") return reply({ ok: true });
+  const name = decodeURIComponent(new URL(frame.src).pathname.split("/").pop());
+  if (m.method !== "GET" && m.method !== "POST") return reply({ ok: false, status: 0, error: "that method is not allowed" });
+  try {
+    const r = await fetch("/artefact-state/" + encodeURIComponent(name), m.method === "GET" ? {} : { method: "POST", body: JSON.stringify(m.body === undefined ? {} : m.body) });
+    let data = {};
+    try { data = await r.json(); } catch (e) { /* a proxy's page, not JSON */ }
+    reply({ ok: r.ok, status: r.status, data, error: (data && data.error) || "" });
+  } catch (e) { reply({ ok: false, status: 0, error: NO_ANSWER }); }
+});
 function answerForm(ts) {
   const r = S.task.rows.flatMap(x => x.kind === "raise" ? [x] : x.kind === "node" ? x.raises : []).find(x => x.ts === ts);
   if (r && openRaisePage([r])) return;

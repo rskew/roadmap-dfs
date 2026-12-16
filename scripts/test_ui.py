@@ -55,6 +55,77 @@ document.getElementById('refute').addEventListener('click', function () {
 });</script></body></html>"""
 
 
+class AuthProxy:
+    """A reverse proxy that wants basic auth, as the author's does over a wireguard tunnel: a request
+    without the right `Authorization` gets 401 and `WWW-Authenticate`, with no CORS headers, and
+    every other one goes to the real server, streamed (the page holds an event stream open).
+    `broken` is a path prefix the proxy answers 502 to, for the page's own errors."""
+    USER, PASSWORD = "author", "s3cret"
+
+    def __init__(self, upstream):
+        import base64
+        import http.client
+        import http.server
+        want = "Basic " + base64.b64encode(("%s:%s" % (self.USER, self.PASSWORD)).encode()).decode()
+        host, port = upstream.rsplit("//", 1)[1].rstrip("/").split(":")
+        proxy = self
+        self.broken = None
+        self.unauthenticated = []        # what the proxy refused: (method, path)
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.0"      # the body ends when the connection does, so a stream passes as it comes
+
+            def log_message(self, *a):
+                pass
+
+            def forward(self):
+                if self.headers.get("Authorization") != want:
+                    proxy.unauthenticated.append((self.command, self.path))
+                    self.send_response(401)
+                    self.send_header("WWW-Authenticate", 'Basic realm="roadmap"')
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if proxy.broken and self.path.startswith(proxy.broken):
+                    self.send_response(502)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else None
+                skip = {"connection", "authorization", "accept-encoding", "keep-alive", "transfer-encoding"}
+                up = http.client.HTTPConnection(host, int(port), timeout=3600)
+                up.request(self.command, self.path, body, {k: v for k, v in self.headers.items() if k.lower() not in skip})
+                r = up.getresponse()
+                self.send_response(r.status)
+                for k, v in r.getheaders():
+                    if k.lower() not in ("connection", "transfer-encoding", "keep-alive", "server", "date"):
+                        self.send_header(k, v)
+                self.end_headers()
+                try:
+                    while True:
+                        chunk = r.read1(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                finally:
+                    up.close()
+
+            do_GET = do_POST = do_PUT = do_DELETE = do_OPTIONS = forward
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.url = "http://127.0.0.1:%d/" % self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
 def browser_env():
     """(node, env) able to `import playwright`, or None."""
     pw = shutil.which("playwright")
@@ -138,10 +209,10 @@ class Flows(unittest.TestCase):
             if "process_request_thread" in t.name:
                 t.join(max(0, end - time.time()))
 
-    def flow(self, name):
-        node, env = self.node
-        r = subprocess.run([node, str(HERE / "ui_flows.mjs"), name, self.handle.url.rstrip("/"), str(self.root)],
-                           capture_output=True, text=True, env=env, timeout=240)
+    def flow(self, name, url=None, **env):
+        node, env0 = self.node
+        r = subprocess.run([node, str(HERE / "ui_flows.mjs"), name, (url or self.handle.url).rstrip("/"), str(self.root)],
+                           capture_output=True, text=True, env=dict(env0, **env), timeout=240)
         self.assertEqual(r.returncode, 0, (r.stderr or r.stdout).strip()[-1500:])
 
     def log(self, task):
@@ -260,13 +331,44 @@ class Flows(unittest.TestCase):
     def test_the_answer_templates_form_answers_a_raise_with_the_option_and_the_note(self):
         self.answer_template_raises()
 
+    def test_the_send_button_is_on_screen_without_scrolling_the_frame_at_phone_and_desktop_width(self):
+        self.answer_template_page('<div style="height:2400px">A long page above the form.</div>')
+        self.flow("send_in_view")
+
+    def behind_proxy(self):
+        """The answer template named by W9's open raise, and the viewer reached only through a basic-auth proxy."""
+        self.answer_template_page('<div style="height:2400px">A long page above the form.</div>')
+        proxy = AuthProxy(self.handle.url)
+        self.addCleanup(proxy.stop)
+        return proxy, dict(DFS_UI_AUTH="%s:%s" % (proxy.USER, proxy.PASSWORD))
+
+    def test_the_answer_form_works_behind_a_proxy_that_wants_basic_auth(self):
+        proxy, auth = self.behind_proxy()
+        self.flow("proxied_answer", proxy.url, **auth)
+        answers = [e for e in self.log("W9") if e["kind"] == "answer"]
+        self.assertEqual([e["body"].strip() for e in answers],
+                         ["Take the second option: what it commits the work to.\n\nTest on one."])
+        # and the answer route is still closed to anyone without the login
+        import urllib.error
+        import urllib.request
+        with self.assertRaises(urllib.error.HTTPError) as no:
+            urllib.request.urlopen(proxy.url + "artefact-state/c0ffee-ans.html")
+        no.exception.close()
+        self.assertEqual(no.exception.code, 401)
+
+    def test_a_lookup_the_page_cannot_make_says_why_on_the_page(self):
+        proxy, auth = self.behind_proxy()
+        proxy.broken = "/artefact-state/"
+        self.flow("proxied_failed", proxy.url, **auth)
+
     def test_the_answer_form_still_answers_under_a_page_that_uses_its_ids(self):
         # A free page draws its own answer and confirm flow, and may well call its parts what
         # the form once did: none of those ids may take the form's lookups.
         self.answer_template_raises(above='<div class="box" id="answer"></div><p id="note">x</p>'
                                          '<span id="confirm"></span><div id="answerbox"></div><i id="rulebox"></i>')
 
-    def answer_template_raises(self, above=""):
+    def answer_template_page(self, above=""):
+        """The answer template as an artefact, named by W9's open raise."""
         page = (HERE.parent / "templates" / "_TEMPLATE_ANSWER.html").read_text()
         marker = "<!-- ===== The answer form"
         self.assertIn(marker, page)
@@ -276,6 +378,9 @@ class Flows(unittest.TestCase):
         tail = "WAL checkpoints may stall readers anyway."
         self.assertIn(tail, text)
         w9.write_text(text.replace(tail, tail + "\n  Answer with: .dfs/artefacts/c0ffee-ans.html", 1))
+
+    def answer_template_raises(self, above=""):
+        self.answer_template_page(above)
         self.flow("template_answer")
         answers = [e for e in self.log("W9") if e["kind"] == "answer"]
         self.assertEqual([e["body"].strip() for e in answers],

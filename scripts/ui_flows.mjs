@@ -67,7 +67,10 @@ const AUDIT = () => {
 
 const PAGES = [];
 async function open(browser, opts, scheme = "light") {
-  const ctx = await browser.newContext({ ...opts, colorScheme: scheme });
+  // DFS_UI_AUTH=user:password: the viewer is reached through a proxy that asks for basic auth, as the author's is.
+  const [user, ...pass] = (process.env.DFS_UI_AUTH || "").split(":");
+  const login = user ? { httpCredentials: { username: user, password: pass.join(":") } } : {};
+  const ctx = await browser.newContext({ ...opts, ...login, colorScheme: scheme });
   const page = await ctx.newPage();
   PAGES.push(page);
   const errors = [];
@@ -1286,6 +1289,58 @@ const FLOWS = {
     await page.waitForFunction(() => /#\/t\/W9$/.test(location.hash), null, { timeout: 5000 });
     await page.waitForFunction(() => !document.querySelector(".row.hasraise"), null, { timeout: 5000 });
     same(errors, [], "no page errors");
+  },
+
+  // Behind a proxy that wants basic auth (DFS_UI_AUTH, URL_ is the proxy's): the frame is cross-site to the browser and
+  // sends no credentials, yet the answer form must still load its state, show the send button and record the answer.
+  async proxied_answer(b) {
+    const { page, errors } = await open(b, PHONE);
+    await task(page, "W9");
+    await page.click(".row.hasraise .main");
+    await page.waitForSelector("iframe.artview");
+    const f = page.frameLocator("iframe.artview");
+    await f.locator("#dfs-answerbox").waitFor({ state: "visible", timeout: 5000 });
+    await f.locator("label.opt", { hasText: "The second option" }).click();
+    await f.locator("#dfs-note").fill("Test on one.");
+    await f.locator("#dfs-send").click();
+    await page.waitForFunction(() => /#\/t\/W9$/.test(location.hash), null, { timeout: 5000 });
+    await page.waitForFunction(() => !document.querySelector(".row.hasraise"), null, { timeout: 5000 });
+    same(errors, [], "no page errors");
+  },
+
+  // The answer form's buttons are on screen with the frame unscrolled, however long the page above the form is, at phone and desktop width.
+  async send_in_view(b) {
+    for (const [name, size] of [["phone", PHONE], ["desktop", DESKTOP]]) {
+      const { ctx, page, errors } = await open(b, size);
+      await task(page, "W9");
+      await page.click(".row.hasraise .main");
+      await page.waitForSelector("iframe.artview");
+      const f = page.frameLocator("iframe.artview");
+      await f.locator("#dfs-send").waitFor({ state: "visible", timeout: 5000 });
+      const frame = page.frames().find(x => x.url().includes("/artefacts/c0ffee-ans.html"));
+      const at = await frame.evaluate(() => { const r = document.getElementById("dfs-send").getBoundingClientRect();
+        return { scrolled: scrollY, top: r.top, bottom: r.bottom, left: r.left, right: r.right, h: innerHeight, w: innerWidth, tall: document.documentElement.scrollHeight }; });
+      assert(at.tall > at.h * 2, `${name}: the page above the form is long (${at.tall} in ${at.h})`);
+      assert(at.scrolled === 0, `${name}: the frame is not scrolled`);
+      assert(at.top >= 0 && at.bottom <= at.h && at.left >= 0 && at.right <= at.w, `${name}: the send button is inside the frame: ${JSON.stringify(at)}`);
+      const hit = await frame.evaluate(() => { const r = document.getElementById("dfs-send").getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e && e.id; });
+      assert(hit === "dfs-send", `${name}: nothing covers the send button (${hit})`);
+      if (process.env.DFS_SHOT) await page.screenshot({ path: process.env.DFS_SHOT.replace(/(\.png)?$/, `-${name}.png`) });
+      same(errors, [], `${name}: no page errors`);
+      await ctx.close();
+    }
+  },
+
+  // A lookup the proxy cannot serve says why on the page, not only that the server did not answer.
+  async proxied_failed(b) {
+    const { page } = await open(b, PHONE);
+    await task(page, "W9");
+    await page.click(".row.hasraise .main");
+    await page.waitForSelector("iframe.artview");
+    const f = page.frameLocator("iframe.artview");
+    const frame = page.frames().find(x => x.url().includes("/artefacts/c0ffee-ans.html"));
+    await frame.waitForFunction(() => /502/.test(document.getElementById("dfs-where").textContent), null, { timeout: 5000 });
+    assert(await f.locator("#dfs-answerbox").isHidden(), "there is nothing to send while the state could not be read");
   },
 
   // The assumption template's own Correct button waits for a directive, then records the correction.

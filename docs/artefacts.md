@@ -149,6 +149,15 @@ nothing else on the server. Send each body as plain text,
 `fetch(url, {method: "POST", body: JSON.stringify(...)})` with no header, because a JSON
 content type needs a preflight this server never grants.
 
+The page's own fetch has no login: the browser treats the sandboxed frame as another site, so
+behind a reverse proxy that wants basic auth it gets 401. The answer template therefore asks
+the web page that frames it to make the request (a `postMessage` of `{dfs: "state", id,
+method, body}`, answered by `{dfs: "state-reply", id, ok, status, data, error}`). The web page
+reaches only the frame's own page, whatever the message says. A page of your own that calls
+`/artefact-state/` should copy that `call()` from `templates/_TEMPLATE_ANSWER.html`; a page
+opened alone falls back to `fetch`. The form's buttons sit in a bar fixed to the foot of the
+frame, so they need no scroll.
+
 - **Keep state.** `POST {"state": <anything>}`; the next `GET` returns
   `{"state": ..., "raise": ..., "node": ...}` in any tab, so the page opens as the reader
   left it. It is stored in `.dfs/artefact-state/<file>.json`, local and gitignored.
