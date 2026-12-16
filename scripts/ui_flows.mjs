@@ -663,7 +663,7 @@ const FLOWS = {
     await page.route("**/api/chat/send", r => { sent.push(JSON.parse(r.request().postData()).message); r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }); });
     await page.waitForFunction(() => document.querySelectorAll("#chat-log .ask-pick").length === 2, null, { timeout: 6000 });
     await page.click("#chat-log .ask-pick >> nth=1");
-    await page.waitForFunction(() => true);
+    for (let i = 0; i < 100 && !sent.length; i++) await page.waitForTimeout(50);
     same(sent, ["Postgres"], "a tap on an option sends its label as the author's message");
     same(errors.length, 0, "no page errors");
     await ctx.close();

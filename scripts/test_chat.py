@@ -2262,6 +2262,16 @@ class QuestionTool(unittest.TestCase):
         self.assertFalse(got[0]["question"][0]["multi"])
 
 
+    def test_words_that_follow_a_question_of_the_same_message_do_not_start_with_a_blank_line(self):
+        ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
+        self.write("q3",
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "Tell me which."}]}})
+        got = dfs_chat.transcript_messages("q3", "claude")
+        self.assertEqual([m["text"] for m in got], ["Tell me which."])
+        self.assertEqual(len(got[0]["question"]), 1)
+
+
     def test_the_authors_pick_after_a_question_is_the_next_message_of_the_author(self):
         ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
         self.write("q3",

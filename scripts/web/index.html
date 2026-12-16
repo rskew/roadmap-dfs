@@ -2029,8 +2029,10 @@ function questionCard(qs, open, typed) {
 function chatPick(label, multi) {
   const input = $("#chat-input");
   if (multi) { input.value = input.value.trim() ? input.value.trim().replace(/,$/, "") + ", " + label : label; chatGrow(); chatDraft(CHAT.scope, input.value); input.focus(); return; }
-  input.value = label; chatGrow();
-  $("#chat-form").requestSubmit();
+  // What was typed stays: the submit handler reads the box before its first await, so the draft goes back at once and is not cleared as sent text.
+  const draft = input.value;
+  input.value = label; $("#chat-form").requestSubmit();
+  input.value = draft; chatGrow();
 }
 function chatDraw(st) {
   // The title is read before the early return below: it changes with nothing else in the state. A box being typed in is left alone.

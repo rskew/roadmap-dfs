@@ -148,7 +148,9 @@ def transcript_messages(sid, agent="claude"):
     first turn starts with is the tool's, not something the author said, so it is a `prompt`,
     shown at the top for what the agent was asked. Each agent keeps its transcript
     in its own shape (`READERS`: a file of JSON lines, or opencode's sqlite store); one with
-    no reader here reads as no conversation yet."""
+    no reader here reads as no conversation yet. A question asked in a headless `claude -p` turn (the page's
+    own turns) has not been seen to reach the transcript as a card: no real turn has asked one here, so if one
+    shows no card, the tool failed in that mode, and the author's typed answer still resumes the chat."""
     out, agent_at = [], {}
     for role, text, key, *ask in turns(sid, agent):
         text = text.strip()
@@ -176,7 +178,8 @@ def transcript_messages(sid, agent="claude"):
                 continue
             out.append(dict(role="you", text=text))
         elif key and key in agent_at:                        # one message, one line per block
-            out[agent_at[key]]["text"] += "\n" + text
+            msg = out[agent_at[key]]
+            msg["text"] = (msg["text"] + "\n" + text).strip()   # a question may have come first, with no words
         else:
             agent_at[key] = len(out)
             out.append(dict(role="agent", text=text))
@@ -277,8 +280,7 @@ def codex_turns(rec):
     read here: none of the local ones asks one)."""
     if rec.get("type") == "response_item":              # a question is a tool call, not an item_completed event: the rollout keeps no event for it
         call = rec.get("payload")
-        if isinstance(call, dict) and call.get("type") == "function_call" and str(call.get("name")).endswith(
-                ("request_user_input", "request_user_input_async")):
+        if isinstance(call, dict) and call.get("type") == "function_call" and str(call.get("name")).endswith("request_user_input"):
             try:
                 asked = tool_questions(json.loads(call.get("arguments")))
             except (ValueError, TypeError):
