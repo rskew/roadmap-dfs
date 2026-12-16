@@ -1315,7 +1315,8 @@ const FLOWS = {
     await page.click(".row.hasraise .main");
     await page.waitForSelector("iframe.artview");
     const f = page.frameLocator("iframe.artview");
-    await f.locator("#dfs-where").filter({ hasText: "502" }).waitFor({ timeout: 5000 });
+    const frame = page.frames().find(x => x.url().includes("/artefacts/c0ffee-ans.html"));
+    await frame.waitForFunction(() => /502/.test(document.getElementById("dfs-where").textContent), null, { timeout: 5000 });
     assert(await f.locator("#dfs-answerbox").isHidden(), "there is nothing to send while the state could not be read");
   },
 

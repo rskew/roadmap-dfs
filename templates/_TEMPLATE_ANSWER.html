@@ -124,7 +124,8 @@
       return ask({ dfs: 'state-ping' }, 1500).then(function () { return bridge = true; }, function () { return bridge = false; });
     }
     function reply(ok, status, j, error) {
-      if (!ok) throw new Error(error || (j && j.error) || 'HTTP ' + status);
+      // The reason is kept, not only that it failed: a login the proxy wants, a server that said no, or one that is not there.
+      if (!ok) throw new Error(error || (j && j.error) || 'HTTP ' + status + (status === 401 || status === 403 ? ' (a login is wanted)' : ''));
       return j;
     }
     function call(method, body) {
@@ -134,8 +135,8 @@
           return ask({ dfs: 'state', method: method, body: body }, 30000).then(function (m) { return reply(m.ok, m.status, m.data, m.error); });
         }
         return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
-          return r.json().then(function (j) { return reply(r.ok, r.status, j); });
-        });
+          return r.json().then(function (j) { return j; }, function () { return {}; }).then(function (j) { return reply(r.ok, r.status, j); });
+        }, function () { throw new Error('the roadmap’s server did not answer'); });
       });
     }
     function $(id) { return document.getElementById(id); }
@@ -196,6 +197,8 @@
       $('dfs-rulebox').hidden = !j.node;
       $('dfs-answerbox').hidden = !j.raise;
       $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
-    }).catch(function () { $('dfs-where').textContent = 'The roadmap’s server did not answer: answer in the terminal.'; });
+    }).catch(function (e) {
+      $('dfs-where').textContent = 'This page could not read its state: ' + e.message + '. Open the roadmap’s web page again (and sign in), or answer in the terminal.';
+    });
   })();
 </script>
