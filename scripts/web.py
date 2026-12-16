@@ -246,6 +246,7 @@ def state_json():
             segment=it.get("segment", 0), stop=bool(it.get("stop")), ahead=it.get("ahead", 0), base=it.get("base") or "origin/main",
             uncommitted=it.get("uncommitted") or "", archivable=bool(it.get("archivable")),
             draft=bool(it.get("draft")), pr=it.get("pr") or "", pr_ready=bool(it.get("pr_ready")),
+            unmerged=bool(it.get("unmerged")),
             running=running.get(it["id"], ""), next=it["id"] == nxt))
     return dict(items=items, archived_count=len(dfs_tree.archived_task_ids()), next_item=data.get("next_item"),
                 needs_you=sum(1 for i in items if i["needs_you"]),

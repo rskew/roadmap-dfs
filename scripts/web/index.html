@@ -912,12 +912,16 @@ async function refreshNeeds() {
 }
 /* The rail beside a task's tree on a wide screen: every task, the one you are in marked. It is drawn only when the
    tasks changed, so a push does not take the scroll from under a pointer. */
+// A finished task whose branch is not merged yet is not shown complete: the word `unmerged`, no tick, no grey.
+// Its status stays `done` for the runner; the row's `unmerged` is the fact the list reads.
+const finished = it => it.status === "done" && !it.unmerged;
+const stWord = it => it.status === "done" && it.unmerged ? "unmerged" : it.status;
 function drawRail() {
   const rail = $("#rail"), r = route();
   if (r.view !== "task" || !S.state) return;
   const html = S.state.items.slice().reverse().map(it => {      // last in the work order on top, like the task list
     const blocks = it.status === "blocked" || it.raises > 0, assumes = !blocks && it.assumptions.length > 0;
-    return `<button class="railitem${blocks ? " blocks" : assumes ? " assumes" : ""}${it.status === "done" ? " done" : ""}" data-act="task" data-id="${esc(it.id)}" aria-current="${it.id === r.task}" title="${esc(it.goal)}"><span class="iid">${iidHtml(it.id)}</span>${tagHtml(it.id)}<span class="goal">${esc(it.goal)}</span></button>`;
+    return `<button class="railitem${blocks ? " blocks" : assumes ? " assumes" : ""}${finished(it) ? " done" : ""}" data-act="task" data-id="${esc(it.id)}" aria-current="${it.id === r.task}" title="${esc(it.goal)}"><span class="iid">${iidHtml(it.id)}</span>${tagHtml(it.id)}<span class="goal">${esc(it.goal)}</span></button>`;
   }).join("");
   if (rail.dataset.sig !== html) {
     const was = rail.scrollTop; rail.innerHTML = html; rail.dataset.sig = html; rail.scrollTop = was;
@@ -1310,11 +1314,11 @@ function drawTasks(push) {
     const fence = fenced ? `<div class="break cap${it.stop ? " stop" : ""}" data-fence="${esc(it.id)}">${it.stop ? "stop break" : "break"}, ${it.waiting_on ? "waiting on " + esc(it.waiting_on) : "below is done"}</div>` : "";
     const blocks = it.status === "blocked" || it.raises > 0, assumes = !blocks && it.assumptions.length > 0;
     const draft = it.draft && it.status === "open" && !it.blocked_by;
-    const cls = `item${blocks ? " tint blocks" : assumes ? " tint assumes" : ""}${it.status === "done" ? " done" : ""}${draft ? " draft" : ""}`;
+    const cls = `item${blocks ? " tint blocks" : assumes ? " tint assumes" : ""}${finished(it) ? " done" : ""}${draft ? " draft" : ""}`;
     const wait = S.reorder && S.pending.has(it.id) ? `<span class="tag pending-tag" role="status">saving\u2026</span>` : "";
     const inner = `<span class="iid">${iidHtml(it.id)}</span>
       <span class="body">${tagHtml(it.id)}<span class="goal">${esc(it.goal)}</span>
-        <span class="meta"><span class="st ${esc(it.status)}">${esc(it.status)}</span>
+        <span class="meta"><span class="st ${esc(stWord(it))}">${esc(stWord(it))}</span>
           ${workTags(it)}${draft ? `<span class="tag draft">draft</span>` : ""}${it.pr ? `<a class="tag" href="${esc(it.pr)}" target="_blank" rel="noopener">pull request</a>` : it.pr_ready ? `<span class="tag attention">ready to open a pull request</span>` : ""}
           ${it.rev ? `<span class="tag assumption">${esc(it.rev)}</span>` : ""}
           ${it.ahead ? `<span class="tag">${it.ahead} not on ${esc(it.base)}</span>` : ""}
@@ -1328,8 +1332,8 @@ function drawTasks(push) {
       const cell = (name, text, h) => `<span class="cell" title="${esc(text)}">${h.trim() ? `<span class="vh">${name}: </span>` : ""}${h}</span>`;   // the header row is aria-hidden, so each filled cell names its column for a screen reader
       const hold = it.blocked_by ? `held by ${it.blocked_by}` : "", wt = it.waiting_on ? `waiting on ${it.waiting_on}` : "";
       const br = [it.ahead ? `${it.ahead} not on ${it.base}` : "", it.uncommitted ? `${it.ahead ? "+ " : ""}uncommitted ${it.uncommitted === "log" ? "log entries" : "edits"}, not on ${it.base}` : ""].filter(Boolean);
-      const cells = cell("Status", [it.status, it.draft ? "draft" : "", wt, hold].filter(Boolean).join(", "),
-          `<span class="st ${esc(it.status)}">${esc(it.status)}</span>${it.draft ? `<span class="tag">draft</span>` : ""}${wt ? `<span class="tag">${esc(wt)}</span>` : ""}${hold ? `<span class="tag attention">${esc(hold)}</span>` : ""}`)
+      const cells = cell("Status", [stWord(it), it.draft ? "draft" : "", wt, hold].filter(Boolean).join(", "),
+          `<span class="st ${esc(stWord(it))}">${esc(stWord(it))}</span>${it.draft ? `<span class="tag">draft</span>` : ""}${wt ? `<span class="tag">${esc(wt)}</span>` : ""}${hold ? `<span class="tag attention">${esc(hold)}</span>` : ""}`)
         + cell("Review", it.rev || "", it.rev ? `<span class="tag assumption">${esc(it.rev)}</span>` : "")
         + cell("Branch", (it.pr ? "pull request, " : it.pr_ready ? "ready to open a pull request, " : "") + br.join(" "),
             `${it.pr ? `<a class="tag" href="${esc(it.pr)}" target="_blank" rel="noopener">pull request</a>` : it.pr_ready ? `<span class="tag attention">ready to open a pull request</span>` : ""}`
@@ -1344,7 +1348,7 @@ function drawTasks(push) {
     } else if (S.reorder) {
       const mv = (move, label, name) => `<button class="btn" data-act="move" data-move="${move}" data-id="${esc(it.id)}" aria-label="${name} ${esc(it.id)}">${label}</button>`;
       const grip = `<button class="grip" data-grip="${esc(it.id)}" aria-label="Drag ${esc(it.id)} to a new place among its siblings, or sideways to nest it or lift it out; the up and down arrow keys move it one place, the right arrow nests it and the left arrow lifts it out"><svg viewBox="0 0 18 18" aria-hidden="true">${[3, 9, 15].map(y => `<circle cx="6" cy="${y}" r="1.7"/><circle cx="12" cy="${y}" r="1.7"/>`).join("")}</svg></button>`;
-      const whole = [it.id + " " + it.goal, it.status, it.waiting_on && "waiting on " + it.waiting_on, it.blocked_by && "held by " + it.blocked_by, it.pr_ready && "ready to open a pull request", it.rev, it.status !== "open" && it.status !== "done" && it.why].filter(Boolean).join(", ");   // the row clips its goal, tags and reason; the title has all of it
+      const whole = [it.id + " " + it.goal, stWord(it), it.waiting_on && "waiting on " + it.waiting_on, it.blocked_by && "held by " + it.blocked_by, it.pr_ready && "ready to open a pull request", it.rev, it.status !== "open" && it.status !== "done" && it.why].filter(Boolean).join(", ");   // the row clips its goal, tags and reason; the title has all of it
       html += `<div class="${cls} reorder${S.moved === it.id ? " moved" : ""}${wait ? " pending" : ""}" data-row="${esc(it.id)}" title="${esc(whole)}" style="${style}">${inner}
         <span class="moves">${mv("break", fenceAbove ? "Remove break" : "Break", fenceAbove ? "Remove the break above" : "Put a break above")}${mv("stop", fenceAbove && fenceAbove.stop ? "Plain break" : "Stop break", fenceAbove && fenceAbove.stop ? "Make the break above a plain one, which a work passes:" : "Make the break above a stop break, which ends a work that waited at it:")}</span>${grip}</div>`;
     } else if (it.archivable) {
