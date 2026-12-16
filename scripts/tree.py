@@ -1548,6 +1548,7 @@ def corrections(t):
     one kind of correction, `correct <node> confirmed`, says "confirmed"; it is history and
     reads as it always did."""
     carried = {nd["fields"].get("Corrects") for nd in t["nodes"]}
+    now = {nd["id"]: nd["status"] for nd in t["nodes"]}   # only to read older lines, below
     gone = deleted_ids(t)
     out = []
     for e in t["log"]:
@@ -1558,8 +1559,17 @@ def corrections(t):
         node = e["args"][0]
         if node in gone:
             continue   # the node was deleted: nothing is left for a correction to settle
-        out.append(dict(ts=e["ts"], node=node, disp=disp, body=e["body"],
-                        done=e["ts"] in carried))
+        # Reading an older line as it was written: `correct N confirmed` on a node that already
+        # stood confirmed at that point in the log only added the author's words and pruned
+        # nothing (the old `keeps` rule). It is kept here, private to those lines, since the log
+        # only grows and finished work must not read as cut. No new line is written this way.
+        kept = disp == "confirmed" and now.get(node) == "confirmed"
+        if disp != "backtrack" and node in now:
+            now[node] = disp
+        c = dict(ts=e["ts"], node=node, disp=disp, body=e["body"], done=e["ts"] in carried)
+        if kept:
+            c["keeps"] = True
+        out.append(c)
     return out
 
 
@@ -1603,7 +1613,8 @@ def _effective(t):
     One older shape is still read as it was written, because the log only grows: a line
     `correct <node> confirmed` (the author agreeing with a node the model had refuted) makes N
     confirmed and prunes every sibling made after it, the alternatives taken when N was wrongly
-    abandoned. Nothing writes one now.
+    abandoned. Nothing writes one now. Exception, as it was: such a line on a node that already
+    stood confirmed (the log read in order) prunes nothing.
 
     A critic's BACKTRACK at N says neither: N's evidence does not carry its
     determination, so N is withdrawn with everything under it, and the work redoes
@@ -1637,7 +1648,7 @@ def _effective(t):
                 for nid in re.findall(r"[\w@.]+", carrier["fields"].get("Prunes", "")):
                     if (nid in below or nid == nd["id"]) and nid not in own:
                         cut.add(nid)
-        if c["disp"] == "confirmed":     # only a correction of the older shape
+        if c["disp"] == "confirmed" and not c.get("keeps"):     # only a correction of the older shape
             # "Made after" is only known within one tag: another branch's sibling is
             # a parallel alternative, not one taken when N was abandoned.
             for s_ in t["nodes"]:

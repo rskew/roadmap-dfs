@@ -186,6 +186,17 @@ class Derivation(unittest.TestCase):
         self.assertEqual(status["W1.1"], "confirmed")
         self.assertEqual(pruned, {"W1.2", "W1.3"})
 
+    def test_an_older_confirmed_line_on_a_node_already_confirmed_prunes_nothing(self):
+        # Read as it always was: confirming what already stood confirmed only added words, so the
+        # later siblings (one parked, one confirmed) stay as they were.
+        t = self.t(node(1, "confirmed"), node(2, "parked"), node(3, "confirmed"),
+                   node(4, parent=3),
+                   log="- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n")
+        status, pruned = dfs_tree.effective(t)
+        self.assertEqual((status["W1.1"], status["W1.2"], status["W1.3"]),
+                         ("confirmed", "parked", "confirmed"))
+        self.assertEqual(pruned, set())
+
     def test_a_correction_with_no_verdict_overrules_the_node_and_cuts_nothing_by_itself(self):
         # The one kind of correction: `correct <node>` and a directive. It reads refuted, even at a
         # node that stands confirmed, and nothing below it or beside it is cut until a node names it.
