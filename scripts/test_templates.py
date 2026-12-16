@@ -44,7 +44,7 @@ class MobileFirst(unittest.TestCase):
         """`break-word` cannot narrow a flex item below its longest word, so an option label with a test name widened
         the answer page to 750 px on a phone, and the diagram's `.box` to 987 px at 720 (docs/ux-templates-longword.py)."""
         answer = (TEMPLATES / "_TEMPLATE_ANSWER.html").read_text()
-        for sel in (r"\.dfs-answer \.opt", r"\.dfs-answer #dfs-parkbox"):
+        for sel in (r"\.dfs-answer \.opt",):
             rule = re.search(sel + r" \{([^}]*)\}", answer)
             self.assertIsNotNone(rule, sel)
             self.assertIn("overflow-wrap: anywhere", rule.group(1), sel + ": its text is a flex item")
@@ -55,11 +55,13 @@ class MobileFirst(unittest.TestCase):
         page = (TEMPLATES / "_TEMPLATE_ANSWER.html").read_text()
         self.assertNotRegex(page, r"type=[\"']?range", "a stock slider is copied into every page")
 
-    def test_the_answer_template_can_confirm_or_refute_its_node(self):
+    def test_the_answer_template_can_correct_its_node_and_offers_no_confirm(self):
         page = (TEMPLATES / "_TEMPLATE_ANSWER.html").read_text()
         self.assertIn("/artefact-state/", page)
-        for verdict in ("'confirmed'", "'refuted'"):
-            self.assertIn("rule(%s)" % verdict, page)
+        self.assertIn("directive: text", page)
+        self.assertIn("dfs-correct", page)
+        for gone in ("dfs-confirm", "dfs-refute", "dfs-park", "verdict"):
+            self.assertNotIn(gone, page)
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import check as dfs_check
         import tree as dfs_tree

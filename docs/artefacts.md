@@ -73,7 +73,7 @@ route but the one below. That is what "self-contained" is for.
 
 A Hypothesis names its page as `.dfs/artefacts/<uuid>.html` inside the Hypothesis, and
 `check.py` refuses a commit that adds one without it, or whose page has no control, no handler,
-no submit button (as below), no `dfs-confirm` and `dfs-refute` buttons that its script uses, or no `verdict`
+no submit button (as below), no `dfs-correct` button that its script uses, or no `directive`
 posted to `/artefact-state/`. A raise names its page on a line of
 its own, `Answer with: .dfs/artefacts/<uuid>.html`. A raise names no other `.html` page, since
 only this one has the submit button; a screenshot (`.png`) may be named. `tree.py log raise`

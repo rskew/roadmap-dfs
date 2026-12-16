@@ -847,10 +847,10 @@ class Check(InARepo):
         self.assertEqual(dfs_check.falsifier_notes("W1", text, None, read({})), [],
                          "a missing page is check_assumptions's to refuse")
 
-    RULES = "<script>fetch('/artefact-state/a1.html', {body: JSON.stringify({verdict: 'refuted', answer: 'x'})})</script>"
-    # The template's Confirm and Refute buttons, each used by the script: the buttons that send a ruling.
-    SEND = ('<button id="dfs-confirm">Confirm</button><button id="dfs-refute">Refute</button>'
-            "<script>$('dfs-confirm').addEventListener('click', f);$('dfs-refute').addEventListener('click', f)</script>")
+    RULES = "<script>fetch('/artefact-state/a1.html', {body: JSON.stringify({directive: 'x'})})</script>"
+    # The template's Correct button, used by the script: the button that sends a correction.
+    SEND = ('<button id="dfs-correct">Correct</button>'
+            "<script>$('dfs-correct').addEventListener('click', f)</script>")
     PAGE = SEND + RULES
 
     def test_a_hypothesis_must_name_an_interactive_artefact(self):
@@ -884,16 +884,17 @@ class Check(InARepo):
         for page in (pick,
                      # a send button in a comment, or never used by the script, is not one
                      pick + "<!-- " + self.SEND + " -->",
-                     pick + '<button id="dfs-confirm">Confirm</button><button id="dfs-refute">Refute</button>',
-                     # one of the two is not enough
-                     pick + '<button id="dfs-confirm">Confirm</button><script>$("dfs-confirm").onclick=f</script>'):
-            self.assertIn("none that sends a ruling", self.assumed(hyp(art), pages={"a1.html": page + self.RULES}), page)
+                     pick + '<button id="dfs-correct">Correct</button>',
+                     # an older page's Confirm and Refute buttons are not the Correct button
+                     pick + '<button id="dfs-confirm">Confirm</button><button id="dfs-refute">Refute</button>'
+                            "<script>$('dfs-confirm').onclick=f;$('dfs-refute').onclick=f</script>"):
+            self.assertIn("none that sends a correction", self.assumed(hyp(art), pages={"a1.html": page + self.RULES}), page)
         # a page the reader can operate that cannot rule on its node is a picture of a decision
         for page in ("<button onclick=\"go()\">x</button>",
                      "<button onclick=\"go()\">x</button><script>fetch('/artefact-state/a1.html', "
                      "{body: JSON.stringify({answer: 'x'})})</script>",
                      "<button onclick=\"go()\">x</button><script>({verdict: 'refuted'})</script>"):
-            self.assertIn("cannot rule on its node", self.assumed(hyp(art), pages={"a1.html": page}), page)
+            self.assertIn("cannot correct its node", self.assumed(hyp(art), pages={"a1.html": page}), page)
         self.assertIn("placeholder options", self.assumed(
             hyp(art), pages={"a1.html": self.PAGE + '<input type="radio" value="Take the first option: what it commits the work to.">'}))
         self.assertIn("names no artefact", self.assumed(hyp(".dfs/artefacts/../x.html")))

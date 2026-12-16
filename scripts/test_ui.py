@@ -47,10 +47,10 @@ document.getElementById('send').addEventListener('click', function () {
 
 
 RULE = """<!doctype html><html><head><meta charset="utf-8"><title>Is WAL safe</title></head>
-<body><button id="refute">Refute</button><script>
+<body><button id="refute">Correct</button><script>
 document.getElementById('refute').addEventListener('click', function () {
   fetch('/artefact-state/c0ffee-rule.html', {method: 'POST', body: JSON.stringify(
-    {verdict: 'refuted', answer: 'WAL loses commits we cannot lose.'})})
+    {directive: 'WAL loses commits we cannot lose.'})})
   .then(function (r) { if (r.ok) parent.postMessage({dfs: 'answered'}, '*'); });
 });</script></body></html>"""
 
@@ -296,7 +296,7 @@ class Flows(unittest.TestCase):
         self.flow("correct")
         corr = [e for e in self.log("W9") if e["kind"] == "correct"]
         self.assertEqual([(e["args"], e["body"].strip()) for e in corr],
-                         [(["W9.2", "refuted"], "WAL is wrong on this disk.")])
+                         [(["W9.2"], "WAL is wrong on this disk.")])
 
     def test_a_picture_attached_to_a_correction_is_kept_and_drawn(self):
         self.flow("attach")
@@ -309,14 +309,7 @@ class Flows(unittest.TestCase):
         for name in m.groups():
             self.assertTrue((self.root / ".dfs" / "artefacts" / name).read_bytes().startswith(b"\x89PNG"))
 
-    def test_confirming_over_a_sibling_that_holds_work_asks_to_park_it(self):
-        dfs_tree.start_node("W9", "W9.10")
-        self.flow("park")
-        corr = [e for e in self.log("W9") if e["kind"] == "correct"]
-        self.assertEqual([(e["args"], e["body"].strip()) for e in corr],
-                         [(["W9.9", "confirmed"], "Spinning disks are fine.")])
-
-    def test_the_assumption_template_holds_confirm_until_the_siblings_are_parked(self):
+    def test_the_assumption_template_holds_correct_until_a_directive_is_given(self):
         shutil.copy(HERE.parent / "templates" / "_TEMPLATE_ANSWER.html", self.root / ".dfs" / "artefacts" / "c0ffee-tpl.html")
         w9 = self.root / ".dfs" / "items" / "W9.md"
         text = w9.read_text()
@@ -324,9 +317,10 @@ class Flows(unittest.TestCase):
         self.assertIn(head, text)
         w9.write_text(text.replace(head, head + "Hypothesis: .dfs/artefacts/c0ffee-tpl.html Disks are fine.\n", 1))
         dfs_tree.start_node("W9", "W9.10")
-        self.flow("park_page")
+        self.flow("correct_page")
         corr = [e for e in self.log("W9") if e["kind"] == "correct"]
-        self.assertEqual([e["args"] for e in corr], [["W9.9", "confirmed"]])
+        self.assertEqual([(e["args"], e["body"].strip()) for e in corr],
+                         [(["W9.9"], "Spinning disks are fine; keep it.")])
 
     def test_the_page_a_hypothesis_names_rules_on_its_node(self):
         (self.root / ".dfs" / "artefacts" / "c0ffee-rule.html").write_text(RULE)
@@ -338,7 +332,7 @@ class Flows(unittest.TestCase):
         self.flow("rule_page")
         corr = [e for e in self.log("W9") if e["kind"] == "correct"]
         self.assertEqual([(e["args"], e["body"].strip()) for e in corr],
-                         [(["W9.2", "refuted"], "WAL loses commits we cannot lose.")])
+                         [(["W9.2"], "WAL loses commits we cannot lose.")])
 
     def test_adding_a_node(self):
         self.flow("add")

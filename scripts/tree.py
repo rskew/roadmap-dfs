@@ -979,7 +979,7 @@ def has_submit_button(page):
 # Any button is not a send button: a page's own buttons may only pick an option. The button that
 # sends is the one the template's answer form carries, found by its id.
 SEND_ID = "dfs-send"
-RULE_IDS = ("dfs-confirm", "dfs-refute")
+RULE_IDS = ("dfs-correct",)
 
 
 def has_send_button(page, ids):

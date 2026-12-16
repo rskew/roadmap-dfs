@@ -45,8 +45,8 @@ edited log line or a rewritten determination erases what the author reviews. So:
       exists and has an input, button, select, textarea or details with a handler
       (addEventListener or onclick and the like) answering it, a submit button (a
       `<button>` or `<input type="submit">` outside an HTML comment), the template's
-      `dfs-confirm` and `dfs-refute` buttons used by its script (buttons that only pick an
-      option do not send) and a verdict posted to `/artefact-state/` (`check_assumptions`).
+      the template's `dfs-correct` button used by its script (buttons that only pick an
+      option do not send) and a directive posted to `/artefact-state/` (`check_assumptions`).
       A node already at HEAD is judged as committed, and a merge commit judges none
       (the other branch's commits were judged there)
     - a task file or an archive HEAD holds, deleted (the limit case of the two
@@ -544,13 +544,13 @@ ARTEFACT_REF = dfs_tree.ARTEFACT_REF
 CONTROL = dfs_tree.CONTROL
 HANDLER = dfs_tree.HANDLER
 
-# And it must be able to rule: reach `/artefact-state/<its file>` and send a `verdict`, which is
-# how the author confirms or refutes the node from the page (web.py `artefact_state`).
-SUBMITS_VERDICT = re.compile(r"/artefact-state/")
+# And it must be able to correct: reach `/artefact-state/<its file>` and send a `directive`, which is
+# how the author corrects the node from the page (web.py `artefact_state`).
+SUBMITS_DIRECTIVE = re.compile(r"/artefact-state/")
 
 
 def can_rule(page):
-    return bool(SUBMITS_VERDICT.search(page) and re.search(r"\bverdict\b", page))
+    return bool(SUBMITS_DIRECTIVE.search(page) and re.search(r"\bdirective\b", page))
 
 
 def check_assumptions(task, text, head, read, archive="", head_archive=""):
@@ -591,10 +591,10 @@ def check_assumptions(task, text, head, read, archive="", head_archive=""):
             elif dfs_tree.has_placeholder_option(page):
                 why.append("%s still has the template's placeholder options (\"Take the first "
                            "option: ...\"): write them as the decisions, or delete the fieldset "
-                           "when Confirm and Refute say it all" % name)
+                           "when the Correct button says it all" % name)
             elif CONTROL.search(page) and HANDLER.search(page) and not can_rule(page):
-                why.append("%s cannot rule on its node (it must POST {verdict: 'confirmed' or "
-                           "'refuted', answer: <why>} to /artefact-state/<its file name>, as "
+                why.append("%s cannot correct its node (it must POST {directive: <what to do "
+                           "instead>} to /artefact-state/<its file name>, as "
                            "templates/_TEMPLATE_ANSWER.html does)" % name)
             elif not CONTROL.search(page) or not HANDLER.search(page):
                 why.append("%s is not interactive (it needs an <input>, <button>, <select>, "
@@ -602,12 +602,12 @@ def check_assumptions(task, text, head, read, archive="", head_archive=""):
                            "addEventListener or an onclick-style attribute)" % name)
             elif not dfs_tree.has_submit_button(page):
                 why.append("%s has no submit button (a <button> or an <input type=\"submit\"> "
-                           "outside an HTML comment), so the author cannot send a ruling from it: "
-                           "templates/_TEMPLATE_ANSWER.html's Confirm and Refute buttons do" % name)
+                           "outside an HTML comment), so the author cannot send a correction from it: "
+                           "templates/_TEMPLATE_ANSWER.html's Correct button does" % name)
             elif not dfs_tree.has_send_button(page, dfs_tree.RULE_IDS):
-                why.append("%s has buttons but none that sends a ruling: it needs <button id=\"dfs-confirm\"> "
-                           "and <button id=\"dfs-refute\"> that its script uses (buttons that only pick "
-                           "an option do not send), as templates/_TEMPLATE_ANSWER.html's do" % name)
+                why.append("%s has buttons but none that sends a correction: it needs <button id=\"dfs-correct\"> "
+                           "that its script uses (buttons that only pick an option do not send), "
+                           "as templates/_TEMPLATE_ANSWER.html's does" % name)
             else:
                 break
         else:

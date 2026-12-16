@@ -505,7 +505,6 @@ def task_json(task, include_archived=False):
                 under=row["under"],
                 assumes=row["assumes"], ask=row["asks"],
                 wrong=dfs_tree.split_falsifier(dfs_tree.without_page(f.get("Hypothesis")))[1],
-                parks=dfs_tree.actioned_siblings(t, nd["id"]),
                 page=next(iter(dfs_tree.ARTEFACT_REF.findall(f.get("Hypothesis") or "")), ""),
                 answered=bool(story["answered"]), overruled=bool(story["overruled"]),
                 card=plain(card[1:])))      # [1:]: the heading is the row
@@ -939,28 +938,34 @@ def answering_raise(page):
     return None
 
 
-def record_correction(task, nid, verdict, why, park=False):
-    """The author's ruling on a node, as the web form and an assumption's page both give it.
-    Confirming prunes the later siblings; those that hold work are pruned only once the author
-    has agreed to park them (`park`)."""
+def record_correction(task, nid, why):
+    """The author's correction of a node, as the web form and an assumption's page both give it:
+    `correct <node>` with the directive as its body. It always overrules the model's decision, and
+    cuts nothing: the session that carries it out decides what is kept."""
     t = dfs_tree.load(task)
-    if nid not in dfs_tree.by_id(t) or verdict not in ("confirmed", "refuted"):
-        raise Refused("a node, and confirmed or refuted, are needed")
+    if nid not in dfs_tree.by_id(t):
+        raise Refused("a node is needed")
     if not isinstance(why, str) or not why.strip():
         raise Refused("a directive is needed")
-    parks = dfs_tree.actioned_siblings(t, nid, verdict)
-    if parks and park is not True:
-        raise Refused("confirming %s prunes %s, which hold work: agree to park them first"
-                      % (nid, ", ".join(parks)), 409)
-    dfs_tree.append_log(task, "correct", [nid, verdict], why.strip())
+    dfs_tree.append_log(task, "correct", [nid], why.strip())
+
+
+def older_verdict(verdict):
+    """A page or form made before there was one correction may still send `verdict: "refuted"`,
+    which is the one correction. "confirmed" is no longer a ruling: the author gives a directive."""
+    if verdict == "confirmed":
+        raise Refused("confirming is gone: give a directive saying what the work should do instead")
+    if verdict not in (None, "refuted"):
+        raise Refused("a correction has a directive and no other verdict")
 
 
 def artefact_state(page, body=None):
     """What `/artefact-state/<page>` says and does. Without a body it tells the page what the reader
     left on it (`state`), the raise it answers (`raise`, while that is open) and the node whose
     Hypothesis names it while that waits on the author (`node`). A body `{state, answer}` keeps the
-    state, and records `answer` as the author's answer to the raise the page is named for; with
-    `verdict` ("confirmed" or "refuted") the answer is instead the author's ruling on that node."""
+    state, and records `answer` as the author's answer to the raise the page is named for; a body
+    `{state, directive}` is instead the author's correction of that node. A page made before there
+    was one correction posts `{verdict: "refuted", answer}`, which is read the same way."""
     if not re.fullmatch(ART_NAME, page) or not page.lower().endswith(".html") \
             or not dfs_paths.artefact_file(page).is_file():
         raise Refused("no such page", 404)
@@ -969,13 +974,13 @@ def artefact_state(page, body=None):
     if body is not None:
         with LOCK:
             found = ruling = None
-            if "verdict" in body:
+            if "directive" in body or "verdict" in body:
+                older_verdict(body.get("verdict"))
+                directive = body["directive"] if "directive" in body else body.get("answer")
                 ruling = dfs_tree.deciding_node(page)
                 if not ruling:
                     raise Refused("no node waiting on the author names this page in its Hypothesis", 409)
-                if body["verdict"] not in ("confirmed", "refuted"):
-                    raise Refused("the verdict is confirmed or refuted")
-                if not isinstance(body.get("answer"), str) or not body["answer"].strip():
+                if not isinstance(directive, str) or not directive.strip():
                     raise Refused("a directive is needed")
             elif "answer" in body:
                 text = body["answer"]
@@ -994,8 +999,8 @@ def artefact_state(page, body=None):
                 dfs_tree.append_log(task, "answer", [r["ts"]], text.strip())
                 answered = dict(task=task, ts=r["ts"])
             if ruling:
-                record_correction(*ruling, body["verdict"], body["answer"], body.get("park"))
-                answered = dict(task=ruling[0], node=ruling[1], verdict=body["verdict"])
+                record_correction(*ruling, directive)
+                answered = dict(task=ruling[0], node=ruling[1])
         if answered:
             HUB.notify()
     found = answering_raise(page)
@@ -1006,8 +1011,7 @@ def artefact_state(page, body=None):
     node = dfs_tree.deciding_node(page)
     return {"state": saved, "answered": answered,
             "raise": dict(task=found[0], ts=found[1]["ts"]) if found else None,
-            "node": dict(task=node[0], id=node[1],
-                         parks=dfs_tree.actioned_siblings(dfs_tree.load(node[0]), node[1])) if node else None}
+            "node": dict(task=node[0], id=node[1]) if node else None}
 
 
 def act(name, body):
@@ -1040,8 +1044,8 @@ def act(name, body):
             dfs_tree.append_log(task, "answer", [ts], need(body, "body", "an answer"))
         elif name == "correct":
             nid = need(body, "node", "the node")
-            record_correction(task, nid, body.get("verdict"), need(body, "body", "a directive"),
-                              body.get("park"))
+            older_verdict(body.get("verdict"))
+            record_correction(task, nid, need(body, "body", "a directive"))
         elif name == "accept":
             if not dfs_tree.acceptable(t):
                 raise Refused("%s is not a finished tree waiting to be accepted" % task, 409)
