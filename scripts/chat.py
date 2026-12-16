@@ -143,7 +143,8 @@ STEERED = ("claude", "codex", "opencode", "kiro")      # the agents whose headle
 def transcript_messages(sid, agent="claude"):
     """The human turns and the agent's words in a session's transcript, in order:
     [{role: prompt|you|agent, text}], an agent's also with a `question` when it asked one through its own
-    question tool (claude's AskUserQuestion, codex's request_user_input, opencode's question): [{text, header, multi, options: [{label, description}]}]. Other tool calls and results, thinking, and the harness's own
+    question tool (claude's AskUserQuestion, codex's request_user_input, opencode's question):
+    [{text, header, multi, options: [{label, description}]}]. Other tool calls and results, thinking, and the harness's own
     notes are not part of a conversation. The opening prompt the screen's chat or the page's
     first turn starts with is the tool's, not something the author said, so it is a `prompt`,
     shown at the top for what the agent was asked. Each agent keeps its transcript
