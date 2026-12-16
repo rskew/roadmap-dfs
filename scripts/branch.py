@@ -787,28 +787,52 @@ def _rebase(task, wt, name):
     default = dfs_paths.branch()
     if _git("merge-base", "--is-ancestor", default, name).returncode == 0:
         return True
+    if _rebase_in(wt):
+        # A session left its own rebase unfinished: aborting it would throw its
+        # resolutions away, and there are no conflicts of ours to name.
+        _reopen_with(task, wt, "Finish or abort the rebase left unfinished in the %s worktree" % name,
+                     "%s is finished and reviewed, but a rebase is unfinished in its worktree %s. "
+                     "Run `git rebase --continue` (or `--abort`), and rebase it onto %s if it "
+                     "is not yet on it." % (name, dfs_paths.rel(wt), default),
+                     "a rebase was left unfinished in the worktree")
+        return False
+    hidden = put_back_tracked(wt)
+    files = []
+    aborted = None
+    try:
+        r = _git(*_identity(), "rebase", default, cwd=wt)
+        if r.returncode != 0:
+            files = _git("diff", "--name-only", "--diff-filter=U", cwd=wt).stdout.split()
+            aborted = _git("rebase", "--abort", cwd=wt)
+    except BaseException:
+        # An interrupt (Stop chain's SIGINT) or a crash while the rebase is stopped must not
+        # leave it stopped: the item's own fix-up node runs `git rebase` in this worktree.
+        _git("rebase", "--abort", cwd=wt)
+        raise
+    finally:
+        if hidden:
+            share_ignored_state(wt, again=hidden)
+    if r.returncode == 0:
+        return True
+    if _rebase_in(wt):
+        # `--abort` did not clear it, so the node that would run `git rebase` cannot.
+        _reopen_with(task, wt, "Abort the rebase of %s that git would not abort" % name,
+                     "%s is finished and reviewed, but its rebase onto %s conflicted and `git rebase "
+                     "--abort` failed: %s In worktree %s find out what stops it (`git status`), run "
+                     "`git rebase --abort`, then rebase it onto %s and resolve the conflicts."
+                     % (name, default, _gist(out_of(aborted)), dfs_paths.rel(wt), default),
+                     "the rebase onto %s could not be aborted" % default)
+        return False
+    _reopen(task, wt, name, files)
+    return False
+
+
+def _rebase_in(wt):
+    """Whether a rebase is stopped in the worktree `wt`."""
     for marker in ("rebase-merge", "rebase-apply"):
         path = Path(_git("rev-parse", "--git-path", marker, cwd=wt).stdout.strip())
         if (path if path.is_absolute() else wt / path).exists():
-            # A session left its own rebase unfinished: aborting it would throw its
-            # resolutions away, and there are no conflicts of ours to name.
-            _reopen_with(task, wt, "Finish or abort the rebase left unfinished in the %s worktree" % name,
-                         "%s is finished and reviewed, but a rebase is unfinished in its worktree %s. "
-                         "Run `git rebase --continue` (or `--abort`), and rebase it onto %s if it "
-                         "is not yet on it." % (name, dfs_paths.rel(wt), default),
-                         "a rebase was left unfinished in the worktree")
-            return False
-    hidden = put_back_tracked(wt)
-    r = _git(*_identity(), "rebase", default, cwd=wt)
-    files = []
-    if r.returncode != 0:
-        files = _git("diff", "--name-only", "--diff-filter=U", cwd=wt).stdout.split()
-        _git("rebase", "--abort", cwd=wt)
-    if hidden:
-        share_ignored_state(wt, again=hidden)
-    if r.returncode == 0:
-        return True
-    _reopen(task, wt, name, files)
+            return True
     return False
 
 
@@ -941,8 +965,16 @@ def _unmerged(task, wt, name, r, restore=lambda: None):
     default = dfs_paths.branch()
     if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
         files = _git("diff", "--name-only", "--diff-filter=U").stdout.split()
-        _git("merge", "--abort")
+        aborted = _git("merge", "--abort")
         restore()
+        if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
+            # `--abort` did not clear it: the merge is still unfinished in the author's checkout
+            _raise_blocked(task, (
+                "%s is finished and reviewed, but git could not merge %s into %s and `git merge "
+                "--abort` failed: %s In %s run `git status`, find out what stops it, and run "
+                "`git merge --abort`. Answer this, after which the chain merges the item when "
+                "the next review passes.") % (task, name, default, _gist(out_of(aborted)), dfs_paths.work_root()))
+            return "refused"
         if files:
             _reopen(task, wt, name, files)
             return "conflict"
