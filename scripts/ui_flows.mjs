@@ -665,6 +665,13 @@ const FLOWS = {
     await page.click("#chat-log .ask-pick >> nth=1");
     for (let i = 0; i < 100 && !sent.length; i++) await page.waitForTimeout(50);
     same(sent, ["Postgres"], "a tap on an option sends its label as the author's message");
+    // A chat on the screen gets the words typed into the agent's own question prompt: claude's takes them for one pick-one question,
+    // codex's and opencode's were not seen to, so their options are listed and the terminal answers.
+    for (const [agent, picks] of [["claude", 2], ["codex", 0], ["opencode", 0]]) {
+      Object.assign(state, { live: true, screen: true, agent });
+      await page.waitForFunction(n => document.querySelectorAll("#chat-log .ask-pick").length === n, picks, { timeout: 6000 });
+      assert((await page.textContent("#chat-log .ask")).includes("in the screen's terminal") === !picks, `a screen chat of ${agent}: ${picks} buttons, and the terminal said only when there are none`);
+    }
     same(errors.length, 0, "no page errors");
     await ctx.close();
   },
