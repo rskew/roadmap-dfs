@@ -2793,6 +2793,9 @@ class Chain(unittest.TestCase):
         self.assertIn("Is the explanation true?", b)
         self.assertIn("Explanation: N claims, T true, L loose, F false", b)
         self.assertIn("--drift", b)
+        # The ok review removes the task's resources and marks each line `removed`.
+        self.assertIn("Are the task's resources removed?", b)
+        self.assertIn("mark the line `removed`", b)
         # Later rounds are named too, and none warns of a raise.
         self.count.write_text("0")
         self.kinds.write_text("")

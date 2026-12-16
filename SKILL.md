@@ -287,6 +287,27 @@ your lines are yours.
   code lacks), and name the page in that node's Determination. A task whose Goal asks for an
   explanation of new code adds a notes file. The reviewer opens the page, marks the sentences
   against the code, and starts its failure and queue review from the functions a lens lights.
+- **A task's resources are listed when they are made, and removed when the task closes.**
+  A resource is anything a session starts or creates outside the worktree that outlives
+  its turn: a background process (a backend on its own port, a fake service), a copied
+  or scratch database, a directory under `/tmp` or the home directory. When you make
+  one, add a line for it under `## Resources` in the task file (a section above `## Tree`),
+  in the same commit as the node that made it: what it is, how to recognise it (the port,
+  the database name, the path; never the pid alone, which the system reuses), and the one
+  command that removes it. Write that line before you depend on the resource. The session
+  that closes the task is often not the one that started it, and a line written afterwards
+  is the one that gets left out. Something only the session itself uses, and that is
+  gone when its turn ends, is not a resource and gets no line.
+- **The review that comes back ok removes them.** That review is the last session on
+  the task, so it runs each `## Resources` command and marks the line `removed`. Check
+  first that the port, database or path still belongs to this task. Something that
+  belongs to more than one task stays: it is removed by the last of those tasks to
+  close, and each task's line says which other tasks share it. Never remove something
+  the task did not make (the dev backend, the dev database, another task's copy), even
+  if it looks idle. The session that completes the tree does not remove anything,
+  because a review can reopen the task and the next session will still need its
+  probes. A teardown that fails is a node, not a raise: the review is not ok until
+  every line is marked `removed` or its line says why it has to stay.
 
 ## Where an item is worked
 
@@ -299,7 +320,11 @@ main checkout's current `.dfs/ROADMAP.md`, not this branch's older copy. The bra
 written. You never merge, switch branch or remove the worktree yourself: when the
 review passes (or the author accepts), the runner rebases `dfs/<task>` onto the default
 branch and merges it in with `--no-ff`, locally and without a push, and removes the worktree and the
-branch. In GitHub mode (`.dfs/github`, or `.dfs/review` for another review host) it holds the branch and its worktree for the item's pull
+branch. Removing the worktree does not stop what was started from it: a backend whose
+working directory was the worktree keeps running with that directory deleted. When an
+author's accept, or a chain killed outright, merges the task without a passing review,
+the runner lists in the merge raise every `## Resources` line not marked `removed`.
+In GitHub mode (`.dfs/github`, or `.dfs/review` for another review host) it holds the branch and its worktree for the item's pull
 request instead and pushes the branch there; the author's Accept button then goes, and returns
 only for an accept held back for a chain that was killed outright. A rebase that conflicts is not done: the runner aborts it and adds an open node asking
 for `dfs/<task>` to be rebased onto the default branch and the conflicts resolved, so the next
