@@ -62,6 +62,10 @@ own app. AS AN APP, without the browser bar: iPhone's Share, Add to Home Screen 
 http; Android's Install needs https (or localhost), which means `--cert`/`--key` here, or a
 TLS proxy such as `tailscale serve` (bind 127.0.0.1 and name the proxy's hostname with
 `--allow-host`, or the Host check refuses it). The worker it installs caches nothing.
+INSIDE ANOTHER APP: every link the page makes (its files, `api/...`, the manifest's icons and scope) is relative to
+the page's own address, so a reverse proxy may mount the server under a prefix and strip it, such as `/dfs/` (the
+trailing slash is part of the address: relative links from `/dfs` would resolve to `/`, so the outer app redirects
+`/dfs` to `/dfs/`). The server needs no setting for it; it is a proxy's name for `--allow-host`, as above.
 CHAT (`chat.py`, a button on a task and on the list) talks about a task or the project with claude,
 with full permissions (the screen's flags: Edit, Write and Bash all work) when the page runs the turn;
 when a screen serves the page the chats are agents that screen keeps running in the background. The
@@ -1622,18 +1626,18 @@ class Handler(BaseHTTPRequestHandler):
             custom = dfs_paths.read_icon()
             # the picture fills its square, so it is offered as maskable too: without that Android sets it on a white
             # backing inside its bubble, which shows as a white ring
-            icons = [dict(src="/icon" + icon_query(), sizes=z + "x" + z, type=custom[1], **kw)
+            icons = [dict(src="icon" + icon_query(), sizes=z + "x" + z, type=custom[1], **kw)
                      for z, kw in (("192", {}), ("512", {}), ("1024", {}), ("512", dict(purpose="maskable")),
                                    ("1024", dict(purpose="maskable")))] if custom else [
-                     dict(src="/icon-192.png", sizes="192x192", type="image/png"),
-                     dict(src="/icon-512.png", sizes="512x512", type="image/png"),
-                     dict(src="/icon-1024.png", sizes="1024x1024", type="image/png"),
-                     dict(src="/icon-maskable-512.png", sizes="512x512", type="image/png",
+                     dict(src="icon-192.png", sizes="192x192", type="image/png"),
+                     dict(src="icon-512.png", sizes="512x512", type="image/png"),
+                     dict(src="icon-1024.png", sizes="1024x1024", type="image/png"),
+                     dict(src="icon-maskable-512.png", sizes="512x512", type="image/png",
                           purpose="maskable"),
-                     dict(src="/icon-maskable-1024.png", sizes="1024x1024", type="image/png",
+                     dict(src="icon-maskable-1024.png", sizes="1024x1024", type="image/png",
                           purpose="maskable")]
-            return self.json(200, dict(name=project_title(), short_name=project_title()[:12], id="/", start_url="/",
-                                       scope="/", display="standalone", orientation="portrait",
+            return self.json(200, dict(name=project_title(), short_name=project_title()[:12], id=".", start_url=".",
+                                       scope=".", display="standalone", orientation="portrait",
                                        background_color="#f5f4ef", theme_color=dfs_paths.project_colour(),
                                        icons=icons))
         raise Refused("not found", 404)

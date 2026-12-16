@@ -839,7 +839,7 @@ class Web(unittest.TestCase):
         self.assertIn('data-act="chat" data-scope="project" data-fresh="1">Chat about the project', src)
         self.assertEqual(src.count('data-fresh="1"'), 1)
         self.assertIn("chat: () => chatOpen(d.scope, !!d.fresh)", src)
-        self.assertIn('api("/api/chat/open", fresh ? { scope, fresh: true } : { scope })', src)
+        self.assertIn('api("api/chat/open", fresh ? { scope, fresh: true } : { scope })', src)
         self.assertIn('chats().open(need(body, "scope", "a scope"), fresh=bool(body.get("fresh")))', (HERE / "web.py").read_text())
 
     def test_an_answered_message_from_the_viewer_frame_returns_to_the_task(self):
@@ -1278,7 +1278,7 @@ const api = async (p, b) => { calls.push([p, b]); await new Promise(r => setTime
 """ + body + """
 (async () => {
   await Promise.all([workStart(), workStart()]);
-  out.push(["starts", calls.filter(c => c[0] === "/api/work/start").length, calls[0][1].budget, calls[0][1].parallel]);
+  out.push(["starts", calls.filter(c => c[0] === "api/work/start").length, calls[0][1].budget, calls[0][1].parallel]);
   out.push(["after start", S.workOpen, draws, toasts.length]);
   S.workOpen = true; toasts.length = 0; draws = 0;
   await workStop();
@@ -1617,8 +1617,8 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual(self.call("GET", "/api/state")[1]["icon"], "")
         self.assertIn("ICON = \"\"", self.call("GET", "/")[1].decode())
         manifest = self.call("GET", "/manifest.json")[1]
-        self.assertEqual(sorted({i["src"] for i in manifest["icons"]}), ["/icon-1024.png", "/icon-192.png", "/icon-512.png",
-                                                                        "/icon-maskable-1024.png", "/icon-maskable-512.png"])
+        self.assertEqual(sorted({i["src"] for i in manifest["icons"]}), ["icon-1024.png", "icon-192.png", "icon-512.png",
+                                                                        "icon-maskable-1024.png", "icon-maskable-512.png"])
         status, body, _ = send(png)
         ver = body["icon"]
         self.assertEqual((status, bool(ver)), (200, True))
@@ -1627,13 +1627,13 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
             self.assertEqual((status, raw, r.getheader("Content-Type"), r.getheader("Cache-Control")), (200, png, "image/png", "no-cache"), p)
         self.assertEqual(self.call("GET", "/icon?v=" + ver)[1], png)
         icons = self.call("GET", "/manifest.json")[1]["icons"]
-        self.assertEqual({(i["src"], i["type"]) for i in icons}, {("/icon?v=" + ver, "image/png")})
+        self.assertEqual({(i["src"], i["type"]) for i in icons}, {("icon?v=" + ver, "image/png")})
         self.assertTrue({"192x192", "512x512"} <= {i["sizes"] for i in icons}, "Chromium installs only with a 192 and a 512 icon")
         self.assertTrue(any(i.get("purpose") == "maskable" for i in icons), "a custom icon is offered as maskable, or Android puts a white ring round it")
         self.assertEqual(self.call("GET", "/api/state")[1]["icon"], ver)
         page = self.call("GET", "/")[1].decode()
         self.assertIn("ICON = " + json.dumps(ver), page)
-        self.assertIn('href="/apple-touch-icon.png?v=' + ver + '"', page)
+        self.assertIn('href="apple-touch-icon.png?v=' + ver + '"', page)
         self.assertEqual(send(gif)[1]["icon"] != ver, True)
         self.assertEqual(self.call("GET", "/icon-512.png")[2].getheader("Content-Type"), "image/gif")
         for bad in (dict(), dict(image=5), dict(image="not base64!"), dict(image=base64.b64encode(b"text").decode()),
@@ -1708,7 +1708,7 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual((status, r.getheader("Content-Type")), (200, "text/html; charset=utf-8"))
         self.assertIn(b"Design system", page)
         index = self.call("GET", "/")[1]
-        self.assertIn(b'href="/design.css"', index)
+        self.assertIn(b'href="design.css"', index)
         # one set of names: the page and the system agree on the meanings' tokens
         for old in (b"var(--red", b"var(--yellow", b"var(--blue"):
             self.assertNotIn(old, index)
@@ -1736,13 +1736,13 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
 
     def test_it_is_installable_a_manifest_icons_and_a_worker(self):
         status, m, _ = self.call("GET", "/manifest.json")
-        self.assertEqual((status, m["display"], m["start_url"], m["scope"]), (200, "standalone", "/", "/"))
+        self.assertEqual((status, m["display"], m["start_url"], m["scope"]), (200, "standalone", ".", "."))
         sizes = {i["sizes"]: i for i in m["icons"]}
         self.assertIn("192x192", sizes)
         self.assertIn("512x512", sizes)
         self.assertTrue(any(i.get("purpose") == "maskable" for i in m["icons"]))
         for i in m["icons"]:
-            status, raw, r = self.call("GET", i["src"])
+            status, raw, r = self.call("GET", "/" + i["src"])
             self.assertEqual((status, r.getheader("Content-Type")), (200, "image/png"), i["src"])
             self.assertTrue(raw.startswith(b"\x89PNG"))
             w, h = int.from_bytes(raw[16:20], "big"), int.from_bytes(raw[20:24], "big")
@@ -1769,6 +1769,71 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         paint = paint[:paint.index("\n}\n")]
         self.assertNotIn("crossorigin", paint, "painting a new icon leaves the manifest link's crossorigin alone")
         self.assertNotIn("removeAttribute", paint)
+
+    def test_no_link_the_page_makes_starts_at_the_root(self):
+        # Another app may serve this one under a prefix (/dfs/); a path from the root would ask that app, not this one.
+        root_path = re.compile(r"""(?:\b(?:href|src)=\\?["']|\burl\(["']?|\b(?:api|fetch|EventSource|register|setAttribute\("href",)\(?\s*[\\"'`])/(?!/)""")
+        for name in ("index.html", "design.html", "sw.js"):
+            text = (HERE / "web" / name).read_text()
+            lines = [l.strip()[:90] for l in text.splitlines() if root_path.search(l) and not l.lstrip().startswith(("//", "*", "/*"))]
+            self.assertEqual(lines, [], name + " has a link from the root")
+        m = self.call("GET", "/manifest.json")[1]
+        for value in [m["id"], m["start_url"], m["scope"]] + [i["src"] for i in m["icons"]]:
+            self.assertFalse(value.startswith("/"), "the manifest's %r is from the root" % value)
+
+    def test_the_page_works_behind_a_proxy_that_mounts_it_under_a_prefix(self):
+        import http.server
+        import socketserver
+        from urllib.parse import urljoin, urlsplit
+        upstream = self.port
+
+        class Proxy(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if not self.path.startswith("/dfs/"):
+                    self.send_error(404)        # what the outer app answers for anything outside the mount
+                    return
+                conn = http.client.HTTPConnection("127.0.0.1", upstream, timeout=10)
+                conn.request("GET", self.path[len("/dfs"):], headers={"Host": "127.0.0.1:%d" % upstream})
+                r = conn.getresponse()
+                raw = r.read()
+                self.send_response(r.status)
+                self.send_header("Content-Type", r.getheader("Content-Type") or "text/plain")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *a):
+                pass
+
+        proxy = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Proxy)
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        self.addCleanup(proxy.server_close)
+        self.addCleanup(proxy.shutdown)
+
+        def through(url):
+            conn = http.client.HTTPConnection("127.0.0.1", proxy.server_address[1], timeout=10)
+            conn.request("GET", url)
+            r = conn.getresponse()
+            return r.status, r.read()
+
+        page_url = "/dfs/"
+        status, raw = through(page_url)
+        self.assertEqual(status, 200)
+        page = raw.decode()
+        links = re.findall(r'<link [^>]*href="([^"]+)"', page)
+        self.assertTrue({"design.css", "manifest.json"} <= {l.split("?")[0] for l in links}, links)
+        for link in links:
+            if not link.startswith("data:"):
+                self.assertEqual(through(urljoin(page_url, link))[0], 200, link)
+        for path in ("api/state", "api/work", "sw.js", "design"):
+            self.assertEqual(through(urljoin(page_url, path))[0], 200, path)
+        self.assertEqual(through("/api/state")[0], 404, "a root path is the outer app's, so the page must not use one")
+        manifest_url = urljoin(page_url, "manifest.json")
+        m = json.loads(through(manifest_url)[1])
+        self.assertEqual(urljoin(manifest_url, m["start_url"]), page_url)
+        self.assertEqual(urljoin(manifest_url, m["scope"]), page_url)
+        for icon in m["icons"]:
+            self.assertEqual(through(urljoin(manifest_url, icon["src"]))[0], 200, icon["src"])
 
     def task(self):
         return self.call("GET", "/api/task/W1")[1]
