@@ -1340,6 +1340,18 @@ class Chain(unittest.TestCase):
         self.assertEqual(list((self.root / ".git").glob("worktrees/*/rebase-*")), [])
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
 
+    def test_an_interrupt_during_the_rebase_whose_abort_fails_is_a_raise(self):
+        self.conflicting_main()
+        r = self.merge_with_patched_git(
+            "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
+            "if a[:2] in (('rebase', '--abort'), ('rebase', '--quit')) else "
+            "(_ for _ in ()).throw(KeyboardInterrupt) if a[:2] == ('diff', '--name-only') "
+            "else real(*a, **k)")
+        self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
+        self.assertTrue(list((self.root / ".git").glob("worktrees/*/rebase-*")))
+        self.assertIn("cannot abort", self.log("raise")[0]["body"])
+        self.git("rebase", "--abort", cwd=self.wt)
+
     def test_an_interrupted_merge_whose_abort_fails_is_a_raise(self):
         self.conflicting_main()
         r = self.merge_with_patched_git(

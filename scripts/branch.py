@@ -810,7 +810,12 @@ def _rebase(task, wt, name):
     except BaseException:
         # An interrupt (Stop chain's SIGINT) or a crash while the rebase is stopped must not
         # leave it stopped: the item's own fix-up node runs `git rebase` in this worktree.
-        _git("rebase", "--abort", cwd=wt)
+        aborted = _git("rebase", "--abort", cwd=wt)
+        if _rebase_in(wt) and not _quit_rebase(wt, name):
+            try:
+                _raise_stuck_rebase(task, wt, name, aborted)
+            except Exception:
+                pass    # the interrupt is what goes on up, not a failure to log
         raise
     finally:
         if hidden:
@@ -818,21 +823,27 @@ def _rebase(task, wt, name):
     if r.returncode == 0:
         return True
     if stuck:
-        # Nothing clears it. A node cannot say so: it would be committed on the stopped rebase,
-        # and the `git rebase --abort` it asks for would drop that commit. The raise stays
-        # uncommitted in the worktree, so that abort drops it too, and then there is nothing
-        # left to answer: the chain merges the item when the next review passes.
-        _raise_blocked(task, (
-            "What I need from you: clear the stopped rebase in %s, then answer this.\n"
-            "%s is finished and reviewed, but its rebase onto %s conflicted and git would not "
-            "abort it (`git rebase --abort` failed: %s). Neither did `git rebase --quit` and "
-            "a reset to %s clear it. Run `git status` in %s, find out what stops it, and run "
-            "`git rebase --abort`. That clears this raise too, or answer it: either way the chain "
-            "rebases the item again when the next review passes.")
-            % (dfs_paths.rel(wt), name, default, _gist(out_of(aborted)), name, dfs_paths.rel(wt)))
+        _raise_stuck_rebase(task, wt, name, aborted)
         return "refused"
     _reopen(task, wt, name, files)
     return "conflict"
+
+
+def _raise_stuck_rebase(task, wt, name, aborted):
+    """A stopped rebase that neither `git rebase --abort` (`aborted` is its result) nor
+    `_quit_rebase` cleared: a raise. A node cannot say so: it would be committed on the stopped
+    rebase, and the `git rebase --abort` it asks for would drop that commit. The raise stays
+    uncommitted in the worktree, so that abort drops it too, and then there is nothing left to
+    answer: the chain merges the item when the next review passes."""
+    default = dfs_paths.branch()
+    _raise_blocked(task, (
+        "What I need from you: clear the stopped rebase in %s, then answer this.\n"
+        "%s is finished and reviewed, but its rebase onto %s was stopped and git would not "
+        "abort it (`git rebase --abort` failed: %s). Neither did `git rebase --quit` and "
+        "a reset to %s clear it. Run `git status` in %s, find out what stops it, and run "
+        "`git rebase --abort`. That clears this raise too, or answer it: either way the chain "
+        "rebases the item again when the next review passes.")
+        % (dfs_paths.rel(wt), name, default, _gist(out_of(aborted)), name, dfs_paths.rel(wt)))
 
 
 def _quit_rebase(wt, name):
