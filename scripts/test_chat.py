@@ -2271,6 +2271,19 @@ class QuestionTool(unittest.TestCase):
         self.assertEqual([(m["role"], m["text"]) for m in got], [("agent", ""), ("you", "No")])
         self.assertEqual(got[0]["question"][0]["text"], "Ship it?")
 
+    def test_an_answer_given_in_claudes_own_dialog_is_the_authors_next_message(self):
+        # A screen chat's claude takes the answer in its dialog and records it as the tool's result, with the answers
+        # in `toolUseResult` (a real 2.1.347 transcript), not as a message: the page's sent message would never clear.
+        ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
+        self.write("q4",
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": 'Your questions have been answered: "Ship it?"="No".'}]},
+                    "toolUseResult": {"questions": ask["questions"], "answers": {"Ship it?": "No"}, "annotations": {}}},
+                   {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t2", "content": "Error: not here"}]},
+                    "toolUseResult": "Error: not here"})
+        got = dfs_chat.transcript_messages("q4", "claude")
+        self.assertEqual([(m["role"], m["text"]) for m in got], [("agent", ""), ("you", "No")])
+
     def test_a_codex_request_user_input_call_is_a_question_with_its_options(self):
         # codex-rs: the call is a `function_call` response item named `request_user_input` whose `arguments` is a
         # JSON string of `questions[]` ({id, header, question, options[{label, description}]}); no `multiSelect`.

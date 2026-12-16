@@ -41,8 +41,9 @@ KEY = "sk-ant-fake-0123456789abcdefghijklmnop"
 class FakeClaudeModel:
     """Answers each `/v1/messages` call with "fake reply", after `delay` seconds."""
 
-    def __init__(self, delay=0.0):
+    def __init__(self, delay=0.0, ask=None):
         self.delay = delay
+        self.ask = ask              # the input of an AskUserQuestion that the FIRST answer calls, instead of replying
         self.requests = []
         model = self
 
@@ -62,13 +63,22 @@ class FakeClaudeModel:
                 time.sleep(model.delay)
                 self.send_header("content-type", "text/event-stream")
                 self.end_headers()
+                if model.ask and len(model.requests) == 1:
+                    start, delta, stop = (
+                        {"index": 0, "content_block": {"type": "tool_use", "id": "toolu_q1", "name": "AskUserQuestion", "input": {}}},
+                        {"index": 0, "delta": {"type": "input_json_delta", "partial_json": json.dumps(model.ask)}},
+                        "tool_use")
+                else:
+                    start, delta, stop = (
+                        {"index": 0, "content_block": {"type": "text", "text": ""}},
+                        {"index": 0, "delta": {"type": "text_delta", "text": "fake reply"}}, "end_turn")
                 for kind, data in (
-                        ("message_start", {"message": {"id": "m", "type": "message", "role": "assistant", "model": "claude-sonnet-4-5",
+                        ("message_start", {"message": {"id": "m%d" % len(model.requests), "type": "message", "role": "assistant", "model": "claude-sonnet-4-5",
                                                        "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 1}}}),
-                        ("content_block_start", {"index": 0, "content_block": {"type": "text", "text": ""}}),
-                        ("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": "fake reply"}}),
+                        ("content_block_start", start),
+                        ("content_block_delta", delta),
                         ("content_block_stop", {"index": 0}),
-                        ("message_delta", {"delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}}),
+                        ("message_delta", {"delta": {"stop_reason": stop}, "usage": {"output_tokens": 2}}),
                         ("message_stop", {})):
                     self.wfile.write(("event: %s\ndata: %s\n\n" % (kind, json.dumps(dict(data, type=kind)))).encode())
 
@@ -84,8 +94,8 @@ class FakeClaudeModel:
 
 @unittest.skipUnless(CLAUDE, "no claude here")
 class FirstMessage(unittest.TestCase):
-    def start(self, delay=0.0):
-        self.model = FakeClaudeModel(delay)
+    def start(self, delay=0.0, ask=None):
+        self.model = FakeClaudeModel(delay, ask)
         self.addCleanup(self.model.close)
         home = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
         self.addCleanup(shutil.rmtree, home, ignore_errors=True)
@@ -101,6 +111,19 @@ class FirstMessage(unittest.TestCase):
         self.relay = ptyrelay.Relay(agent="claude", log=lambda text, detail="": self.logged.append(text))
         self.relay.start([CLAUDE, "--dangerously-skip-permissions"], env=env, cwd=str(home))
         self.addCleanup(self.relay.close)
+        self.home = home
+
+    def asked(self, ask, answer, wait=30):
+        """Start a chat whose model asks `ask` through AskUserQuestion, then type `answer` into it as the page does.
+        The tool result claude sends the model next (None if it sends none within `wait`s)."""
+        self.start(ask=ask)
+        self.relay.send("ask me")
+        self.assertTrue(until(lambda: len(self.model.requests) == 1, 30), "claude was not asked: %s" % self.logged)
+        time.sleep(4)                               # the dialog is drawn
+        self.relay.send(answer)
+        if not until(lambda: len(self.model.requests) >= 2, wait):
+            return None
+        return json.dumps(json.loads(self.model.requests[1])["messages"][-1])
 
     def test_a_first_message_sent_at_once_is_submitted_and_gets_no_second_enter(self):
         self.start()
@@ -124,6 +147,45 @@ class FirstMessage(unittest.TestCase):
             os.write(self.relay.fd, b"\r")
             time.sleep(1)
         self.assertEqual(len(self.model.requests), 1)
+
+
+COLOUR = {"question": "Which colour?", "header": "Colour", "multiSelect": False,
+          "options": [{"label": "Red", "description": "warm"}, {"label": "Green", "description": "plain"}, {"label": "Blue", "description": "cool"}]}
+
+
+@unittest.skipUnless(CLAUDE, "no claude here")
+class QuestionDialog(FirstMessage):
+    """What the page's tap on an option assumes of a screen chat's claude: the option's label, pasted and entered, answers its
+    question dialog. Checked on the newest claude in /nix/store (2.1.347 when this was written) against the fake model."""
+
+    def test_the_label_of_an_option_typed_into_the_dialog_is_the_answer_whichever_option_it_is(self):
+        for label in ("Blue", "Green", "Red"):         # not only the first, which Enter alone would take
+            with self.subTest(label=label):
+                self.asked({"questions": [COLOUR]}, label)
+                sent = self.model.requests[1] if len(self.model.requests) > 1 else b""
+                self.assertIn(('=\\"%s\\"' % label).encode(), sent, "claude answered with something else: %s" % self.logged)
+
+    def test_the_answer_is_recorded_as_a_message_of_the_author(self):
+        import chat as dfs_chat
+        self.asked({"questions": [COLOUR]}, "Green")
+        self.assertTrue(until(lambda: glob.glob(str(self.home / ".claude/projects/*/*.jsonl")), 10))
+        os.environ["HOME"], was = str(self.home), os.environ.get("HOME")
+        try:
+            sid = Path(glob.glob(str(self.home / ".claude/projects/*/*.jsonl"))[0]).stem
+            time.sleep(1)
+            got = [(m["role"], m["text"]) for m in dfs_chat.transcript_messages(sid, "claude") if m["role"] == "you"]
+        finally:
+            os.environ["HOME"] = was
+        self.assertEqual(got[-1], ("you", "Green"), got)
+
+    def test_a_multiple_choice_question_is_not_answered_by_typed_words(self):
+        multi = dict(COLOUR, multiSelect=True)
+        self.assertIsNone(self.asked({"questions": [multi]}, "Red, Blue", wait=8))
+
+    def test_typed_words_answer_the_first_of_two_questions_only(self):
+        size = {"question": "Which size?", "header": "Size", "multiSelect": False,
+                "options": [{"label": "Small", "description": "s"}, {"label": "Large", "description": "l"}]}
+        self.assertIsNone(self.asked({"questions": [COLOUR, size]}, "Blue", wait=8))
 
 
 if __name__ == "__main__":

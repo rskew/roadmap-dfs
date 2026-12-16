@@ -237,6 +237,9 @@ def claude_turns(rec):
     if rec.get("type") == "user" and not rec.get("isMeta") and not rec.get("isSidechain"):
         text = content if isinstance(content, str) else "\n".join(
             b.get("text", "") for b in (content or []) if isinstance(b, dict) and b.get("type") == "text")
+        answers = (rec.get("toolUseResult") or {}).get("answers") if isinstance(rec.get("toolUseResult"), dict) else None
+        if not text and isinstance(answers, dict):      # an answer typed into (or picked in) claude's question dialog is recorded as the tool's result, not as a message
+            text = "\n".join(str(a) for a in answers.values())
         return [("you", text, None)]
     if rec.get("type") == "assistant" and not rec.get("isSidechain") and isinstance(content, list):
         text = "".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
