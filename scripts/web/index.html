@@ -1343,7 +1343,7 @@ function drawTasks(push) {
       html += `<div class="arow t" style="${style}">${lead}<button class="${cls} tbl" data-act="task" data-id="${esc(it.id)}" style="${style}">${row}</button></div>`;
     } else if (S.reorder) {
       const mv = (move, label, name) => `<button class="btn" data-act="move" data-move="${move}" data-id="${esc(it.id)}" aria-label="${name} ${esc(it.id)}">${label}</button>`;
-      const grip = `<button class="grip" data-grip="${esc(it.id)}" aria-label="Drag ${esc(it.id)} to a new place among its siblings; the up and down arrow keys move it one place"><svg viewBox="0 0 18 18" aria-hidden="true">${[3, 9, 15].map(y => `<circle cx="6" cy="${y}" r="1.7"/><circle cx="12" cy="${y}" r="1.7"/>`).join("")}</svg></button>`;
+      const grip = `<button class="grip" data-grip="${esc(it.id)}" aria-label="Drag ${esc(it.id)} to a new place among its siblings, or sideways to nest it or lift it out; the up and down arrow keys move it one place, the right arrow nests it and the left arrow lifts it out"><svg viewBox="0 0 18 18" aria-hidden="true">${[3, 9, 15].map(y => `<circle cx="6" cy="${y}" r="1.7"/><circle cx="12" cy="${y}" r="1.7"/>`).join("")}</svg></button>`;
       const whole = [it.id + " " + it.goal, it.status, it.waiting_on && "waiting on " + it.waiting_on, it.blocked_by && "held by " + it.blocked_by, it.pr_ready && "ready to open a pull request", it.rev, it.status !== "open" && it.status !== "done" && it.why].filter(Boolean).join(", ");   // the row clips its goal, tags and reason; the title has all of it
       html += `<div class="${cls} reorder${S.moved === it.id ? " moved" : ""}${wait ? " pending" : ""}" data-row="${esc(it.id)}" title="${esc(whole)}" style="${style}">${inner}
         <span class="moves">${mv("break", fenceAbove ? "Remove break" : "Break", fenceAbove ? "Remove the break above" : "Put a break above")}${mv("stop", fenceAbove && fenceAbove.stop ? "Plain break" : "Stop break", fenceAbove && fenceAbove.stop ? "Make the break above a plain one, which a work passes:" : "Make the break above a stop break, which ends a work that waited at it:")}</span>${grip}</div>`;
@@ -1435,7 +1435,9 @@ async function moveTask(id, move, more) {
   if (route().view === "tasks") redraw();
 }
 // Dragging a row by its grip. The row (and its subtree) follows the pointer, a line shows the gap it will drop
-// into, and letting go posts a place. It stays among its siblings, as Up and Down did.
+// into, and letting go posts a place. A place stays among the siblings. A pull sideways with no gap chosen changes the
+// parent instead: right nests the task (move "in"), left lifts it out ("out"), as { and } do in the terminal.
+const NEST_PX = 40;   // how far sideways counts as a nest or a lift, not a hand that wandered
 let DRAG = null;
 const rowOf = id => $(`[data-row="${CSS.escape(id)}"]`);
 // a break is a sibling at the root, "|" and the id of the task under it, drawn as its rule
@@ -1464,13 +1466,13 @@ function siblingsOf(id) {
 }
 function dragUpdate() {
   const D = DRAG; if (!D) return;
-  const dy = D.y - D.y0 + window.scrollY - D.scroll0;
-  for (const id of D.span) { const r = rowOf(id); if (r) r.style.transform = `translateY(${dy}px)`; }
+  const dy = D.y - D.y0 + window.scrollY - D.scroll0, dx = Math.max(-NEST_PX, Math.min(NEST_PX, D.x - D.x0));
+  for (const id of D.span) { const r = rowOf(id); if (r) r.style.transform = `translate(${dx}px, ${dy}px)`; }
   const others = D.sibs.filter(x => x !== D.id), mid = x => { const b = slotOf(x).getBoundingClientRect(); return b.top + b.height / 2; };
   const at = others.findIndex(x => mid(x) > D.y), idx = at < 0 ? others.length : at;
   for (const r of document.querySelectorAll(".drop-before, .drop-after")) r.classList.remove("drop-before", "drop-after");
   D.drop = null;
-  if (!others.length || idx === D.sibs.indexOf(D.id)) return;
+  if (!others.length || idx === D.sibs.indexOf(D.id)) return;   // no gap chosen: the sideways pull, if any, decides on release
   // the gap is above the task under it, else below the task over it: so with a break under the gap it lands above the break.
   // The order file reads the other way up: above a task on the screen is after its subtree in the work, below it is before it.
   const under = others[idx], over = others[idx - 1];
@@ -1489,7 +1491,7 @@ document.addEventListener("pointerdown", e => {
   const g = e.target.closest("[data-grip]");
   if (!g || e.button || DRAG) return;
   const id = g.dataset.grip;
-  DRAG = { id, pointer: e.pointerId, y0: e.clientY, y: e.clientY, scroll0: window.scrollY, sibs: siblingsOf(id), span: spanOf(id), drop: null };
+  DRAG = { id, pointer: e.pointerId, x0: e.clientX, x: e.clientX, y0: e.clientY, y: e.clientY, scroll0: window.scrollY, sibs: siblingsOf(id), span: spanOf(id), drop: null };
   g.setPointerCapture(e.pointerId);
   document.body.classList.add("dragging");
   for (const x of DRAG.span) rowOf(x).classList.add("dragging");
@@ -1504,19 +1506,22 @@ document.addEventListener("pointerdown", e => {
   }, 16);
   e.preventDefault();
 });
-document.addEventListener("pointermove", e => { if (DRAG && e.pointerId === DRAG.pointer) { DRAG.y = e.clientY; dragUpdate(); } });
+document.addEventListener("pointermove", e => { if (DRAG && e.pointerId === DRAG.pointer) { DRAG.x = e.clientX; DRAG.y = e.clientY; dragUpdate(); } });
 document.addEventListener("pointerup", e => {
   if (!DRAG || e.pointerId !== DRAG.pointer) return;
-  const D = dragEnd();
+  const D = dragEnd(), side = D.x - D.x0;
   if (D.drop) moveTask(D.id, "place", D.drop);
+  else if (Math.abs(side) >= NEST_PX) moveTask(D.id, side > 0 ? "in" : "out");
 });
 document.addEventListener("pointercancel", e => { if (DRAG && e.pointerId === DRAG.pointer) dragEnd(); });
-// Without a pointer the grip still moves the row: the up and down arrow keys, one place each, up and down the screen.
+// Without a pointer the grip still moves the row: the up and down arrow keys, one place each, up and down the screen,
+// and the right and left arrow keys nest it under the task beside it or lift it out.
+const GRIP_KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowRight: "in", ArrowLeft: "out" };
 document.addEventListener("keydown", async e => {
   const g = e.target.closest && e.target.closest("[data-grip]");
-  if (!g || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  if (!g || !GRIP_KEYS[e.key]) return;
   e.preventDefault();
-  await moveTask(g.dataset.grip, e.key === "ArrowUp" ? "up" : "down");
+  await moveTask(g.dataset.grip, GRIP_KEYS[e.key]);
   const again = $(`[data-grip="${CSS.escape(g.dataset.grip)}"]`); if (again) again.focus();
 });
 

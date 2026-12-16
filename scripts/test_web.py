@@ -985,9 +985,20 @@ class Web(unittest.TestCase):
         for move in ("up", "down", "out", "in"):
             self.assertNotIn('data-move="%s"' % move, on, "a drag replaces the up and down buttons, and there are no out and in buttons")
         self.assertEqual(on.count('data-grip="W'), 2, "each row has a grip to drag it by")
+        self.assertIn("nest it", on, "the grip says it can nest the row, which the arrow buttons no longer do")
         self.assertNotIn("\u2190", on, "no left arrow")
         self.assertNotIn("\u2192", on, "no right arrow")
         self.assertEqual(on.count("Remove break"), 1, "only W2 sits behind a fence")
+
+    def test_the_grip_nests_and_lifts_a_row_with_the_arrow_keys_and_a_sideways_drag(self):
+        """index.html is read as text (there is no node to run it here): the grip's keys and its sideways drag post the
+        server's `in` and `out` moves, which test_web checks through /api/order."""
+        src = (HERE / "web" / "index.html").read_text()
+        self.assertRegex(src, r'ArrowRight:\s*"in"')
+        self.assertRegex(src, r'ArrowLeft:\s*"out"')
+        self.assertIn('moveTask(D.id, side > 0 ? "in" : "out")', src)
+        self.assertIn("in", dfs_web.MOVES)
+        self.assertIn("out", dfs_web.MOVES)
 
     def test_the_table_style_draws_one_row_per_task_on_a_wide_screen_only(self):
         """drawTasks() in index.html, run under node (skipped when there is none): the table style is one
