@@ -1350,6 +1350,18 @@ class Check(InARepo):
         self.assertIn("    .dfs/artefacts/" + other, brief)
         self.assertNotIn("    .dfs/artefacts/" + name, brief)
 
+    def test_the_briefing_gives_a_correction_as_the_authors_directive_and_the_sessions_freedom(self):
+        self.logged_task()
+        dfs_tree.append_log("W1", "correct", ["W1.1"], "Take the other way: drop the cache.")
+        brief = dfs_state.brief("W1")
+        self.assertIn("the author overrules the model's decision there", brief)
+        self.assertIn("W1.1 now reads refuted", brief)
+        self.assertIn("keep, rework or cut W1.1 and everything under it", brief)
+        self.assertIn("Say in your node's Determination what you did with W1.1", brief)
+        self.assertIn("  Take the other way: drop the cache.", brief)
+        for old in ("the author confirms it", "already stood confirmed", "nothing is pruned"):
+            self.assertNotIn(old, brief)
+
     def test_the_briefing_compares_each_part_with_its_own_copy_at_head(self):
         name = self.attached_picture()
         self.git_commit(".dfs/items/W1.md", ".dfs/items/W1.log.md")   # the default part's copy at HEAD names it
@@ -2076,16 +2088,19 @@ class Check(InARepo):
         dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "The bar is cut off:\n" + ref)
         self.assertIn("  " + ref, dfs_state.brief("W1"))
 
-    def test_the_work_briefing_says_a_correction_prunes_nothing_and_names_prunes(self):
+    def test_the_work_briefing_says_a_correction_cuts_nothing_and_names_prunes(self):
         self.write(task(node(1, "confirmed", extra="Approach: done.\nDetermination: Confirmed: ok.\n")
                         + node(2, "confirmed", 1, extra="Approach: built on it.\nDetermination: ok.\n"),
                         self.LOG))
         self.commit()
-        dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "Wrong premise.")
+        dfs_tree.append_log("W1", "correct", ["W1.1"], "Wrong premise.")
         brief = dfs_state.brief("W1")
-        self.assertIn("Nothing below W1.1 is pruned", brief)
+        self.assertIn("Nothing is cut for you", brief)
         self.assertIn("`Prunes:`", brief)
         self.assertNotIn("Everything below W1.1", brief)
+        # the older shape is still told, once, as what it was
+        dfs_tree.append_log("W1", "correct", ["W1.1", "confirmed"], "Right after all.")
+        self.assertIn("an older kind of correction", dfs_state.brief("W1"))
 
     def test_the_work_briefing_shows_what_the_author_deleted(self):
         self.write(task(node(1, "confirmed", extra="Approach: done.\nDetermination: Confirmed: ok.\n")
