@@ -352,11 +352,15 @@ def segment(path, prefix, pattern, what):
 # start agents. So it is served sandboxed: an opaque origin, no network, no way to reach
 # `/api` as this page (and a cross-origin write is refused, `same_origin`). The checker
 # (artefact_check.sh) already holds them to self-contained, which is all they need.
-# One thing a page may do: `connect-src 'self'` lets it reach `/artefact-state/<itself>`, which
+# One thing a page may do: `connect-src 'self'` lets it reach `/artefact-state/<itself>` (the route; the page, served at
+# `artefacts/<itself>`, asks for it as `../artefact-state/<itself>`, so a prefix another app mounts this under still holds), which
 # keeps what the reader left on it and, from the page the raise names, records the answer. Every
 # `/api` write still needs JSON from this server's own origin, and a sandboxed page has neither
 # (JSON asks a preflight this server never grants; its origin is `null`).
-OLD_STATE_URL = b"'/artefact-state/' + location.pathname"      # how the template once built its address
+# How the template once built its address, from the root. `Handler.artefact` serves a page saying it as the relative
+# address instead. Every page made before the template went relative has it, so this stays while such pages are kept
+# (it matches this one spelling only; a page that wrote it another way keeps the root path and fails under a prefix).
+OLD_STATE_URL = b"'/artefact-state/' + location.pathname"
 ART_CSP = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
            "style-src 'unsafe-inline'; img-src data: 'self'; font-src data:; connect-src 'self'")
 
@@ -967,7 +971,7 @@ def older_verdict(verdict):
 
 
 def artefact_state(page, body=None):
-    """What `/artefact-state/<page>` says and does. Without a body it tells the page what the reader
+    """What `/artefact-state/<page>` (reached from the page as `../artefact-state/<page>`) says and does. Without a body it tells the page what the reader
     left on it (`state`), the raise it answers (`raise`, while that is open) and the node whose
     Hypothesis names it while that waits on the author (`node`). A body `{state, answer}` keeps the
     state, and records `answer` as the author's answer to the raise the page is named for; a body

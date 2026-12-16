@@ -1791,6 +1791,9 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
 
     def test_no_link_the_page_makes_starts_at_the_root(self):
         # Another app may serve this one under a prefix (/dfs/); a path from the root would ask that app, not this one.
+        # The pattern knows only these call forms (href/src attributes, url(), api, fetch, EventSource, register,
+        # setAttribute("href")): a root path built by joining strings elsewhere is not caught, so a new way to make a link
+        # needs its form added here.
         root_path = re.compile(r"""(?:\b(?:href|src)=\\?["']|\burl\(["']?|\b(?:api|fetch|EventSource|register|setAttribute\("href",)\(?\s*[\\"'`])/(?!/)""")
         for name in ("index.html", "design.html", "sw.js"):
             text = (HERE / "web" / name).read_text()
