@@ -1144,7 +1144,8 @@ def review_brief(task: str) -> str:
            "so the notes' errors can be counted round by round. No page named, no line.",
            "6. **Are the task's resources removed?** If the task file has a `## Resources` "
            "section and you come back ok, you are the last session on the task: run each "
-           "line's command and mark the line `removed` (begin its text with that word). First check that the port, database "
+           "line's command and mark the line `removed` (begin its text with that word, and "
+           "only once the command has run). First check that the port, database "
            "or path still belongs to this task. Something shared with another task stays "
            "until the last of them closes, and nothing the task did not make is ever "
            "removed. A teardown that fails is a finding (an open node): the review is not "

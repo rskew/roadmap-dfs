@@ -300,7 +300,7 @@ your lines are yours.
   gone when its turn ends, is not a resource and gets no line.
 - **The review that comes back ok removes them.** That review is the last session on
   the task, so it runs each `## Resources` command and marks the line `removed` (the text after the
-  list mark begins with the word `removed`). Check
+  list mark begins with the word `removed`, written only once the command has run). Check
   first that the port, database or path still belongs to this task. Something that
   belongs to more than one task stays: it is removed by the last of those tasks to
   close, and each task's line says which other tasks share it. Never remove something
@@ -323,8 +323,9 @@ review passes (or the author accepts), the runner rebases `dfs/<task>` onto the 
 branch and merges it in with `--no-ff`, locally and without a push, and removes the worktree and the
 branch. Removing the worktree does not stop what was started from it: a backend whose
 working directory was the worktree keeps running with that directory deleted. When an
-author's accept, or a chain killed outright, merges the task without a passing review,
-the runner lists in the merge raise every `## Resources` line not marked `removed`.
+author's accept, or a chain killed outright, merges the task without a passing review
+(in GitHub mode, when its pull request lands), the runner lists in the merge raise every
+`## Resources` line not marked `removed`.
 In GitHub mode (`.dfs/github`, or `.dfs/review` for another review host) it holds the branch and its worktree for the item's pull
 request instead and pushes the branch there; the author's Accept button then goes, and returns
 only for an accept held back for a chain that was killed outright. A rebase that conflicts is not done: the runner aborts it and adds an open node asking
