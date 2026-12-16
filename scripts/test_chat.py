@@ -2209,5 +2209,44 @@ class OtherAgentsActivity(unittest.TestCase):
         self.assertIsNone(dfs_chat.activity("none", "kiro", self.t0))
 
 
+class QuestionTool(unittest.TestCase):
+    """A question the agent asks through its own question tool (claude's AskUserQuestion) is part of the
+    conversation: the page has to show it, with its options, or the author cannot answer it."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self._home = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.home)
+        self.addCleanup(lambda: os.environ.update(HOME=self._home) if self._home else os.environ.pop("HOME", None))
+        (self.home / ".claude" / "projects" / "p").mkdir(parents=True)
+
+    def write(self, sid, *recs):
+        (self.home / ".claude" / "projects" / "p" / (sid + ".jsonl")).write_text(
+            "".join(json.dumps(r) + "\n" for r in recs))
+
+    def test_a_claude_question_with_its_options_is_a_message_of_the_conversation(self):
+        ask = {"questions": [{"question": "Which database should the app use?", "header": "Database", "multiSelect": False,
+                              "options": [{"label": "SQLite", "description": "One file, no server."},
+                                          {"label": "Postgres", "description": "A server to run."}]}]}
+        self.write("q1",
+                   {"type": "user", "message": {"role": "user", "content": "Set up storage."}},
+                   {"type": "assistant", "message": {"id": "m1", "content": [
+                       {"type": "text", "text": "I need one choice from you."},
+                       {"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "user", "message": {"role": "user", "content": [
+                       {"type": "tool_result", "tool_use_id": "t1", "content": 'Your questions have been answered: '
+                        '"Which database should the app use?"="SQLite". You can now continue with these answers in mind.'}]}})
+        got = dfs_chat.transcript_messages("q1", "claude")
+        asked = [m for m in got if m.get("question")]
+        self.assertEqual(len(asked), 1, "the question is in the page's messages: %r" % got)
+        self.assertEqual(asked[0]["role"], "agent")
+        q = asked[0]["question"][0]
+        self.assertEqual(q["text"], "Which database should the app use?")
+        self.assertEqual([o["label"] for o in q["options"]], ["SQLite", "Postgres"])
+        self.assertEqual(got[0], dict(role="you", text="Set up storage."))
+        self.assertEqual([m["role"] for m in got if m["role"] == "you"], ["you"], "the tool's result is not something the author said")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
