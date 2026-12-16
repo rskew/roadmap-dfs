@@ -8,11 +8,11 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="{{project}}">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png{{icon_query}}">
-<link rel="manifest" crossorigin="use-credentials" href="/manifest.json{{icon_query}}">
+<link rel="apple-touch-icon" href="apple-touch-icon.png{{icon_query}}">
+<link rel="manifest" crossorigin="use-credentials" href="manifest.json{{icon_query}}">
 <link rel="icon" href="data:,">
 <title>{{project}}</title>
-<link rel="stylesheet" href="/design.css">
+<link rel="stylesheet" href="design.css">
 <script>
 try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
 // The backgrounds chosen for this project (`.dfs/background`), one per mode: the one for the mode
@@ -26,7 +26,7 @@ function paintBackground() {
     p && p.paper ? root.style.setProperty("--" + k, p[k]) : root.style.removeProperty("--" + k);
   // the picture behind the page, one for each mode (`.dfs/background-image-light`, `-dark`); IMAGE holds their
   // versions, so a new one is fetched
-  if (IMAGE[mode]) { root.style.setProperty("--picture", `url("/background-image?mode=${mode}&v=${IMAGE[mode]}")`); root.dataset.picture = ""; }
+  if (IMAGE[mode]) { root.style.setProperty("--picture", `url("background-image?mode=${mode}&v=${IMAGE[mode]}")`); root.dataset.picture = ""; }
   else { root.style.removeProperty("--picture"); delete root.dataset.picture; }
 }
 paintBackground();
@@ -852,7 +852,7 @@ async function renderDraw(force, changed, local) {
       const same = (changed || local) && held;
       if (local && held && S.work) { t = S.task; skipNeeds = true; }
       else {
-        [t, S.work] = await Promise.all([same ? S.task : api("/api/task/" + encodeURIComponent(r.task) + "?archived=1"), api("/api/work").then(workSeen)]);
+        [t, S.work] = await Promise.all([same ? S.task : api("api/task/" + encodeURIComponent(r.task) + "?archived=1"), api("api/work").then(workSeen)]);
         S.workAt = at;
       }
       if (mine !== RENDERS) return;
@@ -866,7 +866,7 @@ async function renderDraw(force, changed, local) {
       // which would drop the focus the first draw put on a row.
       if (sig !== S.sig || (force && !skipNeeds)) { S.sig = sig; drawTask(); }
     } else if (r.view === "artefact") {
-      const t = await api("/api/task/" + encodeURIComponent(r.task) + "?archived=1");
+      const t = await api("api/task/" + encodeURIComponent(r.task) + "?archived=1");
       if (mine !== RENDERS) return;
       S.task = t; S.taskId = r.task; S.node = null;
       drawArtefact(r);
@@ -874,8 +874,8 @@ async function renderDraw(force, changed, local) {
       S.node = null;
       await drawRun(r, mine);
     } else if (r.view === "chats") {
-      // A server started with --no-work answers /api/chats with 403 "chat is off": say so, and not leave the last screen up.
-      const [list, state] = await Promise.all([api("/api/chats").catch(e => /^chat is off/.test(e.message) ? { off: e.message } : Promise.reject(e)), api("/api/state")]);
+      // A server started with --no-work answers api/chats with 403 "chat is off": say so, and not leave the last screen up.
+      const [list, state] = await Promise.all([api("api/chats").catch(e => /^chat is off/.test(e.message) ? { off: e.message } : Promise.reject(e)), api("api/state")]);
       if (mine !== RENDERS) return;
       S.chats = list.off ? null : list.chats; S.state = state; syncColour(state); S.node = null;
       if (list.off) drawChatsOff(list.off); else drawChats();
@@ -888,7 +888,7 @@ async function renderDraw(force, changed, local) {
         S.node = null; drawTasks(); chrome(r); scrollBack(where);
         drawn = JSON.stringify([S.state, S.work, S.archived]);
       }
-      const [state, work, arc] = await Promise.all([api("/api/state"), api("/api/work").then(workSeen), showArchived() ? api("/api/archived") : null]);
+      const [state, work, arc] = await Promise.all([api("api/state"), api("api/work").then(workSeen), showArchived() ? api("api/archived") : null]);
       if (mine !== RENDERS) return;
       if (S.inflight) { S.stale = true; return; }   // a move is being written: its reply (or undo) draws the list
       S.archived = arc ? arc.items : []; S.archivedCount = state.archived_count;   // the archived rows are not in S.state, so no move or push touches them
@@ -908,7 +908,7 @@ async function renderDraw(force, changed, local) {
 }
 // A task screen does not load the list, but the header's count of tasks that need you is read from the state.
 async function refreshNeeds() {
-  try { const at = WROTE; S.state = await api("/api/state"); S.stateAt = at; drawBar(route()); drawRail(); } catch (e) { /* a count is a convenience */ }
+  try { const at = WROTE; S.state = await api("api/state"); S.stateAt = at; drawBar(route()); drawRail(); } catch (e) { /* a count is a convenience */ }
 }
 /* The rail beside a task's tree on a wide screen: every task, the one you are in marked. It is drawn only when the
    tasks changed, so a push does not take the scroll from under a pointer. */
@@ -1012,7 +1012,7 @@ function workHtml() {
     ${chains}${events}</details>`;
 }
 async function setAgent(agent) {
-  try { S.work = await api("/api/work/agent", { agent }); toast("The next chain uses " + agent + "."); drawTasks(); }
+  try { S.work = await api("api/work/agent", { agent }); toast("The next chain uses " + agent + "."); drawTasks(); }
   catch (e) { toast(e.message, true); render(true); }
 }
 /* The model the next chain's agent runs on, per role: plan (the first session on a task, the critic and the review)
@@ -1047,7 +1047,7 @@ function modelFields(w, item) {
 // `item` set: the choice is that task's own, and "" gives it the instance's default again.
 async function setModel(role, model, item) {
   const key = (item ? item + ":" : "") + role, who = item ? item + "'s " : "The ";
-  try { S.work = await api("/api/work/model", { role, model, item: item || null }); if (S.modelOther) S.modelOther[key] = false; toast(model ? who + role + " model is " + model + " from its next chain." : who + role + " model is " + (item ? "the instance's default." : "the runner's own.")); if (item) { S.sig = ""; render(true); } else drawTasks(); }
+  try { S.work = await api("api/work/model", { role, model, item: item || null }); if (S.modelOther) S.modelOther[key] = false; toast(model ? who + role + " model is " + model + " from its next chain." : who + role + " model is " + (item ? "the instance's default." : "the runner's own.")); if (item) { S.sig = ""; render(true); } else drawTasks(); }
   catch (e) { toast(e.message, true); render(true); }
 }
 // "Other" picked: show the text box and put the caret in it.
@@ -1055,7 +1055,7 @@ function openModelOther(role, item) { const key = (item ? item + ":" : "") + rol
 // The text box left empty: nothing is kept, and the box closes on the model that was.
 function closeModelOther(role, item) { const key = (item ? item + ":" : "") + role; if (S.modelOther) S.modelOther[key] = false; if (item) { S.sig = ""; render(true); } else drawTasks(); }
 async function setNext(item) {
-  try { S.work = await api("/api/work/pin", { item: item || null }); toast(item ? "Next goes to " + item + "." : "Next is automatic."); drawTasks(); }
+  try { S.work = await api("api/work/pin", { item: item || null }); toast(item ? "Next goes to " + item + "." : "Next is automatic."); drawTasks(); }
   catch (e) { toast(e.message, true); render(true); }
 }
 /* The work's budget and chains sit in the box beside Next and Agent, and Start work takes them from there.
@@ -1075,19 +1075,19 @@ async function workStart() {
   if (workStarting || !bud || !par || !bud.reportValidity() || !par.reportValidity()) return;
   workStarting = true;
   try {
-    S.work = await api("/api/work/start", { budget: parseInt(bud.value, 10), parallel: parseInt(par.value, 10), stop_on_limit: !!$("#stoplim")?.checked });
+    S.work = await api("api/work/start", { budget: parseInt(bud.value, 10), parallel: parseInt(par.value, 10), stop_on_limit: !!$("#stoplim")?.checked });
     S.workDraft = null; toast("Working."); collapseWork();
   } catch (e) { toast(e.message, true); }
   finally { workStarting = false; }
 }
 async function workStop() {
-  try { S.work = await api("/api/work/stop", {}); collapseWork(); }
+  try { S.work = await api("api/work/stop", {}); collapseWork(); }
   catch (e) { toast(e.message, true); }
 }
 function chainStopForm(item) {
   form(`<h3>Stop ${esc(item)}'s chain?</h3>
     <p class="muted" style="margin:0">It stops after the run it is in, and if the work is running it turns off too, so every other chain of the work ends after its run. The next session picks up the node's uncommitted work.</p>${buttons("Stop chain", true)}`,
-    async () => { S.work = await api("/api/chain/stop", { item }); toast("Told it to stop."); drawTasks(); });
+    async () => { S.work = await api("api/chain/stop", { item }); toast("Told it to stop."); drawTasks(); });
 }
 
 /* ── the task list ──────────────────────────────────────────────────────────── */
@@ -1138,7 +1138,7 @@ function sessionMessage(m, i) {
 async function drawSession(r, mine) {
   const key = r.task + "/" + r.name + "/" + r.session, view = $("#view");
   let got;
-  try { got = await api("/api/run/" + encodeURIComponent(r.name) + "?session=" + encodeURIComponent(r.session)); }
+  try { got = await api("api/run/" + encodeURIComponent(r.name) + "?session=" + encodeURIComponent(r.session)); }
   catch (e) { if (mine === RENDERS) { RUNLOG.key = ""; view.className = ""; view.dataset.run = ""; view.innerHTML = `<p class="hint">No such session: ${esc(r.session)} is not one of ${esc(r.name)}'s.</p>`; } return; }
   if (mine !== RENDERS) return;
   const fresh = RUNLOG.key !== key;
@@ -1168,7 +1168,7 @@ async function drawRun(r, mine) {
   const key = r.task + "/" + r.name, view = $("#view"), fresh = RUNLOG.key !== key || view.dataset.run !== key || !view.querySelector("#runlog");
   if (fresh) Object.assign(RUNLOG, { key, end: 0, text: "", info: null });
   let got;
-  try { got = await api("/api/run/" + encodeURIComponent(r.name) + (fresh ? "" : "?from=" + RUNLOG.end)); }
+  try { got = await api("api/run/" + encodeURIComponent(r.name) + (fresh ? "" : "?from=" + RUNLOG.end)); }
   catch (e) { if (mine === RENDERS) { RUNLOG.key = ""; view.className = ""; view.dataset.run = ""; view.innerHTML = `<p class="hint">No such run: ${esc(r.name)} is not on this machine.</p>`; } return; }
   if (mine !== RENDERS) return;
   RUNLOG.info = got;
@@ -1205,7 +1205,7 @@ document.addEventListener("submit", async ev => {
   const input = $("#runmsg-input"), text = input.value.trim();
   if (!text || !RUNLOG.info) return;
   const btn = ev.target.querySelector("button"); btn.disabled = true;
-  try { runMessages(await api("/api/run/message", { run: RUNLOG.info.name, message: text })); input.value = ""; toast("Sent: the session reads it at its next step."); }
+  try { runMessages(await api("api/run/message", { run: RUNLOG.info.name, message: text })); input.value = ""; toast("Sent: the session reads it at its next step."); }
   catch (e) { toast(e.message, true); }
   btn.disabled = false;
 });
@@ -1415,7 +1415,7 @@ async function moveTask(id, move, more) {
   S.pending.set(id, (S.pending.get(id) || 0) + 1); S.inflight++; S.moved = id;
   let state = null;
   // one request at a time, so the server applies the moves in the order they were made
-  const written = SENDING.then(() => api("/api/order", { item: id, move, ...more }));
+  const written = SENDING.then(() => api("api/order", { item: id, move, ...more }));
   SENDING = written.catch(() => {});
   try { redraw(); state = await written; }
   catch (e) { toast(e.message, true); }
@@ -1428,7 +1428,7 @@ async function moveTask(id, move, more) {
     // only the last move sent decides the list. It stays counted in flight until its refused move is read back, so a move made
     // meanwhile starts from the drawn list, and a read that began before that move does not draw over it (it is not "mine" any more)
     const current = () => mine === SENT && route().view === "tasks";   // a chats view that has loaded its own state is not overwritten
-    try { const read = LATEST || await api("/api/state"); if (current()) S.state = read; }
+    try { const read = LATEST || await api("api/state"); if (current()) S.state = read; }
     catch (e) { if (current()) S.state = BEFORE; toast("The list could not be read back and may be out of date: reload to see the order.", true); }
   }
   if (--S.inflight === 0 && S.stale) { S.stale = false; render(false); }
@@ -1828,7 +1828,7 @@ function form(html, onsubmit) {
   d.addEventListener("close", () => { d.innerHTML = ""; if (S.dirty) { S.dirty = false; render(false); } }, { once: true });
 }
 /* Attaching to what the author writes: a box gets an Attach button (a phone offers its file picker, camera and photos), and a
-   picture pasted or dropped into it is attached too. Each file goes to /api/attach, which keeps it in
+   picture pasted or dropped into it is attached too. Each file goes to api/attach, which keeps it in
    `.dfs/artefacts`, and the reference it returns is put in the text at the caret: that is how it reaches the
    node, drawn in place here, and the agent, which reads the path. */
 const ATTACH_TYPES = ".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.log,image/*";
@@ -1853,7 +1853,7 @@ function attachTo(box, chat) {
       try {
         const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => no(r.error); r.readAsDataURL(file); });
         const name = file.name && file.name !== "image.png" ? file.name : "pasted-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + "." + ((file.type.split("/")[1] || "png").replace("jpeg", "jpg"));
-        const { ref } = await api("/api/attach", { name, data });
+        const { ref } = await api("api/attach", { name, data });
         const at = box.selectionStart ?? box.value.length, before = box.value.slice(0, at), after = box.value.slice(box.selectionEnd ?? at);
         const text = (before && !/\s$/.test(before) ? " " : "") + ref + (after && !/^\s/.test(after) ? " " : "");
         box.value = before + text + after;
@@ -1942,7 +1942,7 @@ addEventListener("message", async ev => {
   const name = decodeURIComponent(new URL(frame.src).pathname.split("/").pop());
   if (m.method !== "GET" && m.method !== "POST") return reply({ ok: false, status: 0, error: "that method is not allowed" });
   try {
-    const r = await fetch("/artefact-state/" + encodeURIComponent(name), m.method === "GET" ? {} : { method: "POST", body: JSON.stringify(m.body === undefined ? {} : m.body) });
+    const r = await fetch("artefact-state/" + encodeURIComponent(name), m.method === "GET" ? {} : { method: "POST", body: JSON.stringify(m.body === undefined ? {} : m.body) });
     let data = {};
     try { data = await r.json(); } catch (e) { /* a proxy's page, not JSON */ }
     reply({ ok: r.ok, status: r.status, data, error: (data && data.error) || "" });
@@ -1953,7 +1953,7 @@ function answerForm(ts) {
   if (r && openRaisePage([r])) return;
   form(`<h3>Answer the raise</h3><div class="quote">${esc(r ? r.body : "")}</div>
     <div><label for="b">Your answer, in your own words</label><textarea id="b" name="body" required></textarea></div>${buttons("Record answer")}`,
-    async fd => wrote(await api("/api/answer", { task: S.task.id, ts, body: fd.get("body") }), "Answered."));
+    async fd => wrote(await api("api/answer", { task: S.task.id, ts, body: fd.get("body") }), "Answered."));
 }
 function correctForm(id) {
   const r = S.task.rows.find(x => x.key === id);
@@ -1966,7 +1966,7 @@ function correctForm(id) {
     ${page ? `<iframe id="answerpage" class="answerpage" src="artefacts/${esc(page.file)}" title="${esc(page.title)}" sandbox="allow-scripts"></iframe>` : ""}
     <p class="muted" id="correcthelp" style="margin:0">Your directive overrules the decision at ${esc(id)}, which then reads as refuted. Nothing is cut for you: the next session keeps, reworks or cuts ${esc(id)} and ${esc(sub)} as you say, and writes down what it did and why.</p>
     <div><label for="b">${page ? "Or in your own words, instead of the page: what the work should do instead, and why" : "What the work should do instead, and why"}</label><textarea id="b" name="body" required></textarea></div>${buttons("Send correction")}`,
-    async fd => wrote(await api("/api/correct", { task: S.task.id, node: id, body: fd.get("body") }), "Corrected; the task reopens."));
+    async fd => wrote(await api("api/correct", { task: S.task.id, node: id, body: fd.get("body") }), "Corrected; the task reopens."));
 }
 /* ── chat: basic, one agent turn at a time ─────────────────────────────────── */
 const chatOn = () => !!(S.work && S.work.enabled);
@@ -2146,7 +2146,7 @@ async function chatLoad() {
   clearTimeout(CHAT.busyT);
   const scope = CHAT.scope;
   try {
-    const st = await api("/api/chat/" + encodeURIComponent(scope));
+    const st = await api("api/chat/" + encodeURIComponent(scope));
     if (scope !== CHAT.scope) return;
     chatLost(false);
     chatDraw(st);
@@ -2167,7 +2167,7 @@ async function chatLoad() {
 // a new conversation opens with the summary; one that has begun is left as it is. `fresh` (the "Chat about the project" button)
 // has an ended project chat cleared first, so it is a new one.
 async function chatBegin(scope, fresh) {
-  try { const st = await api("/api/chat/open", fresh ? { scope, fresh: true } : { scope }); if (CHAT.scope === scope && $("#chat").open) chatDraw(st); } catch (e) { /* the log shows what there is */ }
+  try { const st = await api("api/chat/open", fresh ? { scope, fresh: true } : { scope }); if (CHAT.scope === scope && $("#chat").open) chatDraw(st); } catch (e) { /* the log shows what there is */ }
   chatLoad();
 }
 function chatOpen(scope, fresh) {
@@ -2187,7 +2187,7 @@ async function chatTitleSave() {
   const box = $("#chat-titlebox"), scope = CHAT.scope, title = box.value.replace(/\s+/g, " ").trim();
   box.value = title;
   if (!scope || title === (CHAT.title || "")) return;
-  try { const st = await api("/api/chat/title", { scope, title }); if (scope === CHAT.scope) { CHAT.title = st.title; box.value = st.title; } toast(st.title ? "Title saved." : "Title removed."); }
+  try { const st = await api("api/chat/title", { scope, title }); if (scope === CHAT.scope) { CHAT.title = st.title; box.value = st.title; } toast(st.title ? "Title saved." : "Title removed."); }
   catch (e) { toast(e.message, true); if (scope === CHAT.scope) box.value = CHAT.title || ""; }
 }
 $("#chat-titlebox").addEventListener("keydown", ev => { if (ev.key === "Enter" && !imeEnter(ev)) { ev.preventDefault(); ev.target.blur(); } });
@@ -2201,7 +2201,7 @@ $("#chat-form").addEventListener("submit", async ev => {
   if (!message || !CHAT.scope) return;
   if ($("#chat-send").disabled) { toast("Waiting for the answer. Send again once it has arrived."); return; }
   $("#chat-send").disabled = true; CHAT.follow = true;
-  try { const st = await api("/api/chat/send", { scope: CHAT.scope, message }); chatDraw(st); chatButtons(st);
+  try { const st = await api("api/chat/send", { scope: CHAT.scope, message }); chatDraw(st); chatButtons(st);
     // what was typed while the request was in flight stays; only the sent text is cleared
     if (input.value.trim() === message) { input.value = ""; chatGrow(); chatDraft(CHAT.scope, ""); }
     recallEnd();
@@ -2219,7 +2219,7 @@ $("#chat-form").addEventListener("submit", async ev => {
 $("#chat-stop").addEventListener("click", async () => {
   if (!CHAT.scope) return;
   $("#chat-stop").disabled = true;
-  try { chatDraw(await api("/api/chat/interrupt", { scope: CHAT.scope })); chatLoad(); }
+  try { chatDraw(await api("api/chat/interrupt", { scope: CHAT.scope })); chatLoad(); }
   catch (e) { toast(e.message, true); }
   finally { $("#chat-stop").disabled = false; }
 });
@@ -2283,8 +2283,8 @@ function syncColour(state) {
 // The installed app's icon (`.dfs/icon`): the links carry its version, so a new one is fetched.
 function paintIcon() {
   const q = ICON ? "?v=" + ICON : "";
-  $('link[rel="apple-touch-icon"]').setAttribute("href", "/apple-touch-icon.png" + q);
-  $('link[rel="manifest"]').setAttribute("href", "/manifest.json" + q);
+  $('link[rel="apple-touch-icon"]').setAttribute("href", "apple-touch-icon.png" + q);
+  $('link[rel="manifest"]').setAttribute("href", "manifest.json" + q);
 }
 // A picture as a square 1024 px png in base64, cut from its centre: a home screen wants a square png.
 async function squarePng(file) {
@@ -2321,26 +2321,26 @@ function renameForm() {
     <p class="muted" style="margin:0">The icon the app has on a home screen. A picture is cut square from its centre. Kept in <code>.dfs/icon</code>. An app already installed may keep its old icon until it is added again.</p>
     <p class="muted" style="margin:0">Marks the top of this page, the browser's bar and the installed app, so projects are not mistaken for one another. Kept in <code>.dfs/theme</code>. The backgrounds colour the page itself, one for each of light and dark mode, and the light/dark switch picks between them; kept in <code>.dfs/background</code>.</p>${buttons("Save")}`,
     async fd => {
-      const res = await api("/api/title", { title: fd.get("title") }); PROJECT = res.title;
+      const res = await api("api/title", { title: fd.get("title") }); PROJECT = res.title;
       const auto = fd.get("auto") === "on", want = auto ? "" : fd.get("colour");
-      if (auto ? CHOSEN : (!CHOSEN || want !== COLOUR)) { const c = await api("/api/theme", { colour: want }); CHOSEN = c.chosen; }
+      if (auto ? CHOSEN : (!CHOSEN || want !== COLOUR)) { const c = await api("api/theme", { colour: want }); CHOSEN = c.chosen; }
       const want_bg = {};
       for (const m of ["light", "dark"]) { const bg = fd.get("plain-" + m) === "on" ? "" : fd.get(m); if (bg !== BACKGROUND[m]) want_bg[m] = bg; }
-      if (Object.keys(want_bg).length) { const b = await api("/api/background", want_bg); BACKGROUND = b.background; PALETTES = b.palettes; paintBackground(); }
+      if (Object.keys(want_bg).length) { const b = await api("api/background", want_bg); BACKGROUND = b.background; PALETTES = b.palettes; paintBackground(); }
       for (const m of ["light", "dark"]) {
         const pic = fd.get("picture-" + m), drop = fd.get("no-picture-" + m) === "on" && IMAGE[m];
         if (!(pic && pic.size || drop)) continue;
         if (pic && pic.size > 8 * 1024 * 1024) throw new Error("A background picture is 8 MB or smaller.");
         const b64 = drop && !(pic && pic.size) ? "" : await new Promise((ok, no) => { const r = new FileReader();
           r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => no(new Error("Could not read that file.")); r.readAsDataURL(pic); });
-        IMAGE = (await api("/api/background-image", { image: b64, mode: m })).background_image; paintBackground();
+        IMAGE = (await api("api/background-image", { image: b64, mode: m })).background_image; paintBackground();
       }
       const ic = fd.get("icon"), dropIcon = fd.get("no-icon") === "on" && ICON;
       if (ic && ic.size || dropIcon) {
         if (ic && ic.size > 8 * 1024 * 1024) throw new Error("An icon picture is 8 MB or smaller.");
-        ICON = (await api("/api/icon", { image: ic && ic.size ? await squarePng(ic) : "" })).icon; paintIcon();
+        ICON = (await api("api/icon", { image: ic && ic.size ? await squarePng(ic) : "" })).icon; paintIcon();
       }
-      const st = await api("/api/state"); COLOUR = st.colour; paintColour();
+      const st = await api("api/state"); COLOUR = st.colour; paintColour();
       toast("Saved."); S.sig = ""; await render(true); });
   $("#pc").addEventListener("input", () => { $("#pa").checked = false; });
   $("#pk").addEventListener("change", () => { $("#pk-off").disabled = false; $("#pk-off").checked = false; });
@@ -2383,29 +2383,29 @@ function accountForm() {
     if ($("#acct-code", box)) $("#acct-code", box).value = kept;
     const on = (id, f) => { const el = $("#" + id, box); if (el) el.addEventListener("click", async () => {
       el.disabled = true; try { draw(await f()); } catch (e) { toast(e.message, true); el.disabled = false; } }); };
-    on("acct-start", () => api("/api/login/start", {}));
-    on("acct-cancel", () => api("/api/login/cancel", {}));
-    on("acct-send", () => api("/api/login/code", { code: $("#acct-code", box).value }));
+    on("acct-start", () => api("api/login/start", {}));
+    on("acct-cancel", () => api("api/login/cancel", {}));
+    on("acct-send", () => api("api/login/code", { code: $("#acct-code", box).value }));
     const c = $("#acct-code", box);
     if (c) c.addEventListener("keydown", ev => { if (ev.key === "Enter" && !imeEnter(ev)) { ev.preventDefault(); $("#acct-send", box).click(); } });
     if (busy || st.phase === "waiting") poll();
   };
-  const poll = () => { clearTimeout(ACCT_T); ACCT_T = setTimeout(async () => { try { draw(await api("/api/login")); } catch (e) { toast(e.message, true); } }, 1000); };
-  api("/api/login/check", {}).then(draw, e => { box.innerHTML = `<p class="warn" style="margin:0">${esc(e.message)}</p>`; });
+  const poll = () => { clearTimeout(ACCT_T); ACCT_T = setTimeout(async () => { try { draw(await api("api/login")); } catch (e) { toast(e.message, true); } }, 1000); };
+  api("api/login/check", {}).then(draw, e => { box.innerHTML = `<p class="warn" style="margin:0">${esc(e.message)}</p>`; });
 }
 function newTaskForm() {
   form(`<h3>Add a task</h3>
     <div><label for="nn">Name</label>${line("nn", "name", "", ' placeholder="A few words"')}</div>
     <div><label for="ng">Goal, in your own words: what done looks like, and why</label><textarea id="ng" name="goal"></textarea></div>
     <div><label><input type="checkbox" id="ndr" name="draft"> Draft: the work passes it over until you mark it ready; pin it or run it to work it now</label></div>${buttons("Add task")}`,
-    async fd => { const res = await api("/api/new", { name: fd.get("name"), goal: fd.get("goal"), draft: fd.get("draft") === "on" }); toast("Added " + res.added + "."); S.sig = ""; await render(true); });
+    async fd => { const res = await api("api/new", { name: fd.get("name"), goal: fd.get("goal"), draft: fd.get("draft") === "on" }); toast("Added " + res.added + "."); S.sig = ""; await render(true); });
 }
 function editTaskForm() {
   const t = S.task;
   form(`<h3>Edit ${esc(t.id)}</h3>
     <div><label for="en">Name</label>${line("en", "name", t.name)}</div>
     <div><label for="eg">Goal, in your own words: what done looks like, and why</label><textarea id="eg" name="goal" required>${esc(t.goal_text)}</textarea></div>${buttons("Save")}`,
-    async fd => wrote(await api("/api/edit_task", { task: t.id, name: fd.get("name"), goal: fd.get("goal") }), "Saved."));
+    async fd => wrote(await api("api/edit_task", { task: t.id, name: fd.get("name"), goal: fd.get("goal") }), "Saved."));
 }
 function editNodeForm(id) {
   const r = S.task.rows.find(x => x.key === id);
@@ -2413,7 +2413,7 @@ function editNodeForm(id) {
   form(`<h3>Edit ${esc(id)}</h3>
     <div><label for="et">Title</label>${line("et", "title", r.title)}</div>
     <div><label for="ea">Approach: what to do, where, and the check (one paragraph; line breaks become spaces)</label><textarea id="ea" name="approach">${esc(r.approach)}</textarea></div>${buttons("Save")}`,
-    async fd => wrote(await api("/api/edit_node", { task: S.task.id, node: id, title: fd.get("title"), approach: fd.get("approach") }), "Saved."));
+    async fd => wrote(await api("api/edit_node", { task: S.task.id, node: id, title: fd.get("title"), approach: fd.get("approach") }), "Saved."));
 }
 function deleteTaskForm() {
   const t = S.task;
@@ -2421,7 +2421,7 @@ function deleteTaskForm() {
     <p class="muted" style="margin:0">${inline(t.goal)}</p>
     <p class="muted" style="margin:0">It leaves the list and the order. Its files are kept under <code>.dfs/archive/deleted/</code>, so moving them back restores it; its number is not used again.</p>${buttons("Delete task")}`,
     async () => {
-      const res = await api("/api/delete_task", { task: t.id });
+      const res = await api("api/delete_task", { task: t.id });
       toast("Deleted " + res.deleted + "."); S.task = null; S.sig = ""; go(""); await render(true); });
 }
 function archiveTaskForm(id) {
@@ -2430,7 +2430,7 @@ function archiveTaskForm(id) {
     <p class="muted" style="margin:0">${inline(it.goal)}</p>
     <p class="muted" style="margin:0">It is done, reviewed and on ${esc(it.base)}. It leaves the list and the order. Its files are kept under <code>.dfs/archive/archived/</code>, so moving them back restores it; its number is not used again.</p>${buttons("Archive")}`,
     async () => {
-      const res = await api("/api/archive_task", { task: id });
+      const res = await api("api/archive_task", { task: id });
       toast("Archived " + res.archived + "."); S.sig = ""; await render(true); });
 }
 function deleteNodeForm(id) {
@@ -2439,7 +2439,7 @@ function deleteNodeForm(id) {
   form(`<h3>Delete ${esc(id)}?</h3>
     <p class="warn">${under.length ? `This also deletes the ${under.length} node${under.length === 1 ? "" : "s"} under it: ${under.map(esc).join(", ")}.` : "Nothing is under it."}</p>
     <p class="muted" style="margin:0">Whatever its status. The task's log keeps what was cut; the node numbers are not used again.</p>${buttons("Delete")}`,
-    async () => { const res = await api("/api/delete_node", { task: S.task.id, node: id }); await wrote(res, "Deleted " + res.deleted.join(", ") + "."); go(`t/${S.task.id}`, true); });
+    async () => { const res = await api("api/delete_node", { task: S.task.id, node: id }); await wrote(res, "Deleted " + res.deleted.join(", ") + "."); go(`t/${S.task.id}`, true); });
 }
 function addForm(parent) {
   const p = parent && S.task.rows.find(x => x.key === parent);
@@ -2448,7 +2448,7 @@ function addForm(parent) {
     ${dead ? `<p class="warn">${esc(parent)} is ${esc(p.status)}, so a node under it is pruned too.</p>` : ""}
     <div><label for="t">Title</label>${line("t", "title", "")}</div>
     <div><label for="a">Approach, optional: what to do, where, and the check</label><textarea id="a" name="approach"></textarea></div>${buttons("Add")}`,
-    async fd => { const res = await api("/api/add", { task: S.task.id, parent: parent || null, title: fd.get("title"), approach: fd.get("approach") }); if (parent && S.folded[S.task.id]) S.folded[S.task.id].delete(parent); await wrote(res, "Added " + res.added + "."); });
+    async fd => { const res = await api("api/add", { task: S.task.id, parent: parent || null, title: fd.get("title"), approach: fd.get("approach") }); if (parent && S.folded[S.task.id]) S.folded[S.task.id].delete(parent); await wrote(res, "Added " + res.added + "."); });
 }
 /* An assumption's evidence in the Accept dialog: its first lines as the node holds them ("for: ..." / "against: ...") and
    what is left on the node sheet, so the author weighs the test against what was seen without opening each node. */
@@ -2467,7 +2467,7 @@ function acceptForm() {
     ${S.task.notes.length ? `<p class="warn">What the ${S.task.notes.every(n => n.kind === "review") ? "reviewer said" : "reviewer and critic said"}, the newest first:</p>
       <div class="quote" tabindex="0">${S.task.notes.map(n => `<b>${esc(n.heading)}</b>\n${esc(n.body)}`).join("\n\n")}</div>` : ""}
     ${buttons("Accept")}`,
-    async () => wrote(await api("/api/accept", { task: S.task.id }), "Accepted."));
+    async () => wrote(await api("api/accept", { task: S.task.id }), "Accepted."));
 }
 
 /* ── events ─────────────────────────────────────────────────────────────────── */
@@ -2545,16 +2545,16 @@ document.addEventListener("click", e => {
     // from the project's dialog: its close (which empties the dialog) runs before this one opens
     account: () => { const f = $("#form"); if (!f.open) return accountForm(); f.addEventListener("close", () => setTimeout(accountForm), { once: true }); f.close(); }, edittask: editTaskForm, deletetask: deleteTaskForm, archive: () => archiveTaskForm(d.id), deletenode: () => deleteNodeForm(d.id), editnode: () => editNodeForm(d.id),
     chat: () => chatOpen(d.scope, !!d.fresh), chattop: chatTop, chatcopy: () => chatCopy(+d.i), chatpick: () => chatPick(d.label, !!d.multi), chatbottom: () => $("#chat-log").scrollTo({ top: $("#chat-log").scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), chatclose: () => $("#chat").close(), chatlist: toChats,
-    chatnew: async () => { try { const st = await api("/api/chat/new", { task: d.task }); chatOpen(st.scope); } catch (e) { toast(e.message, true); } },
-    chatend: async () => { try { CHAT.last = ""; await api("/api/chat/end", { scope: CHAT.scope }); if ($("#chat").open) { $("#chat").close(); if (route().view === "chats") render(true); } toast("Chat archived."); } catch (e) { toast(e.message, true); } },
-    chatunarchive: async () => { try { const st = await api("/api/chat/unarchive", { scope: CHAT.scope }); chatDraw(st); if (route().view === "chats") render(true); toast("Chat unarchived."); } catch (e) { toast(e.message, true); } },
-    chatclear: async () => { try { CHAT.last = ""; chatDraft(CHAT.scope, ""); $("#chat-input").value = ""; chatGrow(); keepScroll(chatKey()); chatDraw(await api("/api/chat/clear", { scope: CHAT.scope })); chatBegin(CHAT.scope); } catch (e) { toast(e.message, true); } },
+    chatnew: async () => { try { const st = await api("api/chat/new", { task: d.task }); chatOpen(st.scope); } catch (e) { toast(e.message, true); } },
+    chatend: async () => { try { CHAT.last = ""; await api("api/chat/end", { scope: CHAT.scope }); if ($("#chat").open) { $("#chat").close(); if (route().view === "chats") render(true); } toast("Chat archived."); } catch (e) { toast(e.message, true); } },
+    chatunarchive: async () => { try { const st = await api("api/chat/unarchive", { scope: CHAT.scope }); chatDraw(st); if (route().view === "chats") render(true); toast("Chat unarchived."); } catch (e) { toast(e.message, true); } },
+    chatclear: async () => { try { CHAT.last = ""; chatDraft(CHAT.scope, ""); $("#chat-input").value = ""; chatGrow(); keepScroll(chatKey()); chatDraw(await api("api/chat/clear", { scope: CHAT.scope })); chatBegin(CHAT.scope); } catch (e) { toast(e.message, true); } },
     add: () => addForm(d.parent), accept: acceptForm,
     workstart: workStart, workstop: workStop,
     chainstop: () => chainStopForm(d.item),
-    draft: async () => { try { const on = d.draft === "1"; wrote(await api("/api/draft", { task: S.task.id, draft: on }), on ? S.task.id + " is a draft: the work passes it over." : S.task.id + " is ready: the work takes it in its turn."); } catch (e) { toast(e.message, true); } },
-    openpr: async () => { if (!confirm("Push dfs/" + S.task.id + " and open its pull request with gh?")) return; try { wrote(await api("/api/open_pr", { task: S.task.id }), "Opened the pull request for " + S.task.id + "."); } catch (e) { toast(e.message, true); } },
-    workhere: async () => { try { S.work = await api("/api/work/pin", { item: d.item }); toast(S.work.pinned ? "The work goes to " + d.item + " next." : "Next is automatic."); S.sig = ""; render(true); } catch (e) { toast(e.message, true); } },
+    draft: async () => { try { const on = d.draft === "1"; wrote(await api("api/draft", { task: S.task.id, draft: on }), on ? S.task.id + " is a draft: the work passes it over." : S.task.id + " is ready: the work takes it in its turn."); } catch (e) { toast(e.message, true); } },
+    openpr: async () => { if (!confirm("Push dfs/" + S.task.id + " and open its pull request with gh?")) return; try { wrote(await api("api/open_pr", { task: S.task.id }), "Opened the pull request for " + S.task.id + "."); } catch (e) { toast(e.message, true); } },
+    workhere: async () => { try { S.work = await api("api/work/pin", { item: d.item }); toast(S.work.pinned ? "The work goes to " + d.item + " next." : "Next is automatic."); S.sig = ""; render(true); } catch (e) { toast(e.message, true); } },
   }[d.act] || (() => {}))();
 });
 // The bar's All and Reorder set how the list is drawn; from another screen they take you to it.
@@ -2750,7 +2750,7 @@ function listen() {
   // A page that shows "Could not load" has nothing to be caught up from: its reads were lost, or only some landed at the
   // number now held. `since=0` is behind every number the server holds, so the stream is told at once and the page reads again.
   const failed = !!$("#view .wait[role=alert]");
-  const es = EVENTS = new EventSource("/api/events" + (failed ? "?since=0" : READ_AT < Infinity ? "?since=" + READ_AT : ""));
+  const es = EVENTS = new EventSource("api/events" + (failed ? "?since=0" : READ_AT < Infinity ? "?since=" + READ_AT : ""));
   es.addEventListener("change", e => {
     let tasks = null; try { tasks = JSON.parse(e.data).tasks; } catch (x) { /* not said: reread all */ }
     pushed = tasks && pushed ? new Set([...pushed, ...tasks]) : null;
@@ -2766,7 +2766,7 @@ function listen() {
   es.onopen = () => { $("#live").hidden = true; };
   es.onerror = () => { $("#live").hidden = false; };     // the browser reconnects by itself
 }
-if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 const NO_INSTALL = "Chrome on Android installs this page only over https (or on localhost), and this address is plain http. The https routes are in `python3 scripts/web.py --help`.";
 if (!isSecureContext && /Android/.test(navigator.userAgent) && !sessionStorage.getItem("noInstall")) {
   sessionStorage.setItem("noInstall", "1"); toast(NO_INSTALL, true);

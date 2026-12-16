@@ -107,7 +107,8 @@
   // from a file (the artefact check) there is no server and the form only says so. Send
   // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
   (function () {
-    var API = /^https?:$/.test(location.protocol) ? '/artefact-state/' + location.pathname.split('/').pop() : '';
+    // Relative to this page (served at artefacts/<name>), so the roadmap may be mounted under a prefix by another app.
+    var API = /^https?:$/.test(location.protocol) ? '../artefact-state/' + location.pathname.split('/').pop() : '';
     // The web page serves this one sandboxed, so the browser sends its own fetches with no login, and a reverse proxy that
     // wants one refuses them. Framed by the web page, then, ask it to make the request: it is same-origin and has the login
     // (it answers "state-ping" at once, and a "state" with the reply). Opened alone, or under a page that does not answer, fetch.

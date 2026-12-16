@@ -471,6 +471,25 @@ class Web(unittest.TestCase):
         return self.call(method, "/artefact-state/" + page, None if body is None else json.dumps(body),
                          ctype="text/plain", headers=headers)
 
+    def test_an_answer_page_reaches_its_state_by_an_address_relative_to_itself(self):
+        # The template builds `'../artefact-state/' + <its file name>`; a page made when it said `'/artefact-state/'` is
+        # served saying the relative one. Both resolve to the sibling route under any prefix.
+        from urllib.parse import urljoin
+        template = (HERE.parent / "templates" / "_TEMPLATE_ANSWER.html").read_text()
+        self.assertIn("'../artefact-state/' + location.pathname", template)
+        self.assertNotIn("'/artefact-state/'", template)
+        d = self.root / ".dfs" / "artefacts"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "old.html").write_text("<script>var API = ok ? '/artefact-state/' + location.pathname.split('/').pop() : '';</script>")
+        (d / "new.html").write_text("<script>var API = ok ? " + "'../artefact-state/' + location.pathname.split('/').pop() : '';</script>")
+        for name in ("old.html", "new.html"):
+            page = self.call("GET", "/artefacts/" + name)[1].decode()
+            self.assertIn("'../artefact-state/' + location.pathname", page, name)
+            self.assertNotIn("'/artefact-state/'", page, name)
+        for prefix in ("/", "/dfs/"):
+            self.assertEqual(urljoin(prefix + "artefacts/old.html", "../artefact-state/old.html"), prefix + "artefact-state/old.html")
+        self.assertEqual(self.page_call("GET", "old.html")[0], 200)
+
     def test_a_page_may_reach_only_its_own_state_and_is_served_with_the_right_to(self):
         self.put_artefact()
         csp = self.call("GET", "/artefacts/0a1b2c.html")[2].getheader("Content-Security-Policy")
@@ -839,7 +858,7 @@ class Web(unittest.TestCase):
         self.assertIn('data-act="chat" data-scope="project" data-fresh="1">Chat about the project', src)
         self.assertEqual(src.count('data-fresh="1"'), 1)
         self.assertIn("chat: () => chatOpen(d.scope, !!d.fresh)", src)
-        self.assertIn('api("/api/chat/open", fresh ? { scope, fresh: true } : { scope })', src)
+        self.assertIn('api("api/chat/open", fresh ? { scope, fresh: true } : { scope })', src)
         self.assertIn('chats().open(need(body, "scope", "a scope"), fresh=bool(body.get("fresh")))', (HERE / "web.py").read_text())
 
     def test_an_answered_message_from_the_viewer_frame_returns_to_the_task(self):
@@ -1278,7 +1297,7 @@ const api = async (p, b) => { calls.push([p, b]); await new Promise(r => setTime
 """ + body + """
 (async () => {
   await Promise.all([workStart(), workStart()]);
-  out.push(["starts", calls.filter(c => c[0] === "/api/work/start").length, calls[0][1].budget, calls[0][1].parallel]);
+  out.push(["starts", calls.filter(c => c[0] === "api/work/start").length, calls[0][1].budget, calls[0][1].parallel]);
   out.push(["after start", S.workOpen, draws, toasts.length]);
   S.workOpen = true; toasts.length = 0; draws = 0;
   await workStop();
@@ -1617,8 +1636,8 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual(self.call("GET", "/api/state")[1]["icon"], "")
         self.assertIn("ICON = \"\"", self.call("GET", "/")[1].decode())
         manifest = self.call("GET", "/manifest.json")[1]
-        self.assertEqual(sorted({i["src"] for i in manifest["icons"]}), ["/icon-1024.png", "/icon-192.png", "/icon-512.png",
-                                                                        "/icon-maskable-1024.png", "/icon-maskable-512.png"])
+        self.assertEqual(sorted({i["src"] for i in manifest["icons"]}), ["icon-1024.png", "icon-192.png", "icon-512.png",
+                                                                        "icon-maskable-1024.png", "icon-maskable-512.png"])
         status, body, _ = send(png)
         ver = body["icon"]
         self.assertEqual((status, bool(ver)), (200, True))
@@ -1627,13 +1646,13 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
             self.assertEqual((status, raw, r.getheader("Content-Type"), r.getheader("Cache-Control")), (200, png, "image/png", "no-cache"), p)
         self.assertEqual(self.call("GET", "/icon?v=" + ver)[1], png)
         icons = self.call("GET", "/manifest.json")[1]["icons"]
-        self.assertEqual({(i["src"], i["type"]) for i in icons}, {("/icon?v=" + ver, "image/png")})
+        self.assertEqual({(i["src"], i["type"]) for i in icons}, {("icon?v=" + ver, "image/png")})
         self.assertTrue({"192x192", "512x512"} <= {i["sizes"] for i in icons}, "Chromium installs only with a 192 and a 512 icon")
         self.assertTrue(any(i.get("purpose") == "maskable" for i in icons), "a custom icon is offered as maskable, or Android puts a white ring round it")
         self.assertEqual(self.call("GET", "/api/state")[1]["icon"], ver)
         page = self.call("GET", "/")[1].decode()
         self.assertIn("ICON = " + json.dumps(ver), page)
-        self.assertIn('href="/apple-touch-icon.png?v=' + ver + '"', page)
+        self.assertIn('href="apple-touch-icon.png?v=' + ver + '"', page)
         self.assertEqual(send(gif)[1]["icon"] != ver, True)
         self.assertEqual(self.call("GET", "/icon-512.png")[2].getheader("Content-Type"), "image/gif")
         for bad in (dict(), dict(image=5), dict(image="not base64!"), dict(image=base64.b64encode(b"text").decode()),
@@ -1708,7 +1727,7 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual((status, r.getheader("Content-Type")), (200, "text/html; charset=utf-8"))
         self.assertIn(b"Design system", page)
         index = self.call("GET", "/")[1]
-        self.assertIn(b'href="/design.css"', index)
+        self.assertIn(b'href="design.css"', index)
         # one set of names: the page and the system agree on the meanings' tokens
         for old in (b"var(--red", b"var(--yellow", b"var(--blue"):
             self.assertNotIn(old, index)
@@ -1736,13 +1755,13 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
 
     def test_it_is_installable_a_manifest_icons_and_a_worker(self):
         status, m, _ = self.call("GET", "/manifest.json")
-        self.assertEqual((status, m["display"], m["start_url"], m["scope"]), (200, "standalone", "/", "/"))
+        self.assertEqual((status, m["display"], m["start_url"], m["scope"]), (200, "standalone", ".", "."))
         sizes = {i["sizes"]: i for i in m["icons"]}
         self.assertIn("192x192", sizes)
         self.assertIn("512x512", sizes)
         self.assertTrue(any(i.get("purpose") == "maskable" for i in m["icons"]))
         for i in m["icons"]:
-            status, raw, r = self.call("GET", i["src"])
+            status, raw, r = self.call("GET", "/" + i["src"])
             self.assertEqual((status, r.getheader("Content-Type")), (200, "image/png"), i["src"])
             self.assertTrue(raw.startswith(b"\x89PNG"))
             w, h = int.from_bytes(raw[16:20], "big"), int.from_bytes(raw[20:24], "big")
@@ -1769,6 +1788,113 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         paint = paint[:paint.index("\n}\n")]
         self.assertNotIn("crossorigin", paint, "painting a new icon leaves the manifest link's crossorigin alone")
         self.assertNotIn("removeAttribute", paint)
+
+    def test_no_link_the_page_makes_starts_at_the_root(self):
+        # Another app may serve this one under a prefix (/dfs/); a path from the root would ask that app, not this one.
+        # The pattern knows only these call forms (href/src attributes, url(), api, fetch, EventSource, register,
+        # setAttribute("href")): a root path built by joining strings elsewhere is not caught, so a new way to make a link
+        # needs its form added here.
+        root_path = re.compile(r"""(?:\b(?:href|src)=\\?["']|\burl\(["']?|\b(?:api|fetch|EventSource|register|setAttribute\("href",)\(?\s*[\\"'`])/(?!/)""")
+        for name in ("index.html", "design.html", "sw.js"):
+            text = (HERE / "web" / name).read_text()
+            lines = [l.strip()[:90] for l in text.splitlines() if root_path.search(l) and not l.lstrip().startswith(("//", "*", "/*"))]
+            self.assertEqual(lines, [], name + " has a link from the root")
+        m = self.call("GET", "/manifest.json")[1]
+        for value in [m["id"], m["start_url"], m["scope"]] + [i["src"] for i in m["icons"]]:
+            self.assertFalse(value.startswith("/"), "the manifest's %r is from the root" % value)
+
+    def mount(self, keep_host=False):
+        """A reverse proxy that mounts this server under /dfs/ and strips the prefix, as another app would. It
+        sends the upstream's own Host (nginx's default) unless `keep_host`, when it passes the browser's on
+        (`proxy_set_header Host $host`). Returns `through(url, method, body, headers)` -> (status, bytes)."""
+        import http.server
+        import socketserver
+        upstream = self.port
+
+        class Proxy(http.server.BaseHTTPRequestHandler):
+            def forward(self):
+                if not self.path.startswith("/dfs/"):
+                    self.send_error(404)        # what the outer app answers for anything outside the mount
+                    return
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else None
+                headers = {k: v for k, v in self.headers.items() if k.lower() in ("origin", "content-type")}
+                headers["Host"] = self.headers["Host"] if keep_host else "127.0.0.1:%d" % upstream
+                conn = http.client.HTTPConnection("127.0.0.1", upstream, timeout=10)
+                conn.request(self.command, self.path[len("/dfs"):], body, headers)
+                r = conn.getresponse()
+                raw = r.read()
+                self.send_response(r.status)
+                self.send_header("Content-Type", r.getheader("Content-Type") or "text/plain")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            do_GET = do_POST = forward
+
+            def log_message(self, *a):
+                pass
+
+        proxy = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Proxy)
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        self.addCleanup(proxy.server_close)
+        self.addCleanup(proxy.shutdown)
+
+        def through(url, method="GET", body=None, headers=None):
+            conn = http.client.HTTPConnection("127.0.0.1", proxy.server_address[1], timeout=10)
+            conn.request(method, url, body, headers or {})
+            r = conn.getresponse()
+            return r.status, r.read()
+        return through
+
+    def test_a_write_through_a_mounting_proxy_needs_the_proxy_to_pass_the_outer_host_on(self):
+        # A browser on the outer app sends `Origin: http://outer.example` and a Host of the same. This server accepts a
+        # write only when the two agree, so a proxy that swaps the Host for the upstream's makes every write 403.
+        outer = {"Origin": "http://outer.example", "Host": "outer.example", "Content-Type": "application/json"}
+        d = self.root / ".dfs" / "artefacts"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "ask.html").write_text("<p>a page</p>")
+        writes = (("/dfs/api/title", json.dumps(dict(title="Outer"))),
+                  ("/dfs/artefact-state/ask.html", json.dumps(dict(state=dict(option="a")))))
+
+        def title():
+            return (self.root / ".dfs" / "title").read_text().strip() if (self.root / ".dfs" / "title").exists() else None
+        swapped = self.mount()
+        for url, body in writes:
+            self.assertEqual(swapped(url, "POST", body, outer)[0], 403, "an upstream Host does not match the outer Origin: " + url)
+        self.assertIsNone(title(), "a refused write changes nothing")
+        kept = self.mount(keep_host=True)
+        self.assertEqual(kept(*writes[0][:1], "POST", writes[0][1], outer)[0], 421, "the outer name is not allowed until it is named")
+        dfs_web.ALLOW_HOSTS.add("outer.example")
+        for url, body in writes:
+            self.assertEqual(kept(url, "POST", body, outer)[0], 200, url)
+        self.assertEqual(title(), "Outer")
+        self.assertEqual(self.page_call("GET", "ask.html")[1]["state"], dict(option="a"))
+        evil = dict(outer, Origin="http://evil.example")
+        self.assertEqual(kept("/dfs/api/title", "POST", writes[0][1], evil)[0], 403, "another site is still refused")
+
+    def test_the_page_works_behind_a_proxy_that_mounts_it_under_a_prefix(self):
+        from urllib.parse import urljoin
+        through = self.mount()
+
+        page_url = "/dfs/"
+        status, raw = through(page_url)
+        self.assertEqual(status, 200)
+        page = raw.decode()
+        links = re.findall(r'<link [^>]*href="([^"]+)"', page)
+        self.assertTrue({"design.css", "manifest.json"} <= {l.split("?")[0] for l in links}, links)
+        for link in links:
+            if not link.startswith("data:"):
+                self.assertEqual(through(urljoin(page_url, link))[0], 200, link)
+        for path in ("api/state", "api/work", "sw.js", "design"):
+            self.assertEqual(through(urljoin(page_url, path))[0], 200, path)
+        self.assertEqual(through("/api/state")[0], 404, "a root path is the outer app's, so the page must not use one")
+        manifest_url = urljoin(page_url, "manifest.json")
+        m = json.loads(through(manifest_url)[1])
+        self.assertEqual(urljoin(manifest_url, m["start_url"]), page_url)
+        self.assertEqual(urljoin(manifest_url, m["scope"]), page_url)
+        for icon in m["icons"]:
+            self.assertEqual(through(urljoin(manifest_url, icon["src"]))[0], 200, icon["src"])
 
     def task(self):
         return self.call("GET", "/api/task/W1")[1]
