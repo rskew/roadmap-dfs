@@ -294,6 +294,9 @@ class Flows(unittest.TestCase):
     def test_a_chat_is_titled_in_its_header_and_found_by_the_title_in_the_list(self):
         self.flow("chat_title")
 
+    def test_a_question_the_agent_asked_through_its_tool_is_drawn_as_a_card_with_its_options(self):
+        self.flow("chat_question")
+
     def test_each_chat_message_has_a_copy_button_that_puts_its_text_on_the_clipboard(self):
         self.flow("chat_copy")
 

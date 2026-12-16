@@ -638,6 +638,28 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // A question the agent asked through its own question tool comes with the message as `question`: the page draws it under the
+  // message's words, with its header and each option's label and description, and a question with no words of its own still shows.
+  async chat_question(b) {
+    const { ctx, page, errors } = await open(b, { viewport: { width: 360, height: 520 }, hasTouch: true });
+    const question = [{ text: "Which database should the app use?", header: "Database", multi: false,
+                        options: [{ label: "SQLite", description: "One file, no server." }, { label: "Postgres", description: "" }] }];
+    const state = { messages: [{ role: "you", text: "set up storage" }, { role: "agent", text: "I need one choice.", question }, { role: "agent", text: "", question: [{ text: "Sure?", header: "", multi: true, options: [] }] }],
+                    busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "" };
+    await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
+    await task(page, "W9");
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg").length === 3);
+    same(await page.$$eval("#chat-log .ask", e => e.length), 2, "each question is a card on the page");
+    same(await page.$eval("#chat-log .msg.agent .ask .ask-text", e => e.textContent), "Which database should the app use?", "the card says the question");
+    same(await page.$$eval("#chat-log .msg.agent .ask li strong", e => e.map(x => x.textContent)), ["SQLite", "Postgres"], "the card lists the options");
+    assert(/One file, no server\./.test(await page.$eval("#chat-log .msg.agent .ask li", e => e.textContent)), "an option's description is shown with it");
+    assert(/Database/.test(await page.$eval("#chat-log .msg.agent .ask", e => e.textContent)), "the question's header is shown");
+    assert(/More than one/.test(await page.$$eval("#chat-log .ask", e => e[e.length - 1].textContent)), "a question that takes several answers says so");
+    same(errors.length, 0, "no page errors");
+    await ctx.close();
+  },
+
   // Each chat message has a Copy button that puts that message's own text on the clipboard: an agent's reply as the markdown
   // it wrote, not as drawn. Where the page has no `navigator.clipboard` (plain http on a LAN) a selected box and execCommand do it.
   async chat_copy(b) {

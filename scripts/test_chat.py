@@ -2248,5 +2248,19 @@ class QuestionTool(unittest.TestCase):
         self.assertEqual([m["role"] for m in got if m["role"] == "you"], ["you"], "the tool's result is not something the author said")
 
 
+    def test_claude_writes_the_words_and_the_call_as_two_lines_of_one_message_and_they_stay_one_message(self):
+        ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No", "description": "Wait."}]}]}
+        self.write("q2",
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "One thing."}]}},
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "assistant", "message": {"id": "m2", "content": [{"type": "tool_use", "id": "t2", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "assistant", "message": {"id": "m3", "content": [{"type": "tool_use", "id": "t3", "name": "AskUserQuestion", "input": {"questions": "bad"}}]}})
+        got = dfs_chat.transcript_messages("q2", "claude")
+        self.assertEqual([(m["text"], [q["text"] for q in m.get("question", [])]) for m in got],
+                         [("One thing.", ["Ship it?"]), ("", ["Ship it?"])])
+        self.assertEqual(got[0]["question"][0]["options"], [dict(label="Yes", description=""), dict(label="No", description="Wait.")])
+        self.assertFalse(got[0]["question"][0]["multi"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

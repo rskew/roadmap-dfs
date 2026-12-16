@@ -142,15 +142,25 @@ STEERED = ("claude", "codex", "opencode", "kiro")      # the agents whose headle
 
 def transcript_messages(sid, agent="claude"):
     """The human turns and the agent's words in a session's transcript, in order:
-    [{role: prompt|you|agent, text}]. Tool calls and results, thinking, and the harness's own
+    [{role: prompt|you|agent, text}], an agent's also with a `question` when it asked one through its own
+    question tool (claude's AskUserQuestion): [{text, header, multi, options: [{label, description}]}]. Other tool calls and results, thinking, and the harness's own
     notes are not part of a conversation. The opening prompt the screen's chat or the page's
     first turn starts with is the tool's, not something the author said, so it is a `prompt`,
     shown at the top for what the agent was asked. Each agent keeps its transcript
     in its own shape (`READERS`: a file of JSON lines, or opencode's sqlite store); one with
     no reader here reads as no conversation yet."""
     out, agent_at = [], {}
-    for role, text, key in turns(sid, agent):
+    for role, text, key, *ask in turns(sid, agent):
         text = text.strip()
+        if ask and ask[0]:                                   # a question asked through the agent's own tool
+            if key and key in agent_at:                      # it joins the message its words came in
+                msg = out[agent_at[key]]
+                msg["text"] = (msg["text"] + "\n" + text).strip()
+                msg.setdefault("question", []).extend(ask[0])
+            else:
+                agent_at[key] = len(out)
+                out.append(dict(role="agent", text=text, question=list(ask[0])))
+            continue
         if not text:
             continue
         if role == "you":
@@ -229,9 +239,27 @@ def claude_turns(rec):
             b.get("text", "") for b in (content or []) if isinstance(b, dict) and b.get("type") == "text")
         return [("you", text, None)]
     if rec.get("type") == "assistant" and not rec.get("isSidechain") and isinstance(content, list):
-        return [("agent", "".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"),
-                 msg.get("id"))]
+        text = "".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+        asked = [q for b in content if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "AskUserQuestion"
+                 for q in claude_questions(b.get("input"))]
+        return [("agent", text, msg.get("id"), asked)] if asked else [("agent", text, msg.get("id"))]
     return []
+
+
+def claude_questions(args):
+    """The questions of one `AskUserQuestion` call as the page shows them: [{text, header, multi,
+    options: [{label, description}]}]. Claude writes `input.questions[]`, each with `question`, `header`,
+    `multiSelect` and `options[]` of `label` and `description` (read from claude-code's own transcripts);
+    a question with no words, or a shape that is not that, is not shown."""
+    out = []
+    for q in (args or {}).get("questions") or [] if isinstance(args, dict) else []:
+        if not isinstance(q, dict) or not isinstance(q.get("question"), str) or not q["question"].strip():
+            continue
+        options = [dict(label=o["label"], description=o.get("description") if isinstance(o.get("description"), str) else "")
+                   for o in q.get("options") or [] if isinstance(o, dict) and isinstance(o.get("label"), str)]
+        out.append(dict(text=q["question"].strip(), header=q.get("header") if isinstance(q.get("header"), str) else "",
+                        multi=bool(q.get("multiSelect")), options=options))
+    return out
 
 
 def codex_turns(rec):
