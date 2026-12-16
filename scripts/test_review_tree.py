@@ -934,51 +934,34 @@ class Pane(unittest.TestCase):
         ui = self.ui
         ui.open_tree()
         self.to("W1.4")
-        ui.prompted, ui.typed = "c", "it was right; build on it"
+        ui.typed = "build on it, but redo the check"
         ui.act(ord("f"))
-        self.assertEqual(self.logged, [("W1", "correct", ["W1.4", "confirmed"],
-                                        "it was right; build on it")])
+        self.assertEqual(self.logged, [("W1", "correct", ["W1.4"], "build on it, but redo the check")])
         self.assertIn("### W1.4 · A refuted sibling", ui.composed[0])
 
-    def test_confirming_over_a_sibling_that_holds_work_asks_to_park_it(self):
+    def test_f_asks_for_a_directive_only_and_says_what_will_happen(self):
         ui = self.ui
         t = dfs_tree.parse(TREE.replace("## Log", "### W1.5 · A started sibling\nStatus: started\nApproach: begun.\n\n## Log"), "W1")
         ui.tree_of = lambda task: (t, ARCHIVE, {})
         ui.open_tree()
         self.to("W1.4")
         asked = []
-        answers = iter("cn")
-        ui.choose = lambda label, keys: (asked.append(label), next(answers))[1]
-        ui.typed = "it was right"
-        ui.act(ord("f"))
-        self.assertIn("W1.5", asked[1])
-        self.assertEqual((self.logged, ui.composed), ([], []), "anything but y parks nothing and corrects nothing")
-        answers = iter("cy")
-        ui.act(ord("f"))
-        self.assertEqual(self.logged, [("W1", "correct", ["W1.4", "confirmed"], "it was right")])
-        self.assertIn("Parked with it, as you agreed: W1.5.", ui.composed[0])
-
-    def test_refuting_asks_nothing_about_siblings(self):
-        ui = self.ui
-        t = dfs_tree.parse(TREE.replace("## Log", "### W1.5 · A started sibling\nStatus: started\nApproach: begun.\n\n## Log"), "W1")
-        ui.tree_of = lambda task: (t, ARCHIVE, {})
-        ui.open_tree()
-        self.to("W1.4")
-        asked = []
-        ui.choose = lambda label, keys: (asked.append(label), "r")[1]
+        ui.choose = lambda label, keys: asked.append(label) or ""
         ui.typed = "it was wrong"
         ui.act(ord("f"))
-        self.assertEqual(len(asked), 1)
-        self.assertEqual(self.logged[0][2], ["W1.4", "refuted"])
+        self.assertEqual(asked, [], "no verdict and no park question")
+        self.assertEqual(self.logged[0][2], ["W1.4"])
+        said = "\n".join(ui.composed[0])
+        self.assertIn("W1.4 will read refuted", said)
+        self.assertIn("Nothing is cut now", said)
 
-    def test_a_cancelled_verdict_corrects_nothing(self):
+    def test_an_empty_directive_corrects_nothing(self):
         ui = self.ui
         ui.open_tree()
         self.to("W1.4")
-        ui.typed = "never asked for"
         ui.act(ord("f"))
         self.assertEqual(self.logged, [])
-        self.assertEqual(ui.composed, [], "the editor is not opened without a verdict")
+        self.assertIn("not corrected", ui.msg)
 
     def test_esc_hands_the_keys_back_to_the_list(self):
         ui = self.ui
