@@ -1540,36 +1540,26 @@ def lineage(t, nid):
     return out
 
 
-def keeps(verdict, was):
-    """Whether a correction to `verdict` of a node that stands `was` prunes nothing: confirming
-    what already stands confirmed only adds the author's words. The one rule, for the
-    derivation (`corrections`) and for every place that tells the author what a correction
-    will do before it is written."""
-    return verdict == "confirmed" and was == "confirmed"
-
-
 def corrections(t):
     """The author's corrections and the critic's backtracks, each with whether a node
-    has carried it out. A backtrack's `disp` is "backtrack"."""
+    has carried it out. A backtrack's `disp` is "backtrack". A correction is written
+    `correct <node>` with the author's directive as its body: it always overrules the model's
+    decision at the node, so its `disp` is "refuted". Only a line written before there was
+    one kind of correction, `correct <node> confirmed`, says "confirmed"; it is history and
+    reads as it always did."""
     carried = {nd["fields"].get("Corrects") for nd in t["nodes"]}
-    now = {nd["id"]: nd["status"] for nd in t["nodes"]}
     gone = deleted_ids(t)
     out = []
     for e in t["log"]:
         if e["kind"] not in ("correct", "backtrack") or not e["args"]:
             continue
         disp = ("backtrack" if e["kind"] == "backtrack" else
-                e["args"][1] if len(e["args"]) > 1 else "refuted")
+                "confirmed" if e["args"][1:2] == ["confirmed"] else "refuted")
         node = e["args"][0]
         if node in gone:
             continue   # the node was deleted: nothing is left for a correction to settle
-        # `keeps`: confirming what already stands confirmed only adds the author's words;
-        # nothing under it was built on a wrong verdict, so nothing is pruned.
-        kept = keeps(disp, now.get(node))
-        if disp != "backtrack" and node in now:
-            now[node] = disp if disp in DETERMINED else "refuted"
         out.append(dict(ts=e["ts"], node=node, disp=disp, body=e["body"],
-                        done=e["ts"] in carried, keeps=kept))
+                        done=e["ts"] in carried))
     return out
 
 
@@ -1598,20 +1588,22 @@ def _effective(t):
     """Each node's status once the author's corrections are applied, and whether it
     is PRUNED — below a refuted node, or cut by a `Prunes:` line or a backtrack.
 
-    ⚠️ A correction at N makes N's determination the author's. It prunes NOTHING below N:
-    the descendants stay as they were, even under a node the author refuted, and the
-    session that carries the correction out decides, node by node, which to cut and which
-    to build on as part of it. It cuts one by naming it in `Prunes:` on the node that
-    carries the correction out (`Corrects: <ts>`); the node named and everything under it
-    are cut. A `Prunes:` line counts only for the
-    correction whose timestamp its node names in `Corrects:`: where two corrections cover
-    one node, each is carried out, and cut by, its own carriers. Siblings are ALTERNATIVES, so what happens to them depends on the verdict:
-    refuted, and they stay — they are what the work jumps to; confirmed, and every sibling
-    made after N is pruned too — those were the alternatives taken when N was wrongly
-    abandoned. Work resumes under N if confirmed, at a sibling if refuted. The exception:
-    confirming a node that already stands confirmed (`keeps`) abandoned nothing, so it
-    prunes nothing and only adds the author's words. Nothing in the file is edited: a
-    determined node is history, and what it means now is derived here.
+    ⚠️ A correction at N is the author overruling the model's decision at N, with a directive:
+    N reads refuted whatever it was determined, and the session that carries the correction
+    out re-plans from the directive. It prunes NOTHING by itself: the descendants stay as they
+    were, and so do N's siblings (they are what the work may jump to). The session decides,
+    node by node, which to cut and which to build on. It cuts one by naming it in `Prunes:` on
+    the node that carries the correction out (`Corrects: <ts>`); the node named and everything
+    under it are cut. It may name N itself, to drop the overruled node with its subtree, but
+    never itself or an ancestor of itself. A `Prunes:` line counts only for the correction
+    whose timestamp its node names in `Corrects:`: where two corrections cover one node, each is
+    carried out, and cut by, its own carriers. Nothing in the file is edited: a determined node
+    is history, and what it means now is derived here.
+
+    One older shape is still read as it was written, because the log only grows: a line
+    `correct <node> confirmed` (the author agreeing with a node the model had refuted) makes N
+    confirmed and prunes every sibling made after it, the alternatives taken when N was wrongly
+    abandoned. Nothing writes one now.
 
     A critic's BACKTRACK at N says neither: N's evidence does not carry its
     determination, so N is withdrawn with everything under it, and the work redoes
@@ -1643,11 +1635,9 @@ def _effective(t):
                 # that carries the correction out, and the task would read as done.
                 own = lineage(t, carrier["id"])
                 for nid in re.findall(r"[\w@.]+", carrier["fields"].get("Prunes", "")):
-                    if nid in below and nid not in own:
+                    if (nid in below or nid == nd["id"]) and nid not in own:
                         cut.add(nid)
-        if c["keeps"]:
-            continue
-        if status[c["node"]] == "confirmed":
+        if c["disp"] == "confirmed":     # only a correction of the older shape
             # "Made after" is only known within one tag: another branch's sibling is
             # a parallel alternative, not one taken when N was abandoned.
             for s_ in t["nodes"]:
@@ -1675,13 +1665,12 @@ def actioned_siblings(t, nid, verdict="confirmed"):
     """The later siblings that confirming node `nid` would prune and that hold work: live
     siblings (same parent and tag, made after it) that are ruled on or started, or have such a
     node under them. Open and parked siblings hold nothing and are pruned without asking. []
-    unless the correction prunes siblings at all: a refutation keeps them, and confirming what
-    already stands confirmed (`keeps`) prunes nothing. The author is asked to confirm parking
+    unless the correction prunes siblings at all: a refutation keeps them. The author is asked to confirm parking
     these first; they are ids in tree order."""
     nodes = by_id(t)
     nd = nodes.get(nid)
     status, pruned = effective(t)
-    if nd is None or verdict != "confirmed" or keeps(verdict, status[nid]):
+    if nd is None or verdict != "confirmed":
         return []
     gone = deleted_ids(t)
 
