@@ -73,7 +73,7 @@ MODEL_DEFAULTS = {"plan": "opus", "implement": "sonnet"}   # what run.sh runs a 
 # own default. A name already kept that is not listed stays in the list, so no choice is lost.
 MODEL_AGENTS = ("claude", "kiro")
 MODEL_CHOICES = {
-    "claude": ["opus", "sonnet", "haiku", "opusplan", "opus[1m]", "sonnet[1m]", "default"],
+    "claude": ["opus", "sonnet", "haiku", "fable", "opusplan", "opus[1m]", "sonnet[1m]", "default"],
     "kiro": ["auto", "claude-opus-5.5", "claude-sonnet-5.5", "claude-haiku-5.5"],
 }
 # kiro's own list is read from `kiro-cli chat --list-models`; MODEL_CHOICES["kiro"] is what shows until it answers
