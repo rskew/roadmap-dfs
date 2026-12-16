@@ -1,0 +1,212 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W237.6: a rebase git will not abort is a raise, cleared by --quit and a forced checkout</title>
+<style>
+  body { margin: 0; padding: 16px; background: #fbfaf7; color: #1a1a1a;
+         font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 720px; }
+  p, li, h1, h2, h3, .box, .legend, .lede { overflow-wrap: break-word; }
+  @media (min-width: 720px) { body { padding: 28px 32px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 6px; }
+  .lede { margin: 0 0 16px; color: #444; }
+  .dg { display: flex; flex-direction: column; align-items: stretch; margin: 0 0 14px; }
+  .box { box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #333; border-radius: 6px; background: #fff; }
+  .box b { display: block; font-size: 16px; }
+  .box span { display: block; color: #555; font-size: 14px; margin-top: 2px; }
+  .box.bad { border-color: #a33; background: #fdf1f1; }
+  .box.good { border-color: #2a6a2a; background: #f1faf1; }
+  .link { display: flex; flex-direction: column; align-items: center; padding: 2px 0; font-size: 14px; color: #333; }
+  .link::after { content: "\2193"; font-size: 22px; line-height: 1; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .tabs button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333; border-radius: 6px; background: #fff; cursor: pointer; }
+  .tabs button[aria-pressed=true] { background: #1a1a1a; color: #fff; }
+  .legend { color: #444; font-size: 14px; }
+  @media (min-width: 720px) {
+    .dg { flex-direction: row; align-items: center; }
+    .box { flex: 1 1 0; min-width: 0; }
+    .link { padding: 0 10px; }
+    .link::after { content: "\2192"; }
+  }
+</style>
+
+<h1>When git will not abort a stopped rebase</h1>
+<p class="lede">The Goal says a failed rebase should run <code>git rebase --abort</code>. In the one case where
+  that fails, W237.2 chose two things on its own reading. Switch between them below. Each says what was assumed and
+  what would show it wrong.</p>
+
+<div class="tabs" role="group" aria-label="Choice">
+  <button type="button" id="t-a" aria-pressed="true">(a) The stand-in for the abort</button>
+  <button type="button" id="t-b" aria-pressed="false">(b) A raise, not a node</button>
+</div>
+
+<div id="p-a">
+  <div class="dg">
+    <div class="box" data-node="stopped"><b>Rebase stopped</b><span>in the item's worktree</span></div>
+    <div class="link">abort fails</div>
+    <div class="box" data-node="quit"><b><code>git rebase --quit</code></b><span>forgets the rebase, HEAD is detached</span></div>
+    <div class="link">then</div>
+    <div class="box good" data-node="checkout"><b><code>git checkout -f dfs/W</code></b><span>branch back, work tree as the abort leaves it</span></div>
+  </div>
+  <p class="legend"><b>Assumed:</b> the forced checkout throws away nothing the abort would have kept.
+    I tried it on a scratch repo with a tracked edit and an untracked file made after the stop: abort and
+    quit plus checkout left the same files, the same branch, no stash. The abort also drops tracked edits.<br>
+    <b>Wrong if:</b> a stopped rebase sits in a worktree with uncommitted work a session wants to keep.</p>
+</div>
+
+<div id="p-b" hidden>
+  <div class="dg">
+    <div class="box" data-node="both-fail"><b>Abort and quit both fail</b><span>the rebase is still stopped</span></div>
+    <div class="link">W237.2: raise</div>
+    <div class="box good" data-node="raise"><b>Raise to the author</b><span>quotes git's message; the item is not merged</span></div>
+  </div>
+  <div class="dg">
+    <div class="box" data-node="both-fail-2"><b>Same case, a node instead</b><span>asks a session to run the abort</span></div>
+    <div class="link">the abort runs</div>
+    <div class="box bad" data-node="lost"><b>The node is gone</b><span>on the detached HEAD or on the branch ref, the abort resets to the old tip</span></div>
+  </div>
+  <p class="legend"><b>Assumed:</b> the author, not a session, should clear a rebase git will not abort,
+    since a node written on it is lost by the abort it asks for. I tried both: a commit on the stopped rebase
+    and a commit put straight on the branch ref were dropped by <code>git rebase --abort</code>.<br>
+    <b>Wrong if:</b> you would sooner have the item reopened with a node that survives the abort.</p>
+</div>
+
+<script>
+  function show(which) {
+    ['a', 'b'].forEach(function (k) {
+      document.getElementById('p-' + k).hidden = k !== which;
+      document.getElementById('t-' + k).setAttribute('aria-pressed', String(k === which));
+    });
+    if (window.dfsAnswer) window.dfsAnswer.keep();
+  }
+  document.getElementById('t-a').addEventListener('click', function () { show('a'); });
+  document.getElementById('t-b').addEventListener('click', function () { show('b'); });
+  window.dfsPageState = function () { return { b: !document.getElementById('p-b').hidden }; };
+  document.addEventListener('dfs-state', function (e) { if (e.detail) show(e.detail.b ? 'b' : 'a'); });
+</script>
+
+<!-- ===== The answer form: keep from here to the end as it is; edit only the options. ===== -->
+<style>
+  /* The answer form. Its rules all start with .dfs-answer, so the page's own leave it be. */
+  .dfs-answer { margin: 28px 0 0; padding: 12px 14px; border: 1.5px solid #333; border-radius: 6px; background: #fff; }
+  .dfs-answer h2 { font-size: 16px; margin: 0 0 8px; }
+  .dfs-answer p { margin: 8px 0 0; }
+  .dfs-answer fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  .dfs-answer legend { padding: 0; margin: 0 0 4px; color: #444; }
+  /* An option's text is a flex item, which `overflow-wrap: break-word` cannot narrow: `anywhere` can, and a label is one
+     line of text in its own row, so it cannot squeeze a column of other words. */
+  .dfs-answer .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+  .dfs-answer input[type=radio], .dfs-answer input[type=checkbox] { width: 32px; height: 32px; margin: 0; flex: none; }
+  .dfs-answer .note { display: block; margin: 8px 0 2px; }
+  .dfs-answer textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; }
+  .dfs-answer .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dfs-answer button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333;
+                       border-radius: 6px; background: #fff; cursor: pointer; }
+  .dfs-answer button:disabled { opacity: .5; cursor: default; }
+  .dfs-answer .where { color: #555; font-size: 14px; }
+</style>
+<section id="dfs-answer" class="dfs-answer" aria-label="Your answer">
+  <h2>Your answer</h2>
+  <!-- One label per option. Its value is the answer as the author should be seen to give
+       it, so write the decision, not a letter. A Hypothesis page whose Correct button
+       says it all may delete the fieldset. -->
+  <label class="note" for="dfs-note">In your words (optional)</label>
+  <textarea id="dfs-note" rows="3"></textarea>
+  <div id="dfs-answerbox" hidden>
+    <div class="row"><button type="button" id="dfs-send">Send as my answer</button></div>
+    <p id="dfs-answer-status" aria-live="polite"></p>
+  </div>
+  <div id="dfs-rulebox" hidden>
+    <p class="where">Correcting overrules the decision at this node, which then reads as refuted. Nothing is cut for you: the next
+      session keeps, reworks or cuts it as you say, and writes down what it did. Say what to do instead above.</p>
+    <div class="row">
+      <button type="button" id="dfs-correct">Correct this decision</button>
+    </div>
+    <p id="dfs-rule-status" aria-live="polite"></p>
+  </div>
+  <p class="where" id="dfs-where" aria-live="polite"></p>
+</section>
+
+<script>
+  // The answer form. Every id in it starts with dfs-, so a page above it may use any id of its own.
+  // The page's own script may call dfsAnswer.choose(value) to pick an
+  // option from its own controls, define window.dfsPageState() to return what the page
+  // should reopen with, and listen for the "dfs-state" event, whose detail is that state.
+  // A control that changes that state without picking an option calls dfsAnswer.keep(), or
+  // nothing is saved. window.dfsAnswer does not exist while the page's own script runs
+  // (this one comes after it): call it from a handler, or guard with if (window.dfsAnswer).
+  //
+  // The server this page came from keeps what the reader chose, so the page opens as they
+  // left it; it records the answer when an open raise names this page ("Answer with: ...")
+  // and rules on the node whose Hypothesis names it (a correction with your directive). Opened
+  // from a file (the artefact check) there is no server and the form only says so. Send
+  // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
+  (function () {
+    var API = /^https?:$/.test(location.protocol) ? '/artefact-state/' + location.pathname.split('/').pop() : '';
+    function call(method, body) {
+      if (!API) return Promise.reject(new Error('no server'));
+      return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
+      });
+    }
+    function $(id) { return document.getElementById(id); }
+    function radios() { return Array.prototype.slice.call(document.querySelectorAll('#dfs-answer input[name="dfs-option"]')); }
+    function option() { var r = radios().filter(function (r) { return r.checked; })[0]; return r ? r.value : ''; }
+    // What the author reads in the log: the option, then their own words.
+    function said() { return [option(), $('dfs-note').value.trim()].filter(Boolean).join('\n\n'); }
+    var touched = false, saving;
+    function mine() {
+      return { option: option(), note: $('dfs-note').value,
+               page: typeof window.dfsPageState === 'function' ? window.dfsPageState() : null };
+    }
+    function keep() {
+      touched = true;
+      clearTimeout(saving);
+      saving = setTimeout(function () { call('POST', { state: mine() }).catch(function () {}); }, 300);
+    }
+    window.dfsAnswer = {
+      choose: function (value) { radios().forEach(function (r) { r.checked = r.value === value; }); keep(); },
+      keep: keep
+    };
+    radios().forEach(function (r) { r.addEventListener('change', keep); });
+    $('dfs-note').addEventListener('input', keep);
+
+    function done(status, text) {
+      status.textContent = text;
+      parent.postMessage({ dfs: 'answered' }, '*');   // the web page's form closes; nothing, opened alone
+    }
+    function correct() {
+      var status = $('dfs-rule-status'), button = $('dfs-correct'), text = said();
+      if (!text) { status.textContent = 'Say what the work should do instead, first.'; return; }
+      button.disabled = true;
+      call('POST', { state: mine(), directive: text }).then(function () {
+        done(status, 'Recorded: the node is corrected.');
+      }).catch(function (e) {
+        button.disabled = false;
+        status.textContent = 'Not recorded: ' + e.message;
+      });
+    }
+    $('dfs-correct').addEventListener('click', correct);
+    $('dfs-send').addEventListener('click', function () {
+      var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
+      if (!text) { status.textContent = 'Choose an option, or write your answer, first.'; return; }
+      send.disabled = true;
+      call('POST', { state: mine(), answer: text }).then(function () {
+        done(status, 'Recorded as your answer.');
+      }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
+    });
+
+    if (!API) { $('dfs-where').textContent = 'Opened as a file: send the answer from the roadmap’s web page.'; return; }
+    call('GET').then(function (j) {
+      var s = j.state || {};
+      if (!touched) {
+        if (s.option) radios().forEach(function (r) { r.checked = r.value === s.option; });
+        if (s.note) $('dfs-note').value = s.note;
+      }
+      if (s.page != null) document.dispatchEvent(new CustomEvent('dfs-state', { detail: s.page }));
+      $('dfs-rulebox').hidden = !j.node;
+      $('dfs-answerbox').hidden = !j.raise;
+      $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
+    }).catch(function () { $('dfs-where').textContent = 'The roadmap’s server did not answer: answer in the terminal.'; });
+  })();
+</script>
