@@ -1,0 +1,210 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W236: the question tools of codex and opencode are read from source</title>
+<!--
+  An answer page: the page a raise names on its "Answer with:" line, or a node's
+  Hypothesis names. Copy this file to .dfs/artefacts/<uuid>.html. Everything above the
+  answer form is yours and has no layout to fill in: draw the issue the way it is best
+  seen, which is usually how the relevant part of the system works now and what each
+  option changes in it (docs/artefacts.md, "What an answer page shows"). Show, then
+  caption: a drawing the reader switches between options beats paragraphs.
+  The answer form at the end is the one shared part. Keep it as it is and edit only its
+  options (replace the two placeholder ones: a page that keeps them is refused); it is
+  what posts the author's answer or ruling.
+  Its buttons (dfs-send, dfs-correct) are the ones the commit and the log look for:
+  a page whose only buttons pick an option is refused. The drawing rules (.dg, .box, .link) are in
+  _TEMPLATE.html: copy them if the page draws boxes and arrows.
+  SELF-CONTAINED: no CDN, no fonts, no fetch but the form's own to /artefact-state (the
+  web page serves the page sandboxed, scripts allowed, the network off).
+  MOBILE FIRST: the author reads on a phone. Write the rules for a 360px screen, widen
+  them under @media (min-width: ...), and check the page with
+      <scripts>/artefact_check.sh .dfs/artefacts/<uuid>.html
+-->
+<style>
+  body { margin: 0; padding: 16px; background: #fbfaf7; color: #1a1a1a;
+         font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 720px; }
+  /* A long name or path wraps, not off a phone's edge. Prose only: on a table cell or grid column `anywhere`
+     would shrink the column to one letter and split ordinary words (113 on the 175 pages made before). */
+  p, li, h1, h2, h3, .box, .legend, .lede { overflow-wrap: break-word; }
+  @media (min-width: 720px) { body { padding: 28px 32px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 6px; }
+</style>
+
+<style>
+  .dg { display: flex; flex-direction: column; gap: 0; margin: 12px 0; }
+  .box { border: 1.5px solid #333; border-radius: 6px; padding: 10px 12px; background: #fff; }
+  .box.bad { border-color: #b3261e; background: #fdf0ee; }
+  .link { text-align: center; color: #555; padding: 4px 0; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tabs button { font: inherit; min-height: 44px; padding: 8px 12px; border: 1.5px solid #333; border-radius: 6px; background: #fff; cursor: pointer; }
+  .tabs button[aria-pressed=true] { background: #1a1a1a; color: #fff; }
+  .legend { color: #555; font-size: 14px; }
+</style>
+<h1>codex and opencode questions are read from source, not from a real transcript</h1>
+<p>Neither agent is installed here and no local transcript holds a question. The readers follow the agents' own source. Pick an agent to see what the reader expects.</p>
+<div class="tabs" role="group" aria-label="Agent">
+  <button type="button" data-a="codex" aria-pressed="true">codex</button>
+  <button type="button" data-a="opencode" aria-pressed="false">opencode</button>
+  <button type="button" data-a="kiro" aria-pressed="false">kiro</button>
+</div>
+<div class="dg" id="flow"></div>
+<p class="legend" id="cap"></p>
+<p><b>Wrong if</b> a real codex rollout or opencode store writes the question call in another shape than its source says (another tool name, arguments not a JSON string, input not under <code>state.input</code>). Then correct the node and say what the real record looks like.</p>
+<script>
+  var A = {
+    codex: { steps: [
+      ['Agent calls request_user_input (codex-rs request_user_input_spec.rs)', 0],
+      ['Rollout keeps it as a response_item function_call: name, call_id, arguments as a JSON string', 0],
+      ['codex_turns parses arguments and shows each question with its options', 0],
+      ['Not seen: a real rollout with this call. Headless exec may not offer the tool at all', 1]],
+      cap: 'The event for the request is not written to the rollout (codex-rs rollout policy), so the function_call is the only trace.' },
+    opencode: { steps: [
+      ['Agent calls the question tool (packages/core/src/tool/plugin/question.ts)', 0],
+      ['session_message assistant row keeps a tool item: name question, state.input.questions[]', 0],
+      ['opencode_turns reads state.input after the row\u2019s words and shows the question', 0],
+      ['Not seen: a real 2.x store with this item. The shape is from a converter that reads opencode 2.0.22 and from the source', 1]],
+      cap: 'A question still streaming has input as a string and is skipped until it is complete.' },
+    kiro: { steps: [
+      ['kiro docs list no question tool for CLI V3', 0],
+      ['24,216 local tool calls name none', 0],
+      ['Its pending_interaction records are all tool approvals, not questions to the author', 0]],
+      cap: 'So nothing is read for kiro.' }
+  };
+  var cur = 'codex';
+  function draw() {
+    var a = A[cur], h = '';
+    a.steps.forEach(function (s, i) {
+      h += (i ? '<div class="link">\u2193</div>' : '') + '<div class="box' + (s[1] ? ' bad' : '') + '">' + s[0] + '</div>';
+    });
+    document.getElementById('flow').innerHTML = h;
+    document.getElementById('cap').textContent = a.cap;
+    document.querySelectorAll('.tabs button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.a === cur); });
+  }
+  document.querySelectorAll('.tabs button').forEach(function (b) { b.addEventListener('click', function () { cur = b.dataset.a; draw(); }); });
+  draw();
+</script>
+
+<!-- ===== The answer form: keep from here to the end as it is; edit only the options. ===== -->
+<style>
+  /* The answer form. Its rules all start with .dfs-answer, so the page's own leave it be. */
+  .dfs-answer { margin: 28px 0 0; padding: 12px 14px; border: 1.5px solid #333; border-radius: 6px; background: #fff; }
+  .dfs-answer h2 { font-size: 16px; margin: 0 0 8px; }
+  .dfs-answer p { margin: 8px 0 0; }
+  .dfs-answer fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  .dfs-answer legend { padding: 0; margin: 0 0 4px; color: #444; }
+  /* An option's text is a flex item, which `overflow-wrap: break-word` cannot narrow: `anywhere` can, and a label is one
+     line of text in its own row, so it cannot squeeze a column of other words. */
+  .dfs-answer .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+  .dfs-answer input[type=radio], .dfs-answer input[type=checkbox] { width: 32px; height: 32px; margin: 0; flex: none; }
+  .dfs-answer .note { display: block; margin: 8px 0 2px; }
+  .dfs-answer textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; }
+  .dfs-answer .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dfs-answer button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid #333;
+                       border-radius: 6px; background: #fff; cursor: pointer; }
+  .dfs-answer button:disabled { opacity: .5; cursor: default; }
+  .dfs-answer .where { color: #555; font-size: 14px; }
+</style>
+<section id="dfs-answer" class="dfs-answer" aria-label="Your answer">
+  <h2>Your answer</h2>
+  <label class="note" for="dfs-note">In your words (optional)</label>
+  <textarea id="dfs-note" rows="3"></textarea>
+  <div id="dfs-answerbox" hidden>
+    <div class="row"><button type="button" id="dfs-send">Send as my answer</button></div>
+    <p id="dfs-answer-status" aria-live="polite"></p>
+  </div>
+  <div id="dfs-rulebox" hidden>
+    <p class="where">Correcting overrules the decision at this node, which then reads as refuted. Nothing is cut for you: the next
+      session keeps, reworks or cuts it as you say, and writes down what it did. Say what to do instead above.</p>
+    <div class="row">
+      <button type="button" id="dfs-correct">Correct this decision</button>
+    </div>
+    <p id="dfs-rule-status" aria-live="polite"></p>
+  </div>
+  <p class="where" id="dfs-where" aria-live="polite"></p>
+</section>
+
+<script>
+  // The answer form. Every id in it starts with dfs-, so a page above it may use any id of its own.
+  // The page's own script may call dfsAnswer.choose(value) to pick an
+  // option from its own controls, define window.dfsPageState() to return what the page
+  // should reopen with, and listen for the "dfs-state" event, whose detail is that state.
+  // A control that changes that state without picking an option calls dfsAnswer.keep(), or
+  // nothing is saved. window.dfsAnswer does not exist while the page's own script runs
+  // (this one comes after it): call it from a handler, or guard with if (window.dfsAnswer).
+  //
+  // The server this page came from keeps what the reader chose, so the page opens as they
+  // left it; it records the answer when an open raise names this page ("Answer with: ...")
+  // and rules on the node whose Hypothesis names it (a correction with your directive). Opened
+  // from a file (the artefact check) there is no server and the form only says so. Send
+  // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
+  (function () {
+    var API = /^https?:$/.test(location.protocol) ? '/artefact-state/' + location.pathname.split('/').pop() : '';
+    function call(method, body) {
+      if (!API) return Promise.reject(new Error('no server'));
+      return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
+      });
+    }
+    function $(id) { return document.getElementById(id); }
+    function radios() { return Array.prototype.slice.call(document.querySelectorAll('#dfs-answer input[name="dfs-option"]')); }
+    function option() { var r = radios().filter(function (r) { return r.checked; })[0]; return r ? r.value : ''; }
+    // What the author reads in the log: the option, then their own words.
+    function said() { return [option(), $('dfs-note').value.trim()].filter(Boolean).join('\n\n'); }
+    var touched = false, saving;
+    function mine() {
+      return { option: option(), note: $('dfs-note').value,
+               page: typeof window.dfsPageState === 'function' ? window.dfsPageState() : null };
+    }
+    function keep() {
+      touched = true;
+      clearTimeout(saving);
+      saving = setTimeout(function () { call('POST', { state: mine() }).catch(function () {}); }, 300);
+    }
+    window.dfsAnswer = {
+      choose: function (value) { radios().forEach(function (r) { r.checked = r.value === value; }); keep(); },
+      keep: keep
+    };
+    radios().forEach(function (r) { r.addEventListener('change', keep); });
+    $('dfs-note').addEventListener('input', keep);
+
+    function done(status, text) {
+      status.textContent = text;
+      parent.postMessage({ dfs: 'answered' }, '*');   // the web page's form closes; nothing, opened alone
+    }
+    function correct() {
+      var status = $('dfs-rule-status'), button = $('dfs-correct'), text = said();
+      if (!text) { status.textContent = 'Say what the work should do instead, first.'; return; }
+      button.disabled = true;
+      call('POST', { state: mine(), directive: text }).then(function () {
+        done(status, 'Recorded: the node is corrected.');
+      }).catch(function (e) {
+        button.disabled = false;
+        status.textContent = 'Not recorded: ' + e.message;
+      });
+    }
+    $('dfs-correct').addEventListener('click', correct);
+    $('dfs-send').addEventListener('click', function () {
+      var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
+      if (!text) { status.textContent = 'Choose an option, or write your answer, first.'; return; }
+      send.disabled = true;
+      call('POST', { state: mine(), answer: text }).then(function () {
+        done(status, 'Recorded as your answer.');
+      }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
+    });
+
+    if (!API) { $('dfs-where').textContent = 'Opened as a file: send the answer from the roadmap’s web page.'; return; }
+    call('GET').then(function (j) {
+      var s = j.state || {};
+      if (!touched) {
+        if (s.option) radios().forEach(function (r) { r.checked = r.value === s.option; });
+        if (s.note) $('dfs-note').value = s.note;
+      }
+      if (s.page != null) document.dispatchEvent(new CustomEvent('dfs-state', { detail: s.page }));
+      $('dfs-rulebox').hidden = !j.node;
+      $('dfs-answerbox').hidden = !j.raise;
+      $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
+    }).catch(function () { $('dfs-where').textContent = 'The roadmap’s server did not answer: answer in the terminal.'; });
+  })();
+</script>

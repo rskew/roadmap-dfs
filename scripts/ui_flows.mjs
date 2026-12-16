@@ -638,6 +638,44 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // A question the agent asked through its own question tool comes with the message as `question`: the page draws it under the
+  // message's words, with its header and each option's label and description, and a question with no words of its own still shows.
+  async chat_question(b) {
+    const { ctx, page, errors } = await open(b, { viewport: { width: 360, height: 520 }, hasTouch: true });
+    const question = [{ text: "Which database should the app use?", header: "Database", multi: false,
+                        options: [{ label: "SQLite", description: "One file, no server." }, { label: "Postgres", description: "" }] }];
+    const state = { messages: [{ role: "you", text: "set up storage" }, { role: "agent", text: "I need one choice.", question }, { role: "agent", text: "", question: [{ text: "Sure?", header: "", multi: true, options: [] }] }],
+                    busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "" };
+    await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
+    await task(page, "W9");
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg").length === 3);
+    same(await page.$$eval("#chat-log .ask", e => e.length), 2, "each question is a card on the page");
+    same(await page.$eval("#chat-log .msg.agent .ask .ask-text", e => e.textContent), "Which database should the app use?", "the card says the question");
+    same(await page.$$eval("#chat-log .msg.agent .ask li strong", e => e.map(x => x.textContent)), ["SQLite", "Postgres"], "the card lists the options");
+    assert(/One file, no server\./.test(await page.$eval("#chat-log .msg.agent .ask li", e => e.textContent)), "an option's description is shown with it");
+    assert(/Database/.test(await page.$eval("#chat-log .msg.agent .ask", e => e.textContent)), "the question's header is shown");
+    assert(/More than one/.test(await page.$$eval("#chat-log .ask", e => e[e.length - 1].textContent)), "a question that takes several answers says so");
+    // Only the question that ends the chat has buttons; a tap sends the option's words through the same route as typed words.
+    same(await page.$$eval("#chat-log .ask-pick", e => e.length), 0, "no buttons while the question is not the last thing said");
+    state.messages = [state.messages[0], { role: "agent", text: "I need one choice.", question }];
+    const sent = [];
+    await page.route("**/api/chat/send", r => { sent.push(JSON.parse(r.request().postData()).message); r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }); });
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .ask-pick").length === 2, null, { timeout: 6000 });
+    await page.click("#chat-log .ask-pick >> nth=1");
+    for (let i = 0; i < 100 && !sent.length; i++) await page.waitForTimeout(50);
+    same(sent, ["Postgres"], "a tap on an option sends its label as the author's message");
+    // A chat on the screen gets the words typed into the agent's own question prompt: claude's takes them for one pick-one question,
+    // codex's and opencode's were not seen to, so their options are listed and the terminal answers.
+    for (const [agent, picks] of [["claude", 2], ["codex", 0], ["opencode", 0]]) {
+      Object.assign(state, { live: true, screen: true, agent });
+      await page.waitForFunction(n => document.querySelectorAll("#chat-log .ask-pick").length === n, picks, { timeout: 6000 });
+      assert((await page.textContent("#chat-log .ask")).includes("in the screen's terminal") === !picks, `a screen chat of ${agent}: ${picks} buttons, and the terminal said only when there are none`);
+    }
+    same(errors.length, 0, "no page errors");
+    await ctx.close();
+  },
+
   // Each chat message has a Copy button that puts that message's own text on the clipboard: an agent's reply as the markdown
   // it wrote, not as drawn. Where the page has no `navigator.clipboard` (plain http on a LAN) a selected box and execCommand do it.
   async chat_copy(b) {

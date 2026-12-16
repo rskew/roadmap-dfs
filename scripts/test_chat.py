@@ -2209,5 +2209,148 @@ class OtherAgentsActivity(unittest.TestCase):
         self.assertIsNone(dfs_chat.activity("none", "kiro", self.t0))
 
 
+class QuestionTool(unittest.TestCase):
+    """A question the agent asks through its own question tool (claude's AskUserQuestion) is part of the
+    conversation: the page has to show it, with its options, or the author cannot answer it."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self._home = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.home)
+        self.addCleanup(lambda: os.environ.update(HOME=self._home) if self._home else os.environ.pop("HOME", None))
+        (self.home / ".claude" / "projects" / "p").mkdir(parents=True)
+
+    def write(self, sid, *recs):
+        (self.home / ".claude" / "projects" / "p" / (sid + ".jsonl")).write_text(
+            "".join(json.dumps(r) + "\n" for r in recs))
+
+    def test_a_claude_question_with_its_options_is_a_message_of_the_conversation(self):
+        ask = {"questions": [{"question": "Which database should the app use?", "header": "Database", "multiSelect": False,
+                              "options": [{"label": "SQLite", "description": "One file, no server."},
+                                          {"label": "Postgres", "description": "A server to run."}]}]}
+        self.write("q1",
+                   {"type": "user", "message": {"role": "user", "content": "Set up storage."}},
+                   {"type": "assistant", "message": {"id": "m1", "content": [
+                       {"type": "text", "text": "I need one choice from you."},
+                       {"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "user", "message": {"role": "user", "content": [
+                       {"type": "tool_result", "tool_use_id": "t1", "content": 'Your questions have been answered: '
+                        '"Which database should the app use?"="SQLite". You can now continue with these answers in mind.'}]}})
+        got = dfs_chat.transcript_messages("q1", "claude")
+        asked = [m for m in got if m.get("question")]
+        self.assertEqual(len(asked), 1, "the question is in the page's messages: %r" % got)
+        self.assertEqual(asked[0]["role"], "agent")
+        q = asked[0]["question"][0]
+        self.assertEqual(q["text"], "Which database should the app use?")
+        self.assertEqual([o["label"] for o in q["options"]], ["SQLite", "Postgres"])
+        self.assertEqual(got[0], dict(role="you", text="Set up storage."))
+        self.assertEqual([m["role"] for m in got if m["role"] == "you"], ["you"], "the tool's result is not something the author said")
+
+
+    def test_claude_writes_the_words_and_the_call_as_two_lines_of_one_message_and_they_stay_one_message(self):
+        ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No", "description": "Wait."}]}]}
+        self.write("q2",
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "One thing."}]}},
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "assistant", "message": {"id": "m2", "content": [{"type": "tool_use", "id": "t2", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "assistant", "message": {"id": "m3", "content": [{"type": "tool_use", "id": "t3", "name": "AskUserQuestion", "input": {"questions": "bad"}}]}})
+        got = dfs_chat.transcript_messages("q2", "claude")
+        self.assertEqual([(m["text"], [q["text"] for q in m.get("question", [])]) for m in got],
+                         [("One thing.", ["Ship it?"]), ("", ["Ship it?"])])
+        self.assertEqual(got[0]["question"][0]["options"], [dict(label="Yes", description=""), dict(label="No", description="Wait.")])
+        self.assertFalse(got[0]["question"][0]["multi"])
+
+
+    def test_words_that_follow_a_question_of_the_same_message_do_not_start_with_a_blank_line(self):
+        ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
+        self.write("q3",
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "Tell me which."}]}})
+        got = dfs_chat.transcript_messages("q3", "claude")
+        self.assertEqual([m["text"] for m in got], ["Tell me which."])
+        self.assertEqual(len(got[0]["question"]), 1)
+
+
+    def test_the_authors_pick_after_a_question_is_the_next_message_of_the_author(self):
+        ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
+        self.write("q3",
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "user", "message": {"role": "user", "content": "No"}})
+        got = dfs_chat.transcript_messages("q3", "claude")
+        self.assertEqual([(m["role"], m["text"]) for m in got], [("agent", ""), ("you", "No")])
+        self.assertEqual(got[0]["question"][0]["text"], "Ship it?")
+
+    def test_an_answer_given_in_claudes_own_dialog_is_the_authors_next_message(self):
+        # A screen chat's claude takes the answer in its dialog and records it as the tool's result, with the answers
+        # in `toolUseResult` (a real 2.1.347 transcript), not as a message: the page's sent message would never clear.
+        ask = {"questions": [{"question": "Ship it?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
+        self.write("q4",
+                   {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}},
+                   {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": 'Your questions have been answered: "Ship it?"="No".'}]},
+                    "toolUseResult": {"questions": ask["questions"], "answers": {"Ship it?": "No"}, "annotations": {}}},
+                   {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t2", "content": "Error: not here"}]},
+                    "toolUseResult": "Error: not here"})
+        got = dfs_chat.transcript_messages("q4", "claude")
+        self.assertEqual([(m["role"], m["text"]) for m in got], [("agent", ""), ("you", "No")])
+
+    def test_a_codex_request_user_input_call_is_a_question_with_its_options(self):
+        # codex-rs: the call is a `function_call` response item named `request_user_input` whose `arguments` is a
+        # JSON string of `questions[]` ({id, header, question, options[{label, description}]}); no `multiSelect`.
+        sid = "01a14443-2085-7d12-8fb4-d7b6245af0c2"
+        os.environ.pop("CODEX_HOME", None)
+        d = self.home / ".codex" / "sessions" / "2026" / "10" / "16"
+        d.mkdir(parents=True)
+        args = {"questions": [{"id": "storage", "header": "Storage", "question": "Which database?",
+                               "options": [{"label": "SQLite (Recommended)", "description": "One file."},
+                                           {"label": "Postgres", "description": "A server."}]}]}
+        said = lambda kind, text, i: {"type": "event_msg", "payload": {"type": "item_completed", "item": {
+            "type": kind, "id": "i%d" % i, "content": [{"type": "Text" if kind == "AgentMessage" else "text", "text": text}]}}}
+        recs = [said("UserMessage", "Set up storage.", 1), said("AgentMessage", "One choice.", 2),
+                {"type": "response_item", "payload": {"type": "function_call", "name": "request_user_input", "call_id": "c1",
+                                                      "arguments": json.dumps(args)}},
+                {"type": "response_item", "payload": {"type": "function_call", "name": "request_user_input", "call_id": "c2",
+                                                      "arguments": "{not json"}},
+                {"type": "response_item", "payload": {"type": "function_call", "name": "wait", "call_id": "c3", "arguments": "{}"}},
+                {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1",
+                                                      "output": [{"type": "input_text", "text": '{"answers":{"storage":{"answers":["Postgres"]}}}'}]}},
+                said("UserMessage", "Postgres", 3)]
+        (d / ("rollout-2026-10-16T10-30-15-%s.jsonl" % sid)).write_text("".join(json.dumps(r) + "\n" for r in recs))
+        got = dfs_chat.transcript_messages(sid, "codex")
+        self.assertEqual([(m["role"], m["text"]) for m in got], [("you", "Set up storage."), ("agent", "One choice."), ("agent", ""), ("you", "Postgres")])
+        q = got[2]["question"][0]
+        self.assertEqual((q["text"], q["header"], q["multi"]), ("Which database?", "Storage", False))
+        self.assertEqual([o["label"] for o in q["options"]], ["SQLite (Recommended)", "Postgres"])
+
+    def test_an_opencode_question_tool_call_is_a_question_on_the_message_that_asked_it(self):
+        # opencode 2 (packages/schema/src/question.ts): a `tool` item named `question` whose `state.input` holds
+        # `questions[]` ({question, header, options[{label, description}], multiple}); `streaming` input is a string.
+        sid = "ses_q"
+        os.environ.pop("XDG_DATA_HOME", None)
+        data = self.home / ".local" / "share" / "opencode"
+        data.mkdir(parents=True)
+        db = sqlite3.connect(data / "opencode.db")
+        db.execute("create table session_v2 (id text primary key, time_updated integer not null)")
+        db.execute("create table session_message (id text primary key, session_id text not null, type text not null, seq integer not null, time_created integer not null, time_updated integer not null, data text not null)")
+        db.execute("insert into session_v2 values (?, 1)", (sid,))
+        ask = {"questions": [{"question": "Which database?", "header": "Storage", "multiple": True,
+                              "options": [{"label": "SQLite", "description": "One file."}, {"label": "Postgres", "description": "A server."}]}]}
+        rows = [("m1", "user", {"text": "Set up storage.", "files": []}),
+                ("m2", "assistant", {"content": [{"type": "text", "text": "One choice."},
+                                                 {"type": "tool", "id": "c1", "name": "question", "state": {"status": "running", "input": ask}},
+                                                 {"type": "tool", "id": "c2", "name": "question", "state": {"status": "streaming", "input": '{"questions":['}},
+                                                 {"type": "tool", "id": "c3", "name": "read", "state": {"status": "completed", "input": {"filePath": "x"}}}]}),
+                ("m3", "user", {"text": "SQLite", "files": []})]
+        for i, (mid, kind, body) in enumerate(rows):
+            db.execute("insert into session_message values (?, ?, ?, ?, 1, 1, ?)", (mid, sid, kind, i, json.dumps(body)))
+        db.commit()
+        db.close()
+        got = dfs_chat.transcript_messages(sid, "opencode")
+        self.assertEqual([(m["role"], m["text"]) for m in got], [("you", "Set up storage."), ("agent", "One choice."), ("you", "SQLite")])
+        q = got[1]["question"]
+        self.assertEqual([(x["text"], x["header"], x["multi"], [o["label"] for o in x["options"]]) for x in q],
+                         [("Which database?", "Storage", True, ["SQLite", "Postgres"])])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
