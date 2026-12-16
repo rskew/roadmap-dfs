@@ -1320,6 +1320,16 @@ class Chain(unittest.TestCase):
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
         self.assertEqual(self.git("log", "--format=%s", "-1", "dfs/W1"), "W1.9: the branch edits app")
 
+    def test_a_quit_that_works_but_leaves_head_off_the_branch_is_a_raise(self):
+        self.conflicting_main()
+        r = self.merge_with_patched_git(
+            "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
+            "if a[:2] == ('rebase', '--abort') or a[:3] == ('checkout', '-q', '-f') else real(*a, **k)")
+        self.assertEqual(r.stdout.strip(), "refused", r.stdout + r.stderr)
+        self.assertEqual(list((self.root / ".git").glob("worktrees/*/rebase-*")), [])
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.wt), "HEAD")   # detached
+        self.assertIn("a forced checkout of dfs/W1", self.log("raise")[0]["body"])
+
     def test_a_conflicting_merge_whose_abort_fails_is_a_raise_not_a_silent_unfinished_merge(self):
         self.conflicting_main()
         r = self.merge_with_patched_git(

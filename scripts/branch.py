@@ -783,8 +783,9 @@ def _rebase(task, wt, name):
     """Replay the branch's commits on the default branch, in the worktree, so the merge
     that follows is a plain `--no-ff` of a branch that starts at the default branch's tip.
     A rebase that conflicts is aborted and reopens the item (`_reopen`); returns whether
-    the branch is now on the default branch. Otherwise it returns what `merge` does: "conflict",
-    or "refused" when a raise was needed because git would not drop the stopped rebase."""
+    the branch is now on the default branch. It returns True when the branch is on the default
+    branch, "conflict" when the rebase conflicted and an open node asks for it to be redone,
+    or "refused" when git would not drop the stopped rebase and a raise was logged."""
     default = dfs_paths.branch()
     if _git("merge-base", "--is-ancestor", default, name).returncode == 0:
         return True
@@ -840,20 +841,24 @@ def _raise_stuck_rebase(task, wt, name, aborted):
         "What I need from you: clear the stopped rebase in %s, then answer this.\n"
         "%s is finished and reviewed, but its rebase onto %s was stopped and git would not "
         "abort it (`git rebase --abort` failed: %s). Neither did `git rebase --quit` and "
-        "a reset to %s clear it. Run `git status` in %s, find out what stops it, and run "
-        "`git rebase --abort`. That clears this raise too, or answer it: either way the chain "
+        "a forced checkout of %s clear it. Run `git status` in %s, find out what stops it, and "
+        "put the worktree back on %s: `git rebase --abort` if the rebase is still stopped, else "
+        "`git checkout -f %s`. That clears this raise too, or answer it: either way the chain "
         "rebases the item again when the next review passes.")
-        % (dfs_paths.rel(wt), name, default, _gist(out_of(aborted)), name, dfs_paths.rel(wt)))
+        % (dfs_paths.rel(wt), name, default, _gist(out_of(aborted)), name, dfs_paths.rel(wt),
+           name, name))
 
 
 def _quit_rebase(wt, name):
     """`git rebase --abort` failed, so drop the stopped rebase another way: `--quit` forgets
     it and leaves HEAD detached on the stopped commit, and a forced checkout of the branch
     (which a stopped rebase never moves) puts the work tree back as the abort would. Returns
-    whether no rebase is stopped any more."""
+    whether no rebase is stopped any more and HEAD is on the branch: a `--quit` that worked
+    with a checkout that failed leaves HEAD detached, which the next rebase must not start from."""
     _git("rebase", "--quit", cwd=wt)
     _git("checkout", "-q", "-f", name, cwd=wt)
-    return not _rebase_in(wt)
+    head = _git("symbolic-ref", "-q", "HEAD", cwd=wt).stdout.strip()
+    return not _rebase_in(wt) and head == "refs/heads/%s" % name
 
 
 def _rebase_in(wt):
@@ -1132,8 +1137,8 @@ def merge(task):
     asks for it to be committed or dropped), "conflict" when the branch cannot be rebased
     onto the default branch, which has moved (an open node is added), "guard" when a hook
     refused a clean merge or the task's files (an open node names its message), "refused"
-    when the author's edits overlap, or git would not abort a stopped merge or rebase (a raise is
-    logged; see `_unmerged`, `_rebase`) or "blocked" when the
+    when the author's edits overlap or git would not abort a stopped merge or rebase (a raise is
+    logged; see `_unmerged`, `_rebase`), or "blocked" when the
     merge went through (the worktree and branch are gone) but the author's edits set aside for
     it conflict with what it brought in (a raise names the stash that keeps them). A merge, cherry-pick,
     revert or rebase the author has left unfinished in the checkout is a `BranchError` before
@@ -1371,7 +1376,8 @@ def main(argv):
             "guard": "not merged: a hook refused the commit, so a node asks for what it names to be fixed",
             "conflict": "not merged: it conflicts with %s, so a node asks for the branch to be rebased onto it" %
                         dfs_paths.branch(),
-            "refused": "not merged: git would overwrite uncommitted edits here, or would not abort a stopped merge or rebase; raised for the author",
+            "refused": "not merged: git would overwrite uncommitted edits here "
+                       "or would not abort a stopped merge or rebase, so it is raised for the author",
             "blocked": "dfs/%s merged, but putting your edits back conflicted with it, so a raise names the stash that keeps them" % argv[2],
             "held": "not merged: GitHub mode holds dfs/%s, with its worktree, until you open its pull request"
                     % argv[2],
