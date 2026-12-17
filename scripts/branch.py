@@ -783,32 +783,74 @@ def _rebase(task, wt, name):
     """Replay the branch's commits on the default branch, in the worktree, so the merge
     that follows is a plain `--no-ff` of a branch that starts at the default branch's tip.
     A rebase that conflicts is aborted and reopens the item (`_reopen`); returns whether
-    the branch is now on the default branch."""
+    the branch is now on the default branch. A rebase git would not abort reopens the item the
+    same way, with a node that asks for the abort."""
     default = dfs_paths.branch()
     if _git("merge-base", "--is-ancestor", default, name).returncode == 0:
         return True
+    if _rebase_in(wt):
+        # A session left its own rebase unfinished: aborting it would throw its
+        # resolutions away, and there are no conflicts of ours to name.
+        _reopen_with(task, wt, "Finish or abort the rebase left unfinished in the %s worktree" % name,
+                     "%s is finished and reviewed, but a rebase is unfinished in its worktree %s. "
+                     "Run `git rebase --continue` (or `--abort`), and rebase it onto %s if it "
+                     "is not yet on it." % (name, dfs_paths.rel(wt), default),
+                     "a rebase was left unfinished in the worktree")
+        return False
+    hidden = put_back_tracked(wt)
+    files = []
+    aborted = None
+    try:
+        r = _git(*_identity(), "rebase", default, cwd=wt)
+        if r.returncode != 0:
+            files = _git("diff", "--name-only", "--diff-filter=U", cwd=wt).stdout.split()
+            aborted = _git("rebase", "--abort", cwd=wt)
+    except BaseException:
+        # An interrupt (Stop chain's SIGINT) or a crash while the rebase is stopped must not
+        # leave it stopped: the item's own fix-up node runs `git rebase` in this worktree.
+        aborted = _git("rebase", "--abort", cwd=wt)
+        if _rebase_in(wt):
+            try:
+                _reopen_unaborted_rebase(task, wt, name, aborted)
+            except Exception:
+                pass    # the interrupt is what goes on up, not a failure to write the node
+        raise
+    finally:
+        if hidden:
+            share_ignored_state(wt, again=hidden)
+    if r.returncode == 0:
+        return True
+    if _rebase_in(wt):
+        _reopen_unaborted_rebase(task, wt, name, aborted)
+        return False
+    _reopen(task, wt, name, files)
+    return False
+
+
+def _reopen_unaborted_rebase(task, wt, name, aborted):
+    """`git rebase --abort` (`aborted` is its result) left the rebase stopped, so the node that
+    would run `git rebase` cannot: reopen the item with a node that says why and asks for the abort.
+    The abort puts the branch back as it was before the rebase, which drops this node too (it sits
+    on the stopped rebase, and so does one put on the branch ref), so the node says so: the item
+    is then merged again and `_reopen` adds the node for the conflict if it is still there."""
+    default = dfs_paths.branch()
+    _reopen_with(task, wt, "Abort the rebase of %s that git would not abort" % name,
+                 "%s is finished and reviewed, but its rebase onto %s was stopped and `git rebase "
+                 "--abort` failed: %s In worktree %s find out what stops it (`git status`) and run "
+                 "`git rebase --abort`. The abort also drops this node, because it puts the branch back "
+                 "as it was before the rebase: that is expected, and there is then nothing to commit. "
+                 "The item is merged again afterwards and, if it still conflicts with %s, reopens "
+                 "with a node to rebase it and resolve the conflicts."
+                 % (name, default, _gist(out_of(aborted)), dfs_paths.rel(wt), default),
+                 "the rebase onto %s could not be aborted" % default)
+
+
+def _rebase_in(wt):
+    """Whether a rebase is stopped in the worktree `wt`."""
     for marker in ("rebase-merge", "rebase-apply"):
         path = Path(_git("rev-parse", "--git-path", marker, cwd=wt).stdout.strip())
         if (path if path.is_absolute() else wt / path).exists():
-            # A session left its own rebase unfinished: aborting it would throw its
-            # resolutions away, and there are no conflicts of ours to name.
-            _reopen_with(task, wt, "Finish or abort the rebase left unfinished in the %s worktree" % name,
-                         "%s is finished and reviewed, but a rebase is unfinished in its worktree %s. "
-                         "Run `git rebase --continue` (or `--abort`), and rebase it onto %s if it "
-                         "is not yet on it." % (name, dfs_paths.rel(wt), default),
-                         "a rebase was left unfinished in the worktree")
-            return False
-    hidden = put_back_tracked(wt)
-    r = _git(*_identity(), "rebase", default, cwd=wt)
-    files = []
-    if r.returncode != 0:
-        files = _git("diff", "--name-only", "--diff-filter=U", cwd=wt).stdout.split()
-        _git("rebase", "--abort", cwd=wt)
-    if hidden:
-        share_ignored_state(wt, again=hidden)
-    if r.returncode == 0:
-        return True
-    _reopen(task, wt, name, files)
+            return True
     return False
 
 
@@ -928,6 +970,17 @@ def _stash_kept(task, paths, saved, why):
         % (task, why, ", ".join(paths), saved[:12], task, saved[:12]))
 
 
+def _reopen_unaborted_merge(task, wt, name, aborted):
+    """`git merge --abort` (`aborted` is its result) left the merge unfinished in the author's
+    checkout: reopen the item with a node that says why and asks for the abort."""
+    default = dfs_paths.branch()
+    _reopen_with(task, wt, "Abort the merge of %s into %s that git would not abort" % (name, default),
+                 "%s is finished and reviewed, but git could not merge it into %s and `git merge "
+                 "--abort` failed: %s In %s run `git status`, find out what stops it, and run "
+                 "`git merge --abort`." % (name, default, _gist(out_of(aborted)), dfs_paths.work_root()),
+                 "the merge into %s could not be aborted" % default)
+
+
 def _unmerged(task, wt, name, r, restore=lambda: None):
     """A merge git did not complete leaves the default branch as it was, and the item
     open. A conflict is work (the default branch moved after the rebase): the merge is
@@ -941,8 +994,11 @@ def _unmerged(task, wt, name, r, restore=lambda: None):
     default = dfs_paths.branch()
     if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
         files = _git("diff", "--name-only", "--diff-filter=U").stdout.split()
-        _git("merge", "--abort")
+        aborted = _git("merge", "--abort")
         restore()
+        if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
+            _reopen_unaborted_merge(task, wt, name, aborted)
+            return "conflict"
         if files:
             _reopen(task, wt, name, files)
             return "conflict"
@@ -1069,13 +1125,13 @@ def merge(task):
     again, `_restore`), "merged", "dirty" when the worktree holds
     uncommitted work that is not the task's (left in place, nothing merged; an open node
     asks for it to be committed or dropped), "conflict" when the branch cannot be rebased
-    onto the default branch, which has moved (an open node is added), "guard" when a hook
-    refused a clean merge or the task's files (an open node names its message), "refused"
-    when the author's edits overlap (a raise is logged; see `_unmerged`) or "blocked" when the
-    merge went through (the worktree and branch are gone) but the author's edits set aside for
-    it conflict with what it brought in (a raise names the stash that keeps them). A merge, cherry-pick,
-    revert or rebase the author has left unfinished in the checkout is a `BranchError` before
-    anything is touched (it is theirs, and `_unmerged` would abort it), and it is met before the
+    onto the default branch, which has moved, or when git would not abort a stopped rebase or
+    merge (an open node is added), "guard" when a hook refused a clean merge or the task's
+    files (an open node names its message), "refused" when the author's edits overlap (a raise
+    is logged; see `_unmerged`) or "blocked" when the merge went through (the worktree and
+    branch are gone) but the author's edits set aside for it conflict with what it brought in
+    (a raise names the stash that keeps them). A merge, cherry-pick, revert or rebase the
+    author has left unfinished in the checkout is a `BranchError` before anything is touched (it is theirs, and `_unmerged` would abort it), and it is met before the
     off-branch check, since a rebase detaches HEAD; so is a checkout on another branch or on a
     detached HEAD.
     """
@@ -1178,7 +1234,12 @@ def merge(task):
         # leaves them in the stash alone, so no way out may skip putting them back: an unfinished
         # merge is aborted first, and a stash that no longer applies is raised for by name.
         if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
-            _git("merge", "--abort")
+            aborted = _git("merge", "--abort")
+            if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
+                try:
+                    _reopen_unaborted_merge(task, wt, name, aborted)
+                except Exception:
+                    pass    # the interrupt is what goes on up, not a failure to write the node
         if held and not _put_back(*held.pop()):
             _stash_kept(task, paths, saved, "was interrupted, and")
         raise
