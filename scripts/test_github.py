@@ -75,7 +75,7 @@ class Switch(unittest.TestCase):
         got = dfs_paths.write_review({"backend": "gardenos-review --hub x", "name": "gardenos",
                                       "remote": "hub", "token": "$GARDENOS_TOKEN"})
         self.assertEqual(got, {"backend": "gardenos-review --hub x", "name": "gardenos",
-                               "remote": "hub", "token": "$GARDENOS_TOKEN"})
+                               "remote": "hub", "token": "$GARDENOS_TOKEN", "push": ""})
         self.assertEqual(dfs_paths.read_github(), "hub")   # the same switch for everything that asks
         self.assertEqual(dfs_paths.write_review(None), {})
         self.assertFalse(dfs_paths.review_file().exists())
@@ -84,9 +84,18 @@ class Switch(unittest.TestCase):
     def test_a_review_setting_with_only_a_remote_is_github_and_a_blank_remote_is_origin(self):
         dfs_paths.review_file().parent.mkdir(parents=True, exist_ok=True)
         dfs_paths.review_file().write_text("# comment\n\nremote: up\nunknown: x\n")
-        self.assertEqual(dfs_paths.read_review(), {"backend": "github", "name": "", "remote": "up", "token": ""})
+        self.assertEqual(dfs_paths.read_review(), {"backend": "github", "name": "", "remote": "up", "token": "", "push": ""})
         dfs_paths.review_file().write_text("backend: github\n")
         self.assertEqual(dfs_paths.read_review()["remote"], "origin")
+
+    def test_the_push_key_reads_external_and_nothing_else_and_a_bad_one_is_refused(self):
+        dfs_paths.write_review({"remote": "hub", "push": "external"})
+        self.assertIn("push: external", dfs_paths.review_file().read_text())
+        self.assertEqual(dfs_paths.read_review()["push"], "external")
+        dfs_paths.review_file().write_text("push: maybe\n")
+        self.assertEqual(dfs_paths.read_review()["push"], "")
+        with self.assertRaises(ValueError):
+            dfs_paths.write_review({"push": "maybe"})
 
     def test_the_review_setting_wins_over_github_and_github_alone_still_works(self):
         dfs_paths.write_github("old")
