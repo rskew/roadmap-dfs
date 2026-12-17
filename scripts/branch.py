@@ -1083,9 +1083,12 @@ def _task_details(task):
 def _push_held(task, wt, name):
     """Push a held item's branch to its open pull request, "held" when it went (or there is no
     pull request yet); a rejected push reopens the item with a node and is "pushed-over", and one
-    that failed for the network or a credential is "push-failed", with a node saying so."""
+    that failed for the network or a credential is "push-failed", with a node saying so. "held"
+    without a push when `.dfs/review` says `push: external`: another process pushes the branch."""
     import tree as dfs_tree
     if not dfs_tree.pr_url(dfs_tree.load(task)):
+        return "held"
+    if dfs_paths.read_review().get("push") == "external":
         return "held"
     remote = dfs_paths.read_github()
     r = _git_net("push", remote, name, cwd=wt)
@@ -1120,7 +1123,7 @@ def merge(task):
     "held" in GitHub mode (`.dfs/github`), once the task's files are committed and the worktree
     is clean: the branch and worktree are kept for the pull request the author opens, and pushed
     to it when it is open ("pushed-over" when GitHub refuses the push, "push-failed" when it
-    cannot be made, `_push_held`). Else
+    cannot be made, `_push_held`; no push when `.dfs/review` says `push: external`). Else
     "none" when the task has no branch (one whose worktree was removed by hand is checked out
     again, `_restore`), "merged", "dirty" when the worktree holds
     uncommitted work that is not the task's (left in place, nothing merged; an open node

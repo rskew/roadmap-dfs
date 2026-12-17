@@ -330,7 +330,8 @@ def review_file() -> Path:
     return state() / "review"
 
 
-REVIEW_KEYS = ("backend", "name", "remote", "token")
+REVIEW_KEYS = ("backend", "name", "remote", "token", "push")
+PUSH_MODES = ("external",)
 
 
 def read_review() -> dict:
@@ -341,6 +342,8 @@ def read_review() -> dict:
         name     what the backend's marks on nodes are called; the command's first word when absent
         remote   the git remote to push to (`origin` when absent or not a remote's name)
         token    where the token lives: a file's path, or `$NAME` for an environment variable
+        push     `external` when another process pushes the held branch to its pull request, so
+                 `branch._push_held` leaves the push to it; anything else reads as "" (dfs pushes)
 
     Every key is present in the answer, "" when not written (`backend` is `github` then)."""
     try:
@@ -354,6 +357,7 @@ def read_review() -> dict:
             out[key.strip()] = value.strip()
     out["backend"] = out["backend"] or "github"
     out["remote"] = out["remote"] if _REMOTE.fullmatch(out["remote"]) else "origin"
+    out["push"] = out["push"] if out["push"] in PUSH_MODES else ""
     return out
 
 
@@ -372,6 +376,8 @@ def write_review(setting) -> dict:
     remote = str(setting.get("remote") or "").strip()
     if remote and not _REMOTE.fullmatch(remote):
         raise ValueError("a remote is a git remote's name, such as origin")
+    if setting.get("push") and setting["push"] not in PUSH_MODES:
+        raise ValueError("push is %s, not %r" % (" or ".join(PUSH_MODES), setting["push"]))
     lines = ["%s: %s" % (k, " ".join(str(setting[k]).split())) for k in REVIEW_KEYS if setting.get(k)]
     review_file().parent.mkdir(parents=True, exist_ok=True)
     review_file().write_text("\n".join(lines) + "\n")

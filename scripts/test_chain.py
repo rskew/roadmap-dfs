@@ -467,6 +467,23 @@ class Chain(unittest.TestCase):
         self.assertNotIn("moved on GitHub", node["fields"]["Approach"])
         self.assertEqual(dfs_tree.status_of(self.tree())[0], "open")
 
+    def test_with_push_external_the_hold_does_not_push_the_fix_to_the_pull_request(self):
+        bare, view, gh = self.github_task()
+        self.assertEqual(gh("pr", "W1").returncode, 0)
+        pushed = self.git("rev-parse", "dfs/W1", cwd=bare)
+        (self.root / ".dfs" / "review").write_text("remote: hub\npush: external\n")
+        self.commit_in_worktree()
+        r = self.merge_by_hand()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.git("rev-parse", "dfs/W1", cwd=bare), pushed)
+        self.assertNotEqual(self.git("rev-parse", "dfs/W1", cwd=self.wt), pushed)
+        # not even a remote that cannot be reached reopens the task: nothing is pushed
+        self.git("remote", "set-url", "hub", str(self.aside / "nowhere.git"))
+        (self.wt / "app.txt").write_text("worked again\n")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "W1.2: again", cwd=self.wt)
+        self.assertEqual(self.merge_by_hand().returncode, 0)
+        self.assertEqual(dfs_tree.status_of(self.tree())[0], "done")
+
     def test_github_mode_end_to_end_hold_open_pr_comment_fix_push_and_merge(self):
         bare, view, gh = self.github_task()
         url = self.PR

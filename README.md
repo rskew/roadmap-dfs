@@ -37,9 +37,10 @@ backend: gardenos-review --hub https://hub.example
 name: gardenos
 remote: hub
 token: $GARDENOS_TOKEN
+push: external
 ```
 
-- `backend`: `github`, or the command. `name`: what marks on nodes are called (the command's first word if absent). `remote`: the git remote to push to. `token`: a file's path, or `$NAME` for an environment variable.
+- `backend`: `github`, or the command. `name`: what marks on nodes are called (the command's first word if absent). `remote`: the git remote to push to. `token`: a file's path, or `$NAME` for an environment variable. `push`: `external` says another process pushes the held branch to its proposal, so dfs does not push the fixes a finish leaves there (it still pushes once, to open the proposal); left out, dfs pushes.
 - dfs never reads the token. It passes its location to the backend (`DFS_REVIEW_TOKEN_FILE` or `DFS_REVIEW_TOKEN_ENV`) and gives git a credential helper (`scripts/review_credential.py`) that prints it, so the one token serves the backend and `git push`. The user name git sends is `DFS_REVIEW_USER`, else `token`.
 - A node made from a comment ends with `(<name> <kind> <id>)`; old `(github <kind> <id>)` marks are still read, so old comments do not come back.
 - A comment a command returns has a `kind` of one word (letters, digits, `_`), an `id` that is not empty and has no space or `)`, and `who`, `text`, `where` and `link` as strings; otherwise the read is an error that names the comment. A comment with no text is dropped. A command backend cannot be named `github`: that name is the built-in one's, and its ids would clash.
