@@ -829,12 +829,18 @@ def _rebase(task, wt, name):
 
 def _reopen_unaborted_rebase(task, wt, name, aborted):
     """`git rebase --abort` (`aborted` is its result) left the rebase stopped, so the node that
-    would run `git rebase` cannot: reopen the item with a node that says why and asks for the abort."""
+    would run `git rebase` cannot: reopen the item with a node that says why and asks for the abort.
+    The abort puts the branch back as it was before the rebase, which drops this node too (it sits
+    on the stopped rebase, and so does one put on the branch ref), so the node says so: the item
+    is then merged again and `_reopen` adds the node for the conflict if it is still there."""
     default = dfs_paths.branch()
     _reopen_with(task, wt, "Abort the rebase of %s that git would not abort" % name,
                  "%s is finished and reviewed, but its rebase onto %s was stopped and `git rebase "
-                 "--abort` failed: %s In worktree %s find out what stops it (`git status`), run "
-                 "`git rebase --abort`, then rebase it onto %s and resolve the conflicts."
+                 "--abort` failed: %s In worktree %s find out what stops it (`git status`) and run "
+                 "`git rebase --abort`. The abort also drops this node, because it puts the branch back "
+                 "as it was before the rebase: that is expected, and there is then nothing to commit. "
+                 "The item is merged again afterwards and, if it still conflicts with %s, reopens "
+                 "with a node to rebase it and resolve the conflicts."
                  % (name, default, _gist(out_of(aborted)), dfs_paths.rel(wt), default),
                  "the rebase onto %s could not be aborted" % default)
 

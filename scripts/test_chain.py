@@ -1311,7 +1311,22 @@ class Chain(unittest.TestCase):
         text = (self.wt / ".dfs/items/W1.md").read_text()
         self.assertIn("Abort the rebase of dfs/W1 that git would not abort", text)
         self.assertIn("cannot abort", text)
+        self.assert_abort_drops_the_node_and_the_next_merge_reopens()
+
+    def assert_abort_drops_the_node_and_the_next_merge_reopens(self):
+        """What the node for a rebase git would not abort promises. It says that the abort asked
+        for drops it, and it does (git puts the branch back as it was), so what must hold is that
+        the next merge of the item meets the same conflict and reopens it with the normal node."""
+        node = "Abort the rebase of dfs/W1 that git would not abort"
+        self.assertIn("also drops this node", (self.wt / ".dfs/items/W1.md").read_text())
         self.git("rebase", "--abort", cwd=self.wt)
+        self.assertNotIn(node, (self.wt / ".dfs/items/W1.md").read_text())
+        r = self.merge_with_patched_git("real")
+        self.assertEqual(r.stdout.strip(), "conflict", r.stdout + r.stderr)
+        self.assertEqual(self.stopped_rebases(), [])
+        text = (self.wt / ".dfs/items/W1.md").read_text()
+        self.assertIn("Rebase dfs/W1 onto", text)
+        self.assertNotIn(node, text)
 
     def test_a_conflicting_merge_whose_abort_fails_reopens_the_item_with_a_node_saying_so(self):
         self.conflicting_main()
@@ -1321,6 +1336,7 @@ class Chain(unittest.TestCase):
         self.assertIn("Abort the merge of dfs/W1 into", text)
         self.assertIn("cannot abort", text)
         self.git("merge", "--abort")
+        self.assertIn("Abort the merge of dfs/W1 into", (self.wt / ".dfs/items/W1.md").read_text())
 
     def test_an_interrupt_during_the_rebase_itself_aborts_it_before_it_goes_on(self):
         self.conflicting_main()
@@ -1340,8 +1356,7 @@ class Chain(unittest.TestCase):
             "(_ for _ in ()).throw(KeyboardInterrupt) if a[:2] == ('diff', '--name-only') else real(*a, **k)")
         self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
         self.assertTrue(self.stopped_rebases())
-        self.assertIn("Abort the rebase of dfs/W1 that git would not abort", (self.wt / ".dfs/items/W1.md").read_text())
-        self.git("rebase", "--abort", cwd=self.wt)
+        self.assert_abort_drops_the_node_and_the_next_merge_reopens()
 
     def test_an_interrupted_merge_whose_abort_fails_reopens_the_item_with_a_node(self):
         self.conflicting_main()
@@ -1352,6 +1367,7 @@ class Chain(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
         self.assertIn("Abort the merge of dfs/W1 into", (self.wt / ".dfs/items/W1.md").read_text())
         self.git("merge", "--abort")
+        self.assertIn("Abort the merge of dfs/W1 into", (self.wt / ".dfs/items/W1.md").read_text())
 
     def test_an_interrupted_merge_whose_node_cannot_be_written_still_ends_in_the_interrupt(self):
         self.conflicting_main()
