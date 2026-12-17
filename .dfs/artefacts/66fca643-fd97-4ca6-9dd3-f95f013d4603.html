@@ -57,6 +57,8 @@
   <div class="arrow">&#8595;</div>
   <div class="st ok"><b>5. The item is merged again</b>The tree is complete and the last work session is newer than the last review, so a review runs, then the merge. If it still conflicts, <code>_reopen</code> adds the normal node: rebase onto the default branch and resolve the conflicts.</div>
 </div>
+<h2>Wrong if</h2>
+<p>The item is not merged again after the abort, or the merge does not reopen it with the rebase node while the conflict is still there. Check: abort the stopped rebase and watch the next chain run.</p>
 <h2>Ways to keep the node, and why not</h2>
 <table>
   <tr><th>Way</th><th>Result</th></tr>
