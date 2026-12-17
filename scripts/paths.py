@@ -186,11 +186,18 @@ def task_items(task: str) -> Path:
 
 
 def worktree_states():
-    """The `.dfs` of every item worktree under this work root."""
+    """The `.dfs` of every item worktree under this work root. Kept for the rest of a
+    `tree.read_scope()`, like `worktree`: nothing moves a worktree inside one."""
+    memo = getattr(reading, "memo", None)
+    if memo is not None and ("worktree_states",) in memo:
+        return list(memo[("worktree_states",)])
     try:
-        return sorted(d / STATE_DIR_NAME for d in worktrees().iterdir() if is_worktree_dir(d))
+        found = sorted(d / STATE_DIR_NAME for d in worktrees().iterdir() if is_worktree_dir(d))
     except OSError:
-        return []
+        found = []
+    if memo is not None:
+        memo[("worktree_states",)] = found
+    return list(found)
 
 
 def artefact_file(name: str) -> Path:
@@ -389,6 +396,16 @@ def read_github() -> str:
     `.dfs/github` holds, `origin` when the file is empty, "" when there is no file and the roadmap
     merges a finished task locally. In GitHub mode a finished task is held unmerged until the author
     opens its PR (README, "GitHub mode"); the review backend, GitHub's or another, is `review.py`'s."""
+    memo = getattr(reading, "memo", None)
+    if memo is not None and ("github",) in memo:
+        return memo[("github",)]
+    found = _read_github()
+    if memo is not None:
+        memo[("github",)] = found     # a pass over many tasks asks this three times per task
+    return found
+
+
+def _read_github() -> str:
     if review_file().exists():
         return read_review()["remote"]
     try:

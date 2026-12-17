@@ -99,7 +99,6 @@ import socket
 import sys
 import threading
 import time
-import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -1587,6 +1586,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             # Whatever else goes wrong is still answered, in JSON: a request left to die closes the socket with
             # no reply, which a proxy in front shows as 502 and the page as "error 502".
+            import traceback    # only here: it costs the start-up 50 ms (it pulls in `inspect`)
             traceback.print_exc()
             return self.json(500, dict(error="the server failed: %s: %s" % (type(e).__name__, e)))
 
