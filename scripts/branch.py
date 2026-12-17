@@ -1127,11 +1127,11 @@ def merge(task):
     asks for it to be committed or dropped), "conflict" when the branch cannot be rebased
     onto the default branch, which has moved, or when git would not abort a stopped rebase or
     merge (an open node is added), "guard" when a hook refused a clean merge or the task's
-    files (an open node names its message), "refused" when the author's edits overlap (a raise is logged; see `_unmerged`) or "blocked" when the
-    merge went through (the worktree and branch are gone) but the author's edits set aside for
-    it conflict with what it brought in (a raise names the stash that keeps them). A merge, cherry-pick,
-    revert or rebase the author has left unfinished in the checkout is a `BranchError` before
-    anything is touched (it is theirs, and `_unmerged` would abort it), and it is met before the
+    files (an open node names its message), "refused" when the author's edits overlap (a raise
+    is logged; see `_unmerged`) or "blocked" when the merge went through (the worktree and
+    branch are gone) but the author's edits set aside for it conflict with what it brought in
+    (a raise names the stash that keeps them). A merge, cherry-pick, revert or rebase the
+    author has left unfinished in the checkout is a `BranchError` before anything is touched (it is theirs, and `_unmerged` would abort it), and it is met before the
     off-branch check, since a rebase detaches HEAD; so is a checkout on another branch or on a
     detached HEAD.
     """
