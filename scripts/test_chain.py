@@ -1295,50 +1295,32 @@ class Chain(unittest.TestCase):
 
     FAIL_REBASE_ABORT = ("lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
                          "if a[:2] == ('rebase', '--abort') else real(*a, **k)")
-    FAIL_REBASE_ABORT_AND_QUIT = ("lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
-                                  "if a[:2] in (('rebase', '--abort'), ('rebase', '--quit')) else real(*a, **k)")
+    FAIL_MERGE_ABORT = ("lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
+                        "if a[:2] == ('merge', '--abort') else real(*a, **k)")
+    INTERRUPT_AT_CONFLICT = ("(_ for _ in ()).throw(KeyboardInterrupt) "
+                             "if a[:2] == ('diff', '--name-only') and '--diff-filter=U' in a else real(*a, **k)")
 
-    def test_a_conflicting_rebase_whose_abort_fails_is_cleared_another_way_and_the_node_survives(self):
+    def stopped_rebases(self):
+        return list((self.root / ".git").glob("worktrees/*/rebase-*"))
+
+    def test_a_conflicting_rebase_whose_abort_fails_reopens_the_item_with_a_node_saying_so(self):
         self.conflicting_main()
         r = self.merge_with_patched_git(self.FAIL_REBASE_ABORT)
         self.assertEqual(r.stdout.strip(), "conflict", r.stdout + r.stderr)
-        self.assertEqual(list((self.root / ".git").glob("worktrees/*/rebase-*")), [])
-        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
-        self.assertEqual(self.git("status", "--porcelain", cwd=self.wt), "")
-        self.assertIn("Rebase dfs/W1 onto", self.git("show", "dfs/W1:.dfs/items/W1.md"))
-
-    def test_a_rebase_nothing_clears_is_a_raise_and_the_branch_is_left_as_it_was(self):
-        self.conflicting_main()
-        before = self.git("rev-parse", "dfs/W1")
-        r = self.merge_with_patched_git(self.FAIL_REBASE_ABORT_AND_QUIT)
-        self.assertEqual(r.stdout.strip(), "refused", r.stdout + r.stderr)
-        self.assertTrue(list((self.root / ".git").glob("worktrees/*/rebase-*")))
-        self.assertIn("cannot abort", self.log("raise")[0]["body"])
-        # the abort the raise asks for leaves the branch as it was: nothing was committed on the stopped rebase
+        self.assertTrue(self.stopped_rebases())
+        text = (self.wt / ".dfs/items/W1.md").read_text()
+        self.assertIn("Abort the rebase of dfs/W1 that git would not abort", text)
+        self.assertIn("cannot abort", text)
         self.git("rebase", "--abort", cwd=self.wt)
-        self.assertEqual(self.git("rev-parse", "dfs/W1"), before)
-        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
-        self.assertEqual(self.git("log", "--format=%s", "-1", "dfs/W1"), "W1.9: the branch edits app")
 
-    def test_a_quit_that_works_but_leaves_head_off_the_branch_is_a_raise(self):
+    def test_a_conflicting_merge_whose_abort_fails_reopens_the_item_with_a_node_saying_so(self):
         self.conflicting_main()
-        r = self.merge_with_patched_git(
-            "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
-            "if a[:2] == ('rebase', '--abort') or a[:3] == ('checkout', '-q', '-f') else real(*a, **k)")
-        self.assertEqual(r.stdout.strip(), "refused", r.stdout + r.stderr)
-        self.assertEqual(list((self.root / ".git").glob("worktrees/*/rebase-*")), [])
-        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.wt), "HEAD")   # detached
-        self.assertIn("a forced checkout of dfs/W1", self.log("raise")[0]["body"])
-
-    def test_a_conflicting_merge_whose_abort_fails_is_a_raise_not_a_silent_unfinished_merge(self):
-        self.conflicting_main()
-        r = self.merge_with_patched_git(
-            "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
-            "if a[:2] == ('merge', '--abort') else real(*a, **k)",
-            before="branch._rebase = lambda *a: True\n")
-        self.assertEqual(r.stdout.strip(), "refused", r.stdout + r.stderr)
-        self.assertIn("could not merge", self.log("raise")[0]["body"])
-        self.assertIn("cannot abort", self.log("raise")[0]["body"])
+        r = self.merge_with_patched_git(self.FAIL_MERGE_ABORT, before="branch._rebase = lambda *a: True\n")
+        self.assertEqual(r.stdout.strip(), "conflict", r.stdout + r.stderr)
+        text = (self.wt / ".dfs/items/W1.md").read_text()
+        self.assertIn("Abort the merge of dfs/W1 into", text)
+        self.assertIn("cannot abort", text)
+        self.git("merge", "--abort")
 
     def test_an_interrupt_during_the_rebase_itself_aborts_it_before_it_goes_on(self):
         self.conflicting_main()
@@ -1347,42 +1329,37 @@ class Chain(unittest.TestCase):
             "else real(*a, **k)",
             before="def self_interrupt(r):\n    raise KeyboardInterrupt\n")
         self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
-        self.assertEqual(list((self.root / ".git").glob("worktrees/*/rebase-*")), [])
+        self.assertEqual(self.stopped_rebases(), [])
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.wt), "dfs/W1")
 
-    def test_an_interrupt_during_the_rebase_whose_abort_fails_is_a_raise(self):
+    def test_an_interrupt_while_the_rebase_is_stopped_whose_abort_fails_reopens_the_item(self):
         self.conflicting_main()
         r = self.merge_with_patched_git(
             "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
-            "if a[:2] in (('rebase', '--abort'), ('rebase', '--quit')) else "
-            "(_ for _ in ()).throw(KeyboardInterrupt) if a[:2] == ('diff', '--name-only') "
-            "else real(*a, **k)")
+            "if a[:2] == ('rebase', '--abort') else "
+            "(_ for _ in ()).throw(KeyboardInterrupt) if a[:2] == ('diff', '--name-only') else real(*a, **k)")
         self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
-        self.assertTrue(list((self.root / ".git").glob("worktrees/*/rebase-*")))
-        self.assertIn("cannot abort", self.log("raise")[0]["body"])
+        self.assertTrue(self.stopped_rebases())
+        self.assertIn("Abort the rebase of dfs/W1 that git would not abort", (self.wt / ".dfs/items/W1.md").read_text())
         self.git("rebase", "--abort", cwd=self.wt)
 
-    def test_an_interrupted_merge_whose_abort_fails_is_a_raise(self):
+    def test_an_interrupted_merge_whose_abort_fails_reopens_the_item_with_a_node(self):
         self.conflicting_main()
         r = self.merge_with_patched_git(
             "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
-            "if a[:2] == ('merge', '--abort') else "
-            "(_ for _ in ()).throw(KeyboardInterrupt) if a[:2] == ('diff', '--name-only') and '--diff-filter=U' in a "
-            "else real(*a, **k)",
+            "if a[:2] == ('merge', '--abort') else " + self.INTERRUPT_AT_CONFLICT,
             before="branch._rebase = lambda *a: True\n")
         self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
-        self.assertIn("cannot abort", self.log("raise")[0]["body"])
+        self.assertIn("Abort the merge of dfs/W1 into", (self.wt / ".dfs/items/W1.md").read_text())
         self.git("merge", "--abort")
 
-    def test_an_interrupted_merge_whose_raise_cannot_be_logged_still_ends_in_the_interrupt(self):
+    def test_an_interrupted_merge_whose_node_cannot_be_written_still_ends_in_the_interrupt(self):
         self.conflicting_main()
         r = self.merge_with_patched_git(
             "lambda *a, **k: subprocess.CompletedProcess(a, 128, '', 'fatal: cannot abort') "
-            "if a[:2] == ('merge', '--abort') else "
-            "(_ for _ in ()).throw(KeyboardInterrupt) if a[:2] == ('diff', '--name-only') and '--diff-filter=U' in a "
-            "else real(*a, **k)",
+            "if a[:2] == ('merge', '--abort') else " + self.INTERRUPT_AT_CONFLICT,
             before="branch._rebase = lambda *a: True\n"
-                   "branch._raise_blocked = lambda *a: (_ for _ in ()).throw(OSError('log is read-only'))\n")
+                   "branch._reopen_with = lambda *a: (_ for _ in ()).throw(OSError('read-only'))\n")
         self.assertEqual(r.stdout.strip(), "interrupted", r.stdout + r.stderr)
         self.git("merge", "--abort")
 
