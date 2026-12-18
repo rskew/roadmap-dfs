@@ -453,6 +453,13 @@ def transcript_mtime(sid, agent):
         return None
 
 
+def context_of(sid, agent):
+    """How full the chat's session is now (`dfs_context.latest_context`: `{percent, tokens, window}`), or None when
+    the agent's transcript says nothing yet. opencode's sessions are in its store, which holds no reading this reads."""
+    path = None if agent in STORES else transcript_file(sid, agent)
+    return dfs_context.latest_context(tail_records(path), agent) if path else None
+
+
 CHAT_AGENTS = ("claude", "codex", "opencode", "kiro")      # the agents a chat can run under, here and on the screen
 
 TAIL_BYTES = 512 * 1024     # how much of the end of a transcript is read for the activity: a turn's tool calls are in the last of it
@@ -1037,7 +1044,7 @@ class Chats:
                         busy_for=int(time.time() - started) if started else 0,
                         activity=activity(sid, agent, started - 1) if started else None,   # -1: the turn's first line may be stamped just before it began here
                         screen=bool(w and w.has_screen), live=live,
-                        elsewhere=elsewhere, agent=agent, backend=backend,
+                        elsewhere=elsewhere, agent=agent, backend=backend, context=context_of(sid, agent),
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
 
     def reopen(self, scope):

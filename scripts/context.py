@@ -558,6 +558,46 @@ def peak_and_turns(path, provider):
     return best, len(seen)
 
 
+def latest_context(records, provider):
+    """How full a session's context is NOW, from its transcript records (oldest first), or None.
+
+    Not `peak_and_turns`: that is the largest the context ever was, which a compaction does not lower,
+    and a chat wants the size after it. Returns `{percent, tokens, window}`; a part the agent does not
+    say is None, and an agent that says nothing gives None, never 0.
+      claude: the last assistant record's cache read + cache creation tokens, as `peak_and_turns` counts
+        them. Its transcript names no window, so there is no percent.
+      codex: the last `token_count` event's `last_token_usage.input_tokens`, over `model_context_window`.
+      kiro (a v3 session's `messages.jsonl`): the last `session_metadata` record with key `contextUsage`,
+        which holds `usagePercentage` only.
+    opencode keeps its sessions in a store, not in records: it is read by the caller, not here."""
+    tokens = window = percent = None
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        if provider == "claude":
+            usage = (rec.get("message") or {}).get("usage") if rec.get("type") == "assistant" else None
+            if isinstance(usage, dict) and usage:
+                tokens = (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+        elif provider == "codex":
+            payload = rec.get("payload") or {}
+            if rec.get("type") == "event_msg" and payload.get("type") == "token_count":
+                info = payload.get("info") or {}
+                used = (info.get("last_token_usage") or {}).get("input_tokens")
+                if isinstance(used, int):
+                    tokens = used
+                    window = info.get("model_context_window") if isinstance(info.get("model_context_window"), int) else window
+        elif provider == "kiro":
+            body = rec.get("payload") or {}
+            value = body.get("value") if body.get("type") == "session_metadata" and body.get("key") == "contextUsage" else None
+            if isinstance(value, dict) and isinstance(value.get("usagePercentage"), (int, float)):
+                percent = float(value["usagePercentage"])
+    if percent is None and tokens is not None and window:
+        percent = tokens * 100 / window
+    if percent is None and tokens is None:
+        return None
+    return dict(percent=None if percent is None else round(percent, 1), tokens=tokens, window=window)
+
+
 def unmeasured_turns(path, provider):
     """Responses in a stream that carries no context reading, counted without one.
 
