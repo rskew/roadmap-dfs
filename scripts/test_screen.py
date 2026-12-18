@@ -1127,6 +1127,30 @@ class TheChatsMenu(unittest.TestCase):
             ui.unarchive_chat("W1")
             un.assert_called_once_with("W1")
 
+    def test_m_compacts_the_chat_under_the_cursor_after_asking(self):
+        import chat as dfs_chat
+        ui = self.screen([a_chat("W2"), a_chat("W1")], sel=0)
+        with mock.patch.object(dfs_chat.Chats, "sid", lambda self, scope: "s1"), \
+                mock.patch.object(dfs_chat.Chats, "compact") as co:
+            ui.prompt = lambda *a: "n"
+            ui.act(ord("T"))
+            ui.act(ord("j"))
+            ui.act(ord("m"))
+            self.assertEqual(co.call_count, 0)
+            self.assertIn("left as it is", ui.msg)
+            ui.prompt = lambda *a: "y"
+            ui.act(ord("m"))
+            co.assert_called_once_with("W1")
+
+    def test_a_chat_that_cannot_compact_says_why(self):
+        import chat as dfs_chat
+        ui = self.screen([a_chat("W1")])
+        with mock.patch.object(dfs_chat.Chats, "sid", lambda self, scope: "s1"), \
+                mock.patch.object(dfs_chat.Chats, "compact", side_effect=ValueError("kiro cannot compact a chat from here")):
+            ui.prompt = lambda *a: "y"
+            ui.compact_chat("W1")
+            self.assertIn("not compacted: kiro cannot", ui.msg)
+
     def test_the_cursor_stays_on_its_chat_when_the_list_moves(self):
         chats = [a_chat("W1"), a_chat("W2")]
         ui = self.screen(chats)

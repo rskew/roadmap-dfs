@@ -39,6 +39,15 @@ class LatestContext(unittest.TestCase):
         got = dfs_context.latest_context([claude(150_000, 5_000), {"type": "user"}, claude(20_000, 1_000)], "claude")
         self.assertEqual(got, dict(percent=None, tokens=21_000, window=None))
 
+    def test_claude_reads_the_size_after_a_compaction_from_its_boundary_until_the_next_reply(self):
+        boundary = {"type": "system", "subtype": "compact_boundary",
+                    "compactMetadata": {"trigger": "manual", "preTokens": 150_000, "postTokens": 1_740}}
+        got = dfs_context.latest_context([claude(150_000, 5_000), boundary], "claude")
+        self.assertEqual(got, dict(percent=None, tokens=1_740, window=None))
+        got = dfs_context.latest_context([claude(150_000, 5_000), boundary, claude(2_000, 500)], "claude")
+        self.assertEqual(got["tokens"], 2_500, "a reply after it is the reading")
+        self.assertIsNone(dfs_context.latest_context([{"type": "system", "subtype": "compact_boundary"}], "claude"))
+
     def test_codex_has_a_percent_from_its_window(self):
         got = dfs_context.latest_context([codex(100_000, 200_000), codex(50_000, 200_000)], "codex")
         self.assertEqual(got, dict(percent=25.0, tokens=50_000, window=200_000))

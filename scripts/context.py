@@ -599,7 +599,8 @@ def latest_context(records, provider):
     and a chat wants the size after it. Returns `{percent, tokens, window}`; a part the agent does not
     say is None, and an agent that says nothing gives None, never 0.
       claude: the last assistant record's cache read + cache creation tokens, as `peak_and_turns` counts
-        them. Its transcript names no window, so there is no percent.
+        them; a `compact_boundary` record (a compaction just ran) gives `postTokens` until the next reply
+        is counted. Its transcript names no window, so there is no percent.
       codex: the last `token_count` event's `last_token_usage.input_tokens`, over `model_context_window`.
       kiro (a v3 session's `messages.jsonl`): the last `session_metadata` record with key `contextUsage`,
         which holds `usagePercentage` only.
@@ -612,6 +613,10 @@ def latest_context(records, provider):
             usage = (rec.get("message") or {}).get("usage") if rec.get("type") == "assistant" else None
             if isinstance(usage, dict) and usage:
                 tokens = (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+            elif rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+                meta = rec.get("compactMetadata") if isinstance(rec.get("compactMetadata"), dict) else rec
+                if isinstance(meta.get("postTokens"), int):
+                    tokens = meta["postTokens"]
         elif provider == "codex":
             payload = rec.get("payload") or {}
             if rec.get("type") == "event_msg" and payload.get("type") == "token_count":

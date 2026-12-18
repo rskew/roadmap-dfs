@@ -298,6 +298,23 @@ class Web(unittest.TestCase):
             dfs_web.WORK["enabled"] = True
             dfs_web.CHAT["chats"] = saved
 
+    def test_a_chat_is_compacted_through_the_page_only_where_the_agent_can_and_with_the_work_on(self):
+        saved = dfs_web.CHAT["chats"]
+        dfs_web.CHAT["chats"] = None
+        try:
+            self.assertEqual(self.call("POST", "/api/chat/compact", {})[0], 400, "a scope is needed")
+            status, body, _ = self.call("POST", "/api/chat/compact", dict(scope="W1"))
+            self.assertEqual(status, 409, "no session yet: %s" % body)
+            dfs_web.chats().save_sid("W1", "01a14447-0000-7000-8000-000000000001", "codex")
+            status, body, _ = self.call("POST", "/api/chat/compact", dict(scope="W1"))
+            self.assertEqual(status, 409, "codex has no headless /compact here: %s" % body)
+            self.assertFalse(self.call("GET", "/api/chat/W1")[1]["compact"])
+            dfs_web.WORK["enabled"] = False
+            self.assertEqual(self.call("POST", "/api/chat/compact", dict(scope="W1"))[0], 403)
+        finally:
+            dfs_web.WORK["enabled"] = True
+            dfs_web.CHAT["chats"] = saved
+
     def test_a_chat_is_titled_through_the_page_and_the_title_is_off_with_the_work(self):
         saved = dfs_web.CHAT["chats"]
         dfs_web.CHAT["chats"] = None
@@ -1426,6 +1443,46 @@ const tag = () => { const el = $("#chat-context"); return { hidden: el.hidden, t
         self.assertEqual(got["low"], dict(hidden=False, text="context 84k of 200k (42%)", warn=False))
         self.assertEqual(got["high"], dict(hidden=False, text="context 150k of 200k (75%)", warn=True))
         self.assertTrue(got["none"]["hidden"], "no reading: nothing is shown")
+
+    def test_the_chat_offers_compact_only_where_the_agent_can_and_not_while_it_answers(self):
+        """chatDraw from index.html, run in headless chromium (skipped when there is none): the Compact button in the
+        chat's nav is hidden unless the server says `compact`, and off while a turn is answering."""
+        chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
+                  or shutil.which("google-chrome"))
+        if not chrome:
+            self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
+        src = (HERE / "web" / "index.html").read_text()
+        dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
+        dialog = dialog.replace('<button class="btn" id="chat-stop"', '<span class="attach"><button type="button"></button></span><button class="btn" id="chat-stop"')
+        body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
+        js = """
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = s => esc(s), SCROLL = { at: {} }, TOP_SCROLL = { on: false }, PROJECT = "p", toasts = [];
+const toast = (m, bad) => toasts.push(m), chatGrow = () => {};
+""" + body + """
+const btn = () => { const el = $("[data-act=chatcompact]"); return { hidden: el.hidden, disabled: el.disabled }; };
+(async () => {
+  const out = {}; CHAT.scope = "W9";
+  const base = { scope: "W9", messages: [{ role: "you", text: "q" }], busy: false, live: false, elsewhere: false, note: "" };
+  chatDraw({ ...base, compact: true }); out.can = btn();
+  chatDraw({ ...base, messages: [{ role: "you", text: "q2" }], compact: true, busy: true }); out.busy = btn();
+  chatDraw({ ...base, messages: [{ role: "you", text: "q3" }], compact: false }); out.cannot = btn();
+  document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
+})();
+"""
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d) / "chat.html"
+            page.write_text("<!doctype html><body>" + dialog + "<script>" + js + "</script></body>")
+            dom = subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=5000",
+                                  f"--user-data-dir={d}/profile", "--dump-dom", page.as_uri()],
+                                 capture_output=True, text=True, timeout=60).stdout
+        m = re.search(r"RESULT(.*?)END", dom, re.S)
+        self.assertTrue(m, f"the page produced no result: {dom[:300]}")
+        got = json.loads(__import__("html").unescape(m.group(1)))
+        self.assertEqual(got["can"], dict(hidden=False, disabled=False))
+        self.assertEqual(got["busy"], dict(hidden=False, disabled=True))
+        self.assertTrue(got["cannot"]["hidden"], "an agent that cannot compact has no button")
 
     def test_the_chat_lets_the_author_steer_a_busy_turn_and_tags_the_message(self):
         """The chat dialog's markup, chatDraw and the send handler from index.html, run in headless

@@ -137,6 +137,8 @@ ENDED_SLACK = 2     # seconds: an agent still writing its transcript as it is cl
                     # (so a message answered within this long of the end leaves the chat ended too)
 TURN_GRACE = 5              # seconds an agent asked to stop has before it is killed
 TURN_TIMEOUT = 600          # seconds; a turn that takes longer is one nobody is waiting on
+COMPACT = "/compact"        # the agent's own command that replaces a session's history with a summary
+COMPACTS = ("claude",)      # the agents whose headless turn runs COMPACT on the resumed session (`claude -p --resume <sid> "/compact"`; kiro v3's does not, codex and opencode were not run)
 STEERED = ("claude", "codex", "opencode", "kiro")      # the agents whose headless turn reads the chat's inbox (inbox.py), so a message sent while it answers steers it
 
 
@@ -1049,6 +1051,7 @@ class Chats:
                         activity=activity(sid, agent, started - 1) if started else None,   # -1: the turn's first line may be stamped just before it began here
                         screen=bool(w and w.has_screen), live=live,
                         elsewhere=elsewhere, agent=agent, backend=backend, context=context_of(sid, agent),
+                        compact=agent in COMPACTS and bool(sid),      # the page offers Compact
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
 
     def reopen(self, scope):
@@ -1071,7 +1074,9 @@ class Chats:
                                           waiting[0][2] if waiting else held)]
 
     # ── a turn ────────────────────────────────────────────────────────────────────────
-    def send(self, scope, message):
+    def send(self, scope, message, shown=True):
+        """A message to the chat's agent. `shown` is false for a command the transcript does not hold as a message
+        (`compact`): it is not waited for in the conversation, and it is never steered into a turn that is answering."""
         self.check(scope)
         message = (message or "").strip()
         if not message:
@@ -1087,12 +1092,13 @@ class Chats:
             if scope not in self.busy and w and w.chat_send(scope, message):
                 chatlog.log(scope, "page: message of %d characters handed to the screen's chat" % len(message))
                 self.reopen(scope)
-                self.expect(scope, message, agent)
+                if shown:
+                    self.expect(scope, message, agent)
                 self.notes.pop(scope, None)
                 self.stops.pop(scope, None)
                 self.on_change()
                 return self.state(scope)
-            if scope in self.busy and agent in STEERED:
+            if scope in self.busy and agent in STEERED and shown:
                 return self.steer(scope, message)
             if scope in self.busy:
                 chatlog.log(scope, "page: message refused, the last turn (%ds) is still answering"
@@ -1104,7 +1110,8 @@ class Chats:
                 raise ValueError("another terminal has this conversation open: type there, or "
                                  "close it and send from here")
             self.reopen(scope)
-            self.expect(scope, message, agent, sid)
+            if shown:
+                self.expect(scope, message, agent, sid)
             self.notes.pop(scope, None)
             self.stops.pop(scope, None)
             self.unread(scope, True, "", sid, agent)    # no turn runs, so a message still waiting is left by one a restart cut off
@@ -1112,6 +1119,22 @@ class Chats:
         threading.Thread(target=self.turn, args=(scope, message, sid, False, agent), daemon=True).start()
         self.on_change()
         return self.state(scope)
+
+    def compact(self, scope):
+        """Compact the chat's session: send the agent's own command (`COMPACT`) as a turn, through `send`, so the
+        log, the inbox and the limit check are as for a message. The session is the same one afterwards, so the page
+        and the screen go on reading one transcript. Only for an agent in `COMPACTS`, with a session, and with no turn answering."""
+        self.check(scope)
+        agent = self.agent(scope)
+        if agent not in COMPACTS:
+            raise ValueError("%s cannot compact a chat from here; start a new chat instead" % agent)
+        if not self.sid(scope):
+            raise ValueError("there is nothing to compact yet")
+        w = self.worker()
+        if scope in self.busy or (w and w.chat_live(scope) and w.chat_active(scope)):
+            raise ValueError("it is still answering: compact when it has finished")
+        chatlog.log(scope, "page: compact asked of session %s" % self.sid(scope))
+        return self.send(scope, COMPACT, shown=False)
 
     def steer(self, scope, message):
         """A message sent while the headless turn answers: left in the scope's inbox, where the hooks the

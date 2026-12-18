@@ -42,6 +42,9 @@ python3 - "$dir/$sid.jsonl" "$prompt" "${CHAT_STUB_SAY:-Fine.}" <<'PY'
 import json, sys, uuid
 path, prompt, say = sys.argv[1:4]
 with open(path, "a") as f:
+    if prompt == "/compact":     # as claude 2.1.285 does: no message, a boundary record with the size after
+        f.write(json.dumps({"type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": "manual", "preTokens": 150000, "postTokens": 1740}}) + "\n")
+        sys.exit(0)
     f.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
     mid = "msg_" + uuid.uuid4().hex[:8]
     f.write(json.dumps({"type": "assistant", "message": {"id": mid, "role": "assistant", "content": [{"type": "thinking", "thinking": ""}]}}) + "\n")
@@ -307,6 +310,52 @@ class Chat(unittest.TestCase):
 
     def calls(self):
         return self.log.read_text().splitlines()
+
+    def started(self, timeout=10):
+        end = time.time() + timeout
+        while not (self.log.exists() and "started" in self.log.read_text()) and time.time() < end:
+            time.sleep(0.05)
+
+    def a_session_of(self, tokens):
+        """A claude chat with one answered message, whose last reply read `tokens` of context."""
+        self.chats.send("W1", "hello")
+        self.settle("W1")
+        sid = self.chats.sid("W1")
+        with open(self.root / "home" / ".claude" / "projects" / "p" / (sid + ".jsonl"), "a") as f:
+            f.write(json.dumps({"type": "assistant", "message": {"id": "u1", "usage": {"cache_read_input_tokens": tokens}}}) + "\n")
+        return sid
+
+    def test_compact_sends_the_agents_command_as_a_turn_on_the_same_session_and_the_reading_falls(self):
+        sid = self.a_session_of(150_000)
+        before = self.chats.state("W1")
+        self.assertEqual((before["context"]["tokens"], before["compact"]), (150_000, True))
+        os.environ["CHAT_STUB_SLEEP"] = "60"
+        self.chats.compact("W1")
+        self.started()
+        busy = self.chats.state("W1")
+        self.assertTrue(busy["busy"], "the chat is busy while the command runs")
+        self.assertIn("-p /compact", self.calls()[-2], "the turn is the agent's own command")
+        self.assertIn("--resume " + sid, self.calls()[-2], "on the session the chat has")
+        with self.assertRaises(ValueError):
+            self.chats.compact("W1")        # not while a turn is answering
+        self.end_turns()
+        os.environ.pop("CHAT_STUB_SLEEP")
+        self.chats.compact("W1")
+        st = self.settle("W1")
+        self.assertEqual(self.chats.sid("W1"), sid, "the same session")
+        self.assertEqual(st["context"]["tokens"], 1740, "the reading is the size after")
+        self.assertEqual([m["role"] for m in st["messages"]], [m["role"] for m in before["messages"]], "the command is not shown as a message and nothing waits for it")
+        self.assertNotIn("error", [m["role"] for m in st["messages"]])
+
+    def test_compact_is_refused_without_a_session_or_for_an_agent_that_cannot(self):
+        with self.assertRaises(ValueError):
+            self.chats.compact("W1")        # nothing said yet
+        self.chats.save_sid("W1", "01a14447-0000-7000-8000-000000000001", "codex")
+        self.assertFalse(self.chats.state("W1")["compact"])
+        with self.assertRaises(ValueError) as e:
+            self.chats.compact("W1")
+        self.assertIn("codex", str(e.exception))
+        self.assertFalse(self.log.exists(), "no agent was started")
 
     def test_stop_ends_a_turn_that_is_answering_and_the_conversation_goes_on(self):
         os.environ["CHAT_STUB_SLEEP"] = "60"
