@@ -356,9 +356,11 @@ class Web(unittest.TestCase):
             self.assertEqual([c["ended"] for c in self.call("GET", "/api/chats")[1]["chats"]], [False])
             self.assertEqual(self.call("POST", "/api/chat/unarchive", dict(scope="W1"))[0], 409, "a chat in progress is not unarchived")
             self.assertEqual(self.call("POST", "/api/chat/unarchive", dict(scope="W9"))[0], 409)
-            self.call("POST", "/api/chat/end", dict(scope="W1"))
-            self.assertEqual(self.call("POST", "/api/chat/clear", dict(scope="W1"))[1]["messages"], [])
-            self.assertEqual(self.call("POST", "/api/chat/end", dict(scope="W1"))[0], 409, "a chat with nothing said is not archived")
+            self.assertEqual(self.call("POST", "/api/chat/clear", dict(scope="W1"))[0], 404, "the page has no New chat: the route is gone")
+            fresh = self.call("POST", "/api/chat/new", dict(task="W1"))[1]["scope"]
+            again = self.call("POST", "/api/chat/new", dict(task="W1", archive_old=True))[1]["scope"]
+            self.assertNotEqual(fresh, again, "Chat + with archive_old starts a further chat")
+            self.assertEqual(self.call("POST", "/api/chat/end", dict(scope=fresh))[0], 409, "a chat with nothing said is not archived")
             dfs_web.WORK["enabled"] = False
             self.assertEqual(self.call("POST", "/api/chat/interrupt", dict(scope="W1"))[0], 403)
             self.assertEqual(self.call("POST", "/api/chat/send", dict(scope="W1", message="hi"))[0], 403)

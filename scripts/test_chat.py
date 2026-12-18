@@ -1780,6 +1780,17 @@ class Chat(unittest.TestCase):
         self.assertTrue([m for m in st["messages"] if m["role"] == "agent"])
         self.assertIn("page: chat archived", self.record("W1"))
 
+    def test_another_chat_keeps_the_old_one_or_archives_it_as_asked(self):
+        self.chats.send("W1", "hello")
+        self.settle("W1")
+        two = self.chats.add("W1")["scope"]
+        self.assertEqual(two, "W1_2")
+        self.assertFalse(self.chats.list()[0]["ended"], "by default the old chat stays in progress")
+        three = self.chats.add("W1", archive_old=True)["scope"]
+        self.assertEqual(three, "W1_3")
+        self.assertTrue([c for c in self.chats.list() if c["scope"] == "W1"][0]["ended"], "archive_old archives the chat that had a conversation")
+        self.assertNotIn(two, [c["scope"] for c in self.chats.list()], "a chat with nothing said is left alone (it is not listed)")
+
     def test_unarchive_takes_the_mark_off_and_keeps_the_conversation(self):
         self.chats.send("W1", "hello")
         self.settle("W1")

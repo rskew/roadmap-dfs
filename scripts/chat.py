@@ -14,7 +14,7 @@ With the terminal screen serving the page, a chat started on the page is an inte
 screen runs in the BACKGROUND (ptyrelay.py): any number at once, one per task and one for the project,
 none of them on the screen unless you ask. The page types into them and reads them from the
 transcript; the screen's `c` attaches to the running one (ctrl-] leaves it running). They end with
-the screen, with "New chat", or after DFS_CHAT_IDLE seconds (30 minutes; 0 never) with nobody using
+the screen, when archived, or after DFS_CHAT_IDLE seconds (30 minutes; 0 never) with nobody using
 them: the conversation stays, and the next message resumes it. With no screen (web.py alone) the page runs its own turns. An agent
 running on the session in some OTHER terminal would tangle it, so then the page does not send.
 
@@ -873,9 +873,15 @@ class Chats:
             n += 1
         return "%s_%d" % (task, n)
 
-    def add(self, task):
+    def add(self, task, archive_old=False):
         """Start another chat on `task`: take the next free key (`new_scope`) and keep it with an empty record, so a
-        second call does not hand the same key out again. It shows in the Chats list once it has a title or a message."""
+        second call does not hand the same key out again. It shows in the Chats list once it has a title or a message.
+        With `archive_old`, the task's chats that are in progress are archived first (`end`), and none is started if one
+        cannot be (it is still answering): the user chose to archive the old ones, not to leave them running."""
+        if archive_old:
+            for c in self.list():
+                if c["scope"] != "project" and task_of(c["scope"]) == task and not c["ended"] and self.sid(c["scope"]):
+                    self.end(c["scope"])
         with self.lock:
             scope = self.new_scope(task)
             p = self.path(scope)
@@ -922,7 +928,7 @@ class Chats:
     def set_title(self, scope, text):
         """Name this chat, so the Chats list can be read, and searched, by what each is for. The text is one
         line of at most MAX_TITLE characters; blank takes the title off. A chat that has not begun can be named
-        too (its record then has the title alone). "New chat" (`clear`) deletes the record, and so the title:
+        too (its record then has the title alone). `clear` deletes the record, and so the title:
         a new conversation has a new aim."""
         self.check(scope)
         title = " ".join((text or "").split()) if isinstance(text, str) or text is None else None
@@ -1378,14 +1384,14 @@ class Chats:
         """Done with this chat: its agent is stopped and it is marked archived, so the Chats list can keep
         what is in progress apart from what is over. The conversation stays and can be read; a message
         sent to it later (here or at the screen) makes it in progress again. A chat with no
-        conversation has nothing to mark: use "New chat"."""
+        conversation has nothing to mark."""
         self.check(scope)
         with self.lock:
             if scope in self.busy:
                 raise ValueError("it is still answering: stop it or wait for it")
             rec = self.record(scope)
             if not rec.get("sid"):
-                raise ValueError("there is no conversation to archive: a chat that only has a title is dropped by blanking the title or with New chat")
+                raise ValueError("there is no conversation to archive: a chat that only has a title is dropped by blanking the title")
             w = self.worker()
             if w and w.chat_active(scope):
                 raise ValueError("it is still answering: stop it or wait for it")
