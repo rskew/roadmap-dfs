@@ -93,6 +93,33 @@ class ChatState(unittest.TestCase):
                 self.assertIsNone(dfs_chat.context_of("", "claude"))
 
 
+class KiroWindow(unittest.TestCase):
+    """A kiro percent is of the model's window, which `session.json` names the model of: 1M for the 4.6 and later
+    claude models and 200k for the 4.5 ones (`kiro-cli chat --v3 --list-models`, 3.10.2), so 70 percent is 700k tokens
+    on one and 140k on the other."""
+    def session(self, model, percent):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "messages.jsonl").write_text(json.dumps(kiro(percent)) + "\n")
+        if model:
+            (d / "session.json").write_text(json.dumps({"modelId": model}))
+        self.enterContext(mock.patch.object(dfs_chat, "transcript_file", return_value=str(d / "messages.jsonl")))
+
+    def test_the_model_turns_a_percent_into_tokens_and_the_warning_is_the_checkpoint(self):
+        self.session("claude-sonnet-5.5", 15.0)
+        got = dfs_chat.context_of("s", "kiro")
+        self.assertEqual((got["tokens"], got["window"], got["text"], got["warn"]), (150_000, 1_000_000, "context 150k of 1M (15%)", True))
+        self.session("claude-sonnet-5.5", 13.0)
+        self.assertFalse(dfs_chat.context_of("s", "kiro")["warn"], "130k tokens of 1M: 13 percent, well under 70")
+        self.session("claude-sonnet-4.5", 70.0)
+        self.assertEqual((dfs_chat.context_of("s", "kiro")["tokens"], dfs_chat.context_of("s", "kiro")["warn"]), (140_000, True))
+
+    def test_a_model_not_listed_or_no_session_file_stays_a_percent(self):
+        for model in ("a-new-model", None):
+            self.session(model, 42.0)
+            got = dfs_chat.context_of("s", "kiro")
+            self.assertEqual((got["tokens"], got["window"], got["text"], got["warn"]), (None, None, "context 42%", False), model)
+
+
 class OpencodeContext(unittest.TestCase):
     """The row is shaped as opencode's `session_message` assistant rows are described by tools that read them
     (`tokens` inline: input, output, reasoning, cache.read, cache.write); no opencode store was on this machine."""

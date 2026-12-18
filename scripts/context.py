@@ -558,7 +558,21 @@ def peak_and_turns(path, provider):
     return best, len(seen)
 
 
-WARN_PERCENT = 70       # `CHECKPOINT` as a share of a 200k window: the warning for a reading that gives a percent and no token count
+# A kiro model's context window in tokens, from `kiro-cli chat --v3 --list-models --format json` (kiro-cli 3.10.2).
+# A kiro session's `messages.jsonl` gives a percent of the model's window and not the window, and the models differ
+# by five times (the 4.5 models and minimax are about 200k, the 4.6 and later claude models 1M), so the reading is
+# turned into tokens through this table by the model named in the session's `session.json`. A model not listed has
+# no window, and its reading stays a percent.
+KIRO_WINDOWS = {
+    "auto": 1_000_000, "claude-opus-5.5": 1_000_000, "claude-sonnet-5.5": 1_000_000, "claude-haiku-5.5": 1_000_000,
+    "claude-opus-5": 1_000_000, "claude-sonnet-5": 1_000_000, "claude-opus-4.8": 1_000_000, "claude-opus-4.7": 1_000_000,
+    "claude-opus-4.6": 1_000_000, "claude-sonnet-4.6": 1_000_000,
+    "gpt-5.6-sol": 986_000, "gpt-5.6-terra": 986_000, "gpt-5.6-luna": 986_000,
+    "claude-opus-4.5": 200_000, "claude-sonnet-4.5": 200_000, "claude-haiku-4.5": 200_000,
+    "minimax-m2.5": 196_000, "minimax-m2.1": 196_000, "qwen3-coder-next": 256_000,
+}
+
+WARN_PERCENT = 70       # the warning for a reading that gives a percent and no token count, which is a kiro session of a model not in `KIRO_WINDOWS`: its window is not known, so this is a guess at "well on the way to full", not `CHECKPOINT`
 
 
 def short_tokens(n):

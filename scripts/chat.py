@@ -489,6 +489,17 @@ def opencode_context(sid):
     return None
 
 
+def kiro_window(messages_path):
+    """The context window in tokens of the model a kiro session runs (`session.json` beside its `messages.jsonl`,
+    through `dfs_context.KIRO_WINDOWS`), or None when the file, the model or its window is not known."""
+    try:
+        with open(os.path.join(os.path.dirname(messages_path), "session.json")) as fh:
+            model = json.load(fh).get("modelId")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return dfs_context.KIRO_WINDOWS.get(model)
+
+
 def context_of(sid, agent):
     """How full the chat's session is now (`dfs_context.latest_context`: `{percent, tokens, window}`, with `text` and
     `warn` from `dfs_context.describe_context` for drawing it), or None when the agent's record says nothing yet.
@@ -498,6 +509,10 @@ def context_of(sid, agent):
     else:
         path = transcript_file(sid, agent)
         got = dfs_context.latest_context(tail_records(path), agent) if path else None
+        if got and agent == "kiro" and got.get("tokens") is None and got.get("percent") is not None:
+            window = kiro_window(path)
+            if window:      # the session's model says how big a percent is: tokens, so the warning is the same as for the others
+                got["window"], got["tokens"] = window, round(got["percent"] * window / 100)
     if got:
         got["text"], got["warn"] = dfs_context.describe_context(got)     # the words the page and the screen draw, and whether it is at the checkpoint
     return got
