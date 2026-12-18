@@ -183,7 +183,12 @@ def transcript_messages(sid, agent="claude"):
             if text.startswith(dfs_inbox.HEAD):     # opencode's plugin hands a steering message over as a user message; it shows as the steering row
                 continue
             if "The author writes: " in text:                 # the page's first turn carries framing
-                framing, text = (x.strip() for x in text.rsplit("The author writes: ", 1))
+                # split at the seeded summary's start when there is one: a summary may hold the phrase itself
+                said = "The author writes: "
+                at = text.find(said + SEEDED)
+                if at < 0:
+                    at = text.rfind(said)
+                framing, text = text[:at].strip(), text[at + len(said):].strip()
                 out.append(dict(role="prompt", text=framing))
             elif OPENING.match(text) or PAGE_OPENING.match(text):   # an opening prompt: the tool's words
                 out.append(dict(role="prompt", text=text))
@@ -1227,7 +1232,8 @@ class Chats:
         agent = self.agent(scope)
         if agent not in CHAT_AGENTS:
             raise ValueError("%s cannot compact a chat from here; start a new chat instead" % agent)
-        if not self.sid(scope):
+        sid = self.sid(scope)
+        if not sid or not has_transcript(sid, agent):     # a session with no conversation cannot be resumed: its turn would start a new one
             raise ValueError("there is nothing to compact yet")
         w = self.worker()
         if scope in self.busy or (w and w.chat_live(scope) and w.chat_active(scope)):
@@ -1245,6 +1251,8 @@ class Chats:
         w = self.worker()
         with self.lock:
             sid = self.sid(scope)
+            if scope in self.busy or scope in self.compacting:      # checked again under the lock: two requests may both have passed `compact`
+                raise ValueError("it is still answering: compact when it has finished")
             if w and w.chat_live(scope):
                 raise ValueError("the chat is open on the screen and holds the session: close it there, then compact")
             if running_elsewhere(sid, agent=agent):
@@ -1511,7 +1519,8 @@ class Chats:
             answered = not (stopped or error or lost)
             if not (keep and answered):
                 self.busy.pop(scope, None)
-            follow = self.unread(scope, stopped, error, new_sid or sid, agent)
+            # A compaction's first turn is followed by its second, not by the steering messages: they wait for the second's end
+            follow = "" if (keep and answered) else self.unread(scope, stopped, error, new_sid or sid, agent)
         self.on_change()
         if follow:
             threading.Thread(target=self.turn, args=(scope, follow, new_sid or sid, False, agent), daemon=True).start()

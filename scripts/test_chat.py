@@ -1183,6 +1183,43 @@ class Chat(unittest.TestCase):
         self.settle("W1")
         self.assertEqual(self.chats.sid("W1"), old)
 
+    def test_two_compactions_asked_at_once_start_one_and_a_session_with_no_conversation_is_not_compacted(self):
+        old = self.a_kiro_chat()
+        os.environ["CHAT_STUB_SLEEP"] = "60"
+        self.chats.compact("W1")
+        self.started()
+        with self.assertRaises(ValueError):
+            self.chats.compact_by_summary("W1", "kiro")     # a second request that passed `compact`'s check before the first took the lock
+        self.end_turns()
+        os.environ.pop("CHAT_STUB_SLEEP")
+        self.settle("W1")
+        self.chats.save_sid("W1", "01a14447-0000-7000-8000-000000000002", "claude")      # a session the screen made and nobody spoke in
+        calls = len(self.calls())
+        with self.assertRaises(ValueError) as e:
+            self.chats.compact("W1")
+        self.assertIn("nothing to compact", str(e.exception))
+        self.assertEqual(len(self.calls()), calls, "no turn was started")
+
+    def test_the_steering_messages_wait_for_the_end_of_a_compaction_not_its_first_turn(self):
+        self.a_kiro_chat()
+        real = dfs_chat.Chats.unread
+        seen = []
+        def unread(chats, scope, stopped, error, sid, agent):
+            seen.append(scope in chats.compacting)
+            return real(chats, scope, stopped, error, sid, agent)
+        with mock.patch.object(dfs_chat.Chats, "unread", unread):
+            self.chats.compact("W1")
+            self.settle("W1")
+        self.assertEqual(seen, [True], "only the second turn's end looks for them, and then the chat is still compacting")
+
+    def test_a_summary_that_holds_the_authors_phrase_is_shown_whole_as_the_tools_prompt(self):
+        summary = "Earlier The author writes: a plan\nand more"
+        row = ("you", "framing\n\nThe author writes: " + dfs_chat.SEEDED + summary, "k1")
+        with mock.patch.object(dfs_chat, "turns", lambda sid, agent: [row]):
+            got = dfs_chat.transcript_messages("s", "kiro")
+        self.assertEqual([m["role"] for m in got], ["prompt", "prompt"])
+        self.assertEqual(got[1]["text"], (dfs_chat.SEEDED + summary).strip())
+
     def test_a_new_session_that_does_not_begin_puts_the_chat_back_on_the_old_one(self):
         old = self.a_kiro_chat()
         real = dfs_chat.Chats.turn
