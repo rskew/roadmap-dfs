@@ -873,9 +873,15 @@ class Chats:
             n += 1
         return "%s_%d" % (task, n)
 
-    def add(self, task):
+    def add(self, task, archive_old=False):
         """Start another chat on `task`: take the next free key (`new_scope`) and keep it with an empty record, so a
-        second call does not hand the same key out again. It shows in the Chats list once it has a title or a message."""
+        second call does not hand the same key out again. It shows in the Chats list once it has a title or a message.
+        With `archive_old`, the task's chats that are in progress are archived first (`end`), and none is started if one
+        cannot be (it is still answering): the user chose to archive the old ones, not to leave them running."""
+        if archive_old:
+            for c in self.list():
+                if c["scope"] != "project" and task_of(c["scope"]) == task and not c["ended"] and self.sid(c["scope"]):
+                    self.end(c["scope"])
         with self.lock:
             scope = self.new_scope(task)
             p = self.path(scope)

@@ -301,6 +301,8 @@ a.tile { display: block; color: inherit; text-decoration: none; }
 a.tile .thumb { display: block; position: relative; aspect-ratio: 3 / 2; overflow: hidden; border: var(--rule) solid var(--line); background: var(--faint); }
 a.tile .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 a.tile .thumb.file { display: flex; align-items: center; justify-content: center; font-weight: var(--w-strong); color: var(--muted); }
+#form label.radio { display: flex; align-items: center; gap: var(--s2); min-height: var(--hit); }
+#form label.radio input { flex: none; width: var(--hit); }
 #form .attach { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); }
 #form .attach .hint { color: var(--muted); }
 a.tile .thumb iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
@@ -2179,6 +2181,20 @@ async function chatBegin(scope, fresh) {
   try { const st = await api("api/chat/open", fresh ? { scope, fresh: true } : { scope }); if (CHAT.scope === scope && $("#chat").open) chatDraw(st); } catch (e) { /* the log shows what there is */ }
   chatLoad();
 }
+/* "Chat +" on a node: with a chat of that node in progress, ask whether it stays in progress or is archived; with none, start the chat at once. */
+async function chatNew(task) {
+  const start = async archive_old => { const st = await api("api/chat/new", { task, archive_old }); chatOpen(st.scope); };
+  try {
+    const open = ((await api("api/chats")).chats || []).filter(c => c.scope !== "project" && chatTask(c.scope) === task && !c.ended && c.count);
+    if (!open.length) return await start(false);
+    form(`<h3>Another chat about ${esc(task)}</h3>
+      <p class="muted" style="margin:0">${esc(task)} already has ${open.length === 1 ? "a chat" : open.length + " chats"} in progress. What should happen to ${open.length === 1 ? "it" : "them"}?</p>
+      <label class="radio"><input type="radio" name="old" value="keep" checked> Keep ${open.length === 1 ? "it" : "them"} in progress</label>
+      <label class="radio"><input type="radio" name="old" value="archive"> Archive ${open.length === 1 ? "it" : "them"} (the conversation is kept)</label>
+      ${buttons("Start chat")}`,
+      async fd => { const st = await api("api/chat/new", { task, archive_old: fd.get("old") === "archive" }); $("#form").addEventListener("close", () => chatOpen(st.scope), { once: true }); });
+  } catch (e) { toast(e.message, true); }
+}
 function chatOpen(scope, fresh) {
   CHAT.scope = scope; CHAT.last = ""; CHAT.fresh = true; chatLost(false); RECALL.sent = []; recallEnd();
   $("#chat-title").textContent = "Chat · " + (scope === "project" ? PROJECT : scope);
@@ -2554,7 +2570,7 @@ document.addEventListener("click", e => {
     // from the project's dialog: its close (which empties the dialog) runs before this one opens
     account: () => { const f = $("#form"); if (!f.open) return accountForm(); f.addEventListener("close", () => setTimeout(accountForm), { once: true }); f.close(); }, edittask: editTaskForm, deletetask: deleteTaskForm, archive: () => archiveTaskForm(d.id), deletenode: () => deleteNodeForm(d.id), editnode: () => editNodeForm(d.id),
     chat: () => chatOpen(d.scope, !!d.fresh), chattop: chatTop, chatcopy: () => chatCopy(+d.i), chatpick: () => chatPick(d.label, !!d.multi), chatbottom: () => $("#chat-log").scrollTo({ top: $("#chat-log").scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), chatclose: () => $("#chat").close(), chatlist: toChats,
-    chatnew: async () => { try { const st = await api("api/chat/new", { task: d.task }); chatOpen(st.scope); } catch (e) { toast(e.message, true); } },
+    chatnew: () => chatNew(d.task),
     chatend: async () => { try { CHAT.last = ""; await api("api/chat/end", { scope: CHAT.scope }); if ($("#chat").open) { $("#chat").close(); if (route().view === "chats") render(true); } toast("Chat archived."); } catch (e) { toast(e.message, true); } },
     chatunarchive: async () => { try { const st = await api("api/chat/unarchive", { scope: CHAT.scope }); chatDraw(st); if (route().view === "chats") render(true); toast("Chat unarchived."); } catch (e) { toast(e.message, true); } },
     add: () => addForm(d.parent), accept: acceptForm,
