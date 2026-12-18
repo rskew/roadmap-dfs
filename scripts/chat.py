@@ -144,6 +144,7 @@ SUMMARY_ASK = ("Summarise this conversation so that a new session can carry on f
                "what has been decided and why, what is done, what is left, and the files, commands and names that matter. "
                "Reply with the summary only.")
 SEEDED = "This chat carries on from an earlier session that was compacted. Its summary follows. Reply with one line saying you are ready.\n\n"
+SUMMARY_CUT = "\n\n[... the middle of the summary was cut: it was too long to carry whole ...]\n\n"
 SUMMARY_CAP = 30000         # characters of a summary taken into the new session: one argument of a command line has a limit
 STEERED = ("claude", "codex", "opencode", "kiro")      # the agents whose headless turn reads the chat's inbox (inbox.py), so a message sent while it answers steers it
 
@@ -991,10 +992,17 @@ class Chats:
         """The earlier sessions of this chat, oldest first: [{sid, agent}]. A compaction by summary goes on in a new session
         and leaves the one it summarised here, so what was said before stays readable."""
         rows = self.record(scope).get("prior")
-        return [r for r in rows if isinstance(r, dict) and isinstance(r.get("sid"), str) and r.get("sid")] if isinstance(rows, list) else []
+        out, seen = [], set()
+        for r in rows if isinstance(rows, list) else []:
+            if isinstance(r, dict) and isinstance(r.get("sid"), str) and r.get("sid") and r["sid"] not in seen:
+                seen.add(r["sid"])      # a session once: a crash between the two turns of a compaction leaves the current one here, and the next adds it again
+                out.append(r)
+        return out
 
     def set_prior(self, scope, rows):
-        """Keep the earlier sessions in the scope's record. The caller holds the lock."""
+        """Keep the earlier sessions in the scope's record, each session once. The caller holds the lock."""
+        seen = set()
+        rows = [r for r in rows if isinstance(r, dict) and r.get("sid") not in seen and not seen.add(r.get("sid"))]
         rec = self.record(scope)
         if rows:
             rec["prior"] = rows
@@ -1283,13 +1291,17 @@ class Chats:
             self.on_change()
 
     def summary_of(self, sid, agent):
-        """What the agent answered to the last `SUMMARY_ASK` in its session: its words after that message, whole, up to
-        `SUMMARY_CAP` characters. Empty if the transcript holds no answer to it."""
+        """What the agent answered to the last `SUMMARY_ASK` in its session: its words after that message, whole (a summary over
+        `SUMMARY_CAP` characters loses its middle, marked). Empty if the transcript holds no answer to it."""
         messages = transcript_messages(sid, agent)
         asked = [i for i, m in enumerate(messages) if m["role"] == "prompt" and m["text"].startswith(SUMMARY_ASK)]
         if not asked:
             return ""
-        return "\n\n".join(m["text"] for m in messages[asked[-1] + 1:] if m["role"] == "agent").strip()[:SUMMARY_CAP]
+        text = "\n\n".join(m["text"] for m in messages[asked[-1] + 1:] if m["role"] == "agent").strip()
+        if len(text) > SUMMARY_CAP:     # keep both ends: the start says what the work is, the end what is left to do
+            keep = (SUMMARY_CAP - len(SUMMARY_CUT)) // 2
+            text = text[:keep] + SUMMARY_CUT + text[-keep:]
+        return text
 
     def steer(self, scope, message):
         """A message sent while the headless turn answers: left in the scope's inbox, where the hooks the
@@ -1561,16 +1573,17 @@ class Chats:
                 continue
             sid, agent = self.sid(scope), self.agent(scope)
             messages = [m for m in transcript_messages(sid, agent) if m["role"] != "prompt"]   # the conversation, not what opened it
+            before = [m for m in self.earlier(scope, sid) if m["role"] != "note"]    # what a compaction by summary left: the chat view shows it too
             live = bool(w and w.chat_live(scope))
             busy = scope in self.busy or bool(live and w.chat_active(scope))
             title = self.title(scope)
-            if not messages and not live and not busy and not title:     # a chat named before it began is kept in the list
+            if not messages and not before and not live and not busy and not title:     # a chat named before it began is kept in the list
                 continue
             marked = isinstance(self.record(scope).get("ended"), (int, float))
             elsewhere = marked and not live and not busy and bool(sid) and running_elsewhere(sid, agent=agent)
-            last = messages[-1] if messages else dict(role="", text="")
+            last = (messages or before or [dict(role="", text="")])[-1]
             updated = transcript_mtime(sid, agent) or p.stat().st_mtime
-            out.append(dict(scope=scope, title=title, count=len(messages), role=last["role"], last=last["text"][:160],
+            out.append(dict(scope=scope, title=title, count=len(before) + len(messages), role=last["role"], last=last["text"][:160],
                             updated=updated, live=live, busy=busy, agent=agent, backend=self.backend(scope),
                             context=context_of(sid, agent), ended=self.is_ended(scope, live, busy or elsewhere)))
         return sorted(out, key=lambda c: -c["updated"])

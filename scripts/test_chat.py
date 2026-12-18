@@ -3,6 +3,9 @@
 permissions. The agent is a stub that records how it was called and answers in claude's JSON.
 
 Run:  python3 roadmap-dfs/scripts/test_chat.py
+
+The stub agents are shell scripts written under TMPDIR and run from there: with /tmp mounted noexec they cannot
+run ("cannot run ... (set CLAUDE_CMD)") and about 65 tests fail. Point TMPDIR at a mount that allows execution.
 """
 import json
 import os
@@ -1125,6 +1128,33 @@ class Chat(unittest.TestCase):
         st = self.settle("W1")
         self.assertEqual(self.chats.sid("W1"), new)
         self.assertEqual([m["text"] for m in st["messages"] if m["role"] == "you"], ["hello", "next"], "the seeded summary is not the author's message")
+
+    def test_a_prior_row_is_kept_once_and_the_list_counts_what_the_chat_view_shows_after_a_compaction(self):
+        old = self.a_kiro_chat()
+        os.environ["CHAT_STUB_SAY"] = "The plan is X."
+        self.chats.compact("W1")
+        self.settle("W1")
+        new = self.chats.sid("W1")
+        with self.chats.lock:      # a server that died between the turns left the current session in `prior`: the next compaction adds it again
+            self.chats.set_prior("W1", self.chats.prior("W1") + [dict(sid=new, agent="kiro")] + [dict(sid=new, agent="kiro")])
+        self.assertEqual([p["sid"] for p in self.chats.prior("W1")], [old, new], "a session is listed once")
+        st = self.chats.state("W1")
+        shown = [m for m in st["messages"] if m["role"] not in ("prompt", "note")]
+        listed = [c for c in self.chats.list() if c["scope"] == "W1"][0]
+        self.assertEqual(listed["count"], len(shown), "the list counts the earlier sessions' messages the chat view shows")
+
+    def test_a_summary_over_the_cap_loses_its_middle_and_says_so(self):
+        self.use_kiro()
+        os.environ["CHAT_STUB_SAY"] = "START " + "x" * (dfs_chat.SUMMARY_CAP * 2) + " END-TODO"
+        self.chats.send("W1", "hello")
+        self.settle("W1")
+        asked = dfs_chat.SUMMARY_ASK
+        with mock.patch.object(dfs_chat, "transcript_messages", return_value=[
+                dict(role="prompt", text=asked), dict(role="agent", text=os.environ["CHAT_STUB_SAY"])]):
+            got = self.chats.summary_of(self.chats.sid("W1"), "kiro")
+        self.assertLessEqual(len(got), dfs_chat.SUMMARY_CAP)
+        self.assertTrue(got.startswith("START") and got.endswith("END-TODO"), "both ends are kept")
+        self.assertIn("the middle of the summary was cut", got)
 
     def test_nothing_is_sent_to_a_chat_while_it_is_compacted_and_a_failed_compaction_leaves_it_as_it_was(self):
         old = self.a_kiro_chat()
