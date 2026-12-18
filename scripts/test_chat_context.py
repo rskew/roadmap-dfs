@@ -36,6 +36,21 @@ def kiro(percent):
 
 
 class LatestContext(unittest.TestCase):
+    def test_a_usage_limit_notice_is_no_reading(self):
+        limit = {"type": "assistant", "message": {"id": "lim", "model": "<synthetic>", "usage": {
+            "input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}
+        got = dfs_context.latest_context([claude(150_000, 0), limit], "claude")
+        self.assertEqual(got["tokens"], 150_000)
+        self.assertIsNone(dfs_context.latest_context([limit], "claude"))
+        zero = {"type": "assistant", "message": {"id": "z", "usage": {"cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}}
+        self.assertEqual(dfs_context.latest_context([claude(150_000, 0), zero], "claude")["tokens"], 150_000)
+        self.assertEqual(dfs_context.latest_context([codex(90_000, 200_000), codex(0, 200_000)], "codex")["tokens"], 90_000)
+        # the peak reading is untouched by the notice
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "t.jsonl"
+            f.write_text("\n".join(json.dumps(r) for r in [claude(150_000, 0), limit]) + "\n")
+            self.assertEqual(dfs_context.peak_and_turns(str(f), "claude")[0], 150_000)
+
     def test_claude_is_the_last_reading_not_the_peak(self):
         got = dfs_context.latest_context([claude(150_000, 5_000), {"type": "user"}, claude(20_000, 1_000)], "claude")
         self.assertEqual(got, dict(percent=None, tokens=21_000, window=None))
