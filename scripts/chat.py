@@ -464,12 +464,40 @@ def transcript_mtime(sid, agent):
         return None
 
 
+def opencode_context(sid):
+    """`{percent, tokens, window}` for an opencode session, from the latest assistant message in its store that
+    holds token counts, or None. A row's `data` carries `tokens` inline (`input`, `output`, `reasoning`, `cache.read`,
+    `cache.write`: as codeburn's and aireceipts' readers of the `session_message` table describe it), and the context
+    the response read is `input + cache.read + cache.write`, as `context._opencode_peak` counts it from the stream. A
+    message with no count, or all zero (one still being written), is passed over. The store names no window, so only
+    tokens. No real opencode store was on the machine this was written on: the row's shape is not checked against one."""
+    rows = opencode_query("select data from session_message where session_id = ? and type = 'assistant' order by seq desc, id desc",
+                          (sid,))
+    for (data,) in rows:
+        try:
+            body = json.loads(data)
+        except (ValueError, TypeError):
+            continue
+        tokens = body.get("tokens") if isinstance(body, dict) else None
+        if not isinstance(tokens, dict):
+            continue
+        cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+        used = sum(v for v in (tokens.get("input"), cache.get("read"), cache.get("write"))
+                   if isinstance(v, int) and not isinstance(v, bool) and v > 0)
+        if used:
+            return dict(percent=None, tokens=used, window=None)
+    return None
+
+
 def context_of(sid, agent):
     """How full the chat's session is now (`dfs_context.latest_context`: `{percent, tokens, window}`, with `text` and
-    `warn` from `dfs_context.describe_context` for drawing it), or None when
-    the agent's transcript says nothing yet. opencode's sessions are in its store, which holds no reading this reads."""
-    path = None if agent in STORES else transcript_file(sid, agent)
-    got = dfs_context.latest_context(tail_records(path), agent) if path else None
+    `warn` from `dfs_context.describe_context` for drawing it), or None when the agent's record says nothing yet.
+    opencode's sessions are in its store, read by `opencode_context`."""
+    if agent in STORES:
+        got = opencode_context(sid) if sid else None
+    else:
+        path = transcript_file(sid, agent)
+        got = dfs_context.latest_context(tail_records(path), agent) if path else None
     if got:
         got["text"], got["warn"] = dfs_context.describe_context(got)     # the words the page and the screen draw, and whether it is at the checkpoint
     return got

@@ -10,6 +10,7 @@ Run:  python3 roadmap-dfs/scripts/test_chat_context.py
 """
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -88,9 +89,49 @@ class ChatState(unittest.TestCase):
             with mock.patch.object(dfs_chat, "transcript_file", return_value=str(path)):
                 self.assertEqual(dfs_chat.context_of("sess_1", "kiro"),
                                  dict(percent=12.5, tokens=None, window=None, text="context 12%", warn=False))
-                self.assertIsNone(dfs_chat.context_of("sess_1", "opencode"))
             with mock.patch.object(dfs_chat, "transcript_file", return_value=None):
                 self.assertIsNone(dfs_chat.context_of("", "claude"))
+
+
+class OpencodeContext(unittest.TestCase):
+    """The row is shaped as opencode's `session_message` assistant rows are described by tools that read them
+    (`tokens` inline: input, output, reasoning, cache.read, cache.write); no opencode store was on this machine."""
+    def store(self, rows):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory())) / "opencode"
+        d.mkdir()
+        db = sqlite3.connect(d / "opencode.db")
+        db.execute("create table session_message (id text primary key, session_id text not null, type text not null, seq integer not null, time_created integer not null, time_updated integer not null, data text not null)")
+        for i, (sid, kind, data) in enumerate(rows):
+            db.execute("insert into session_message values (?, ?, ?, ?, 1, 1, ?)", ("m%d" % i, sid, kind, i, json.dumps(data)))
+        db.commit()
+        db.close()
+        self.enterContext(mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(d.parent)}))
+
+    def reply(self, inp, read, write, out=900):
+        return {"agent": "build", "tokens": {"input": inp, "output": out, "reasoning": 0, "cache": {"read": read, "write": write}}, "content": []}
+
+    def test_the_latest_reply_with_a_count_is_the_reading_not_the_peak(self):
+        self.store([("s", "assistant", self.reply(10, 150_000, 5_000)), ("s", "user", {"text": "go"}),
+                    ("s", "assistant", self.reply(20, 20_000, 1_000)), ("other", "assistant", self.reply(1, 999_000, 0))])
+        got = dfs_chat.context_of("s", "opencode")
+        self.assertEqual(got, dict(percent=None, tokens=21_020, window=None, text="context 21k", warn=False))
+
+    def test_a_reply_being_written_or_with_no_count_is_passed_over(self):
+        self.store([("s", "assistant", self.reply(5, 40_000, 0)), ("s", "assistant", self.reply(0, 0, 0, out=0)),
+                    ("s", "assistant", {"content": []}), ("s", "assistant", {"tokens": "x"})])
+        self.assertEqual(dfs_chat.context_of("s", "opencode")["tokens"], 40_005)
+
+    def test_no_store_no_session_or_no_count_is_none(self):
+        self.store([("s", "assistant", {"content": []})])
+        self.assertIsNone(dfs_chat.context_of("s", "opencode"))
+        self.assertIsNone(dfs_chat.context_of("nope", "opencode"))
+        self.assertIsNone(dfs_chat.context_of("", "opencode"))
+        self.enterContext(mock.patch.dict(os.environ, {"XDG_DATA_HOME": "/nonexistent"}))
+        self.assertIsNone(dfs_chat.context_of("s", "opencode"))
+
+    def test_it_warns_at_the_checkpoint(self):
+        self.store([("s", "assistant", self.reply(1, dfs_context.CHECKPOINT, 0))])
+        self.assertTrue(dfs_chat.context_of("s", "opencode")["warn"])
 
 
 if __name__ == "__main__":
