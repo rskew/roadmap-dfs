@@ -116,6 +116,100 @@ def log_rel(rel):
     return str(rel)[:-3] + ".log.md"
 
 
+class Snapshot:
+    """What one run of the guard asks git, asked once.
+
+    The guard reads HEAD's and the index's copy of every file of every task (task, log,
+    archive, history) and asks where a staged rename came from. Done one `git show` at a
+    time that is thousands of processes. Here HEAD's tree, the index and the staged renames
+    are listed once each, and the blobs come through one `git cat-file --batch` that stays
+    open. Paths are relative to the roadmap's own directory, as `HEAD:./name` spelled them.
+    `main` makes one and drops it when it returns; outside `main` the helpers ask git for
+    each file, as they always did."""
+
+    def __init__(self, state: Path):
+        self.state = state
+        self.head = self._listing(["ls-tree", "-r", "-z", "HEAD", "--", "."], tree=True)
+        self.index = self._listing(["ls-files", "-s", "-z", "--", "."], tree=False)
+        self.indexed = self._run(["rev-parse", "--git-dir"]).returncode == 0
+        self.blobs = {}
+        self.batch = None
+        self._renames = None
+
+    def _run(self, args):
+        return subprocess.run(["git"] + args, cwd=self.state, capture_output=True)
+
+    def _listing(self, args, tree):
+        """`{path: blob id}` from an `ls-tree -r` (`mode type id<TAB>path`) or an
+        `ls-files -s` (`mode id stage<TAB>path`, stage 0 only) listing; empty when git
+        fails, as with no HEAD yet."""
+        r = self._run(args)
+        out = {}
+        for rec in r.stdout.split(b"\0") if r.returncode == 0 else ():
+            meta, _, name = rec.partition(b"\t")
+            f = meta.decode().split()
+            if len(f) != 3:
+                continue
+            if tree and f[1] == "blob" or not tree and f[2] == "0" and f[0] != "160000":
+                out[os.fsdecode(name)] = f[2] if tree else f[1]
+        return out
+
+    def artefact_names(self):
+        """The names the index holds directly under `.dfs/artefacts`, or None where there
+        is no git to ask (the callers then ask for themselves)."""
+        if not self.indexed:
+            return None
+        return {k[len("artefacts/"):] for k in self.index
+                if k.startswith("artefacts/") and "/" not in k[len("artefacts/"):]}
+
+    def read(self, listing, rel):
+        """The text of `rel` in a listing, or None when it is not there."""
+        sha = listing.get(str(rel))
+        if sha is None:
+            return None
+        if sha not in self.blobs:
+            self.blobs[sha] = self._blob(sha)
+        return self.blobs[sha]
+
+    def _blob(self, sha):
+        if self.batch is None:
+            self.batch = subprocess.Popen(["git", "cat-file", "--batch"], cwd=self.state,
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.batch.stdin.write(sha.encode() + b"\n")
+        self.batch.stdin.flush()
+        head = self.batch.stdout.readline().split()
+        if len(head) != 3:   # `<id> missing`
+            return None
+        data = self.batch.stdout.read(int(head[2]) + 1)[:-1]
+        # what `subprocess.run(..., text=True)` made of the bytes of one `git show`
+        return data.decode().replace("\r\n", "\n").replace("\r", "\n")
+
+    def renames(self):
+        """`(prefix, [(from, to)])`: the staged renames, as git names them (from the top
+        of the repo), and the path from there to the roadmap's directory."""
+        if self._renames is None:
+            prefix = self._run(["rev-parse", "--show-prefix"])
+            pairs = []
+            if prefix.returncode == 0:
+                r = self._run(["diff", "--cached", "-M", "--diff-filter=R", "--name-status", "HEAD"])
+                for line in r.stdout.decode().splitlines():
+                    parts = line.split("\t")
+                    if len(parts) == 3:
+                        pairs.append((parts[1], parts[2]))
+            self._renames = (prefix.stdout.decode().strip() if prefix.returncode == 0 else None, pairs)
+        return self._renames
+
+    def close(self):
+        if self.batch is not None:
+            self.batch.stdin.close()
+            self.batch.wait()
+            self.batch.stdout.close()
+            self.batch = None
+
+
+_snap = None
+
+
 def at_head(path: Path):
     """HEAD's copy, or None when the file is not in HEAD yet.
 
@@ -126,12 +220,21 @@ def at_head(path: Path):
     """
     state = dfs_paths.state()
     rel = path.relative_to(state)
-    r = subprocess.run(["git", "show", f"HEAD:./{rel}"], cwd=state,
-                       capture_output=True, text=True)
-    if r.returncode == 0:
-        return r.stdout
+    if _snap is not None:
+        text = _snap.read(_snap.head, rel)
+        if text is not None:
+            return text
+    else:
+        r = subprocess.run(["git", "show", f"HEAD:./{rel}"], cwd=state,
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout
     was = renamed_from(rel)
     if was:
+        if _snap is not None:
+            prefix = _snap.renames()[0]
+            if was.startswith(prefix):   # inside the roadmap's directory: in the listing
+                return _snap.read(_snap.head, was[len(prefix):])
         r = subprocess.run(["git", "show", f"HEAD:{was}"], cwd=state,
                            capture_output=True, text=True)
         return r.stdout if r.returncode == 0 else None
@@ -141,6 +244,8 @@ def at_head(path: Path):
 def staged(path: Path):
     """The index's copy, or None when the file is not staged at all."""
     rel = path.relative_to(dfs_paths.state())
+    if _snap is not None:
+        return _snap.read(_snap.index, rel)
     r = subprocess.run(["git", "show", f":./{rel}"], cwd=dfs_paths.state(),
                        capture_output=True, text=True)
     return r.stdout if r.returncode == 0 else None
@@ -264,6 +369,9 @@ def check_writer(task, tag, here, text, head, logtext="", head_log=""):
 
 def renamed_sources():
     """The paths, relative to `.dfs`, that a staged rename moves away from."""
+    if _snap is not None:
+        prefix, pairs = _snap.renames()
+        return {old[len(prefix):] for old, _ in pairs if old.startswith(prefix)} if pairs else set()
     state = dfs_paths.state()
     prefix = subprocess.run(["git", "rev-parse", "--show-prefix"], cwd=state,
                             capture_output=True, text=True).stdout.strip()
@@ -302,6 +410,10 @@ def renamed_from(rel: Path):
     one-off. Only a STAGED rename is followed: an unstaged move is not yet a commit
     to judge.
     """
+    if _snap is not None:
+        prefix, pairs = _snap.renames()
+        want = None if prefix is None else prefix + str(rel)
+        return next((old for old, new in pairs if new == want), None)
     state = dfs_paths.state()
     prefix = subprocess.run(["git", "rev-parse", "--show-prefix"], cwd=state,
                             capture_output=True, text=True)
@@ -652,7 +764,9 @@ def check_attachments(text, head=None):
     had = set(dfs_tree.ATTACHED_REF.findall(head or ""))
     return ["names .dfs/artefacts/%s, which is on disk but not staged. Stage it with this "
             "file (`git add .dfs/artefacts/%s`): the author attached it, and nothing else "
-            "will commit it" % (n, n) for n in dfs_tree.untracked_artefacts(text) if n not in had]
+            "will commit it" % (n, n)
+            for n in dfs_tree.untracked_artefacts(text, _snap.artefact_names() if _snap else None)
+            if n not in had]
 
 
 def check_no_new_ask(task, text, head):
@@ -887,6 +1001,29 @@ def check_history_grows(hist, head_hist, merge=False):
 
 
 def main() -> int:
+    """Judge the commit, asking git once for what it holds (`Snapshot`)."""
+    global _snap
+    if not dfs_paths.has_roadmap():
+        return 0
+    _snap = Snapshot(dfs_paths.state())
+    # whether git ignores `.dfs` is one answer for the whole run, and the guard asks it for
+    # each task file that names an attachment (`dfs_tree.untracked_artefacts`)
+    asked, real_ignored = [], dfs_paths.ignored
+
+    def ignored_once():
+        if not asked:
+            asked.append(real_ignored())
+        return asked[0]
+    dfs_paths.ignored = ignored_once
+    try:
+        return _judge()
+    finally:
+        dfs_paths.ignored = real_ignored
+        _snap.close()
+        _snap = None
+
+
+def _judge() -> int:
     warn_only = "--warn" in sys.argv
     # Silent when this directory has no roadmap: the guard runs from a repo's
     # pre-commit hook, and a repo with no roadmap is not a violation.
