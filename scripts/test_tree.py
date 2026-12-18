@@ -595,7 +595,7 @@ class AppendLog(InARepo):
         dfs_tree.append_log("W1", "review", ["ok"], "a comment reads oddly")
         with self.assertRaises(ValueError) as cm:
             dfs_tree.append_log("W1", "review", ["issues"], "none: no node added, no raise")
-        self.assertIn("log `ok` once", str(cm.exception))
+        self.assertIn("the verdict is `ok`", str(cm.exception))
         self.assertEqual([e["args"] for e in dfs_tree.load("W1")["log"] if e["kind"] == "review"], [["ok"]])
 
     def test_a_review_issues_with_an_open_node_or_a_raise_behind_it_is_logged(self):
@@ -603,9 +603,11 @@ class AppendLog(InARepo):
         dfs_tree.append_log("W1", "review", ["issues"], "W1.2: a bug")
         self.write(task(node(1, "confirmed")))
         dfs_tree.append_log("W1", "raise", ["W1.1"], "which way?")
-        dfs_tree.append_log("W1", "review", ["issues"], "a finding")
+        dfs_tree.append_log("W1", "review", ["issues"], "W1.1: a finding")
+        # Both are logged: the log file is separate from the task file, so rewriting the
+        # task file does not drop the first entry.
         self.assertEqual([e["args"] for e in dfs_tree.load("W1")["log"] if e["kind"] == "review"],
-                         [["issues"]])
+                         [["issues"], ["issues"]])
 
     def test_an_unknown_kind_is_refused(self):
         self.write(task())
