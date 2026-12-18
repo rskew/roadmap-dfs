@@ -383,9 +383,9 @@ a.shot { display: block; margin: var(--s2) 0; } a.shot img { display: block; max
 /* the Chats list: a chat's title leads its row; the filter narrows the rows by title, item, goal or last message */
 .ctitle { display: block; font-weight: var(--w-strong); overflow-wrap: anywhere; }
 #chats-find { margin-bottom: var(--s3); }
-.chat-nav { grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.chat-nav { grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .chat-nav button[data-act=chatclose] { font-weight: var(--w-strong); }
-/* five buttons share a 320px bar (64px each): less tracking and padding so "New chat" stays on one line */
+/* four buttons share a 320px bar (80px each): less tracking and padding so each label stays on one line */
 .chat-nav button { padding: 0 2px; letter-spacing: var(--track-body); white-space: nowrap; }
 #chat-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--s4); overscroll-behavior: contain; }
 .msg { margin: 0 0 var(--s3); max-width: var(--measure); }
@@ -524,7 +524,7 @@ hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line
   <p id="chat-backend" class="msg error" role="status" hidden></p>
   <p id="chat-lost" class="msg error" role="status" hidden></p>
   <form id="chat-form"><textarea class="field" id="chat-input" rows="2" maxlength="4000" aria-label="Message" placeholder="Ask about this"></textarea><button class="btn" id="chat-stop" type="button" hidden>Stop</button><button class="btn primary" id="chat-send" type="submit">Send</button></form>
-  <nav class="sheet-nav chat-nav" aria-label="Chat"><button data-act="chattop" aria-label="Scroll to the top of this message" title="Scroll to the top of this message">↑</button><button data-act="chatend">Archive</button><button data-act="chatunarchive" hidden>Unarchive</button><button data-act="chatclear">New chat</button><button data-act="chatlist">Chats</button><button data-act="chatclose">Back</button></nav>
+  <nav class="sheet-nav chat-nav" aria-label="Chat"><button data-act="chattop" aria-label="Scroll to the top of this message" title="Scroll to the top of this message">↑</button><button data-act="chatend">Archive</button><button data-act="chatunarchive" hidden>Unarchive</button><button data-act="chatlist">Chats</button><button data-act="chatclose">Back</button></nav>
 </dialog>
 <div id="ctx" role="menu" hidden></div>
 <div id="toast" role="status"></div>
@@ -2557,7 +2557,6 @@ document.addEventListener("click", e => {
     chatnew: async () => { try { const st = await api("api/chat/new", { task: d.task }); chatOpen(st.scope); } catch (e) { toast(e.message, true); } },
     chatend: async () => { try { CHAT.last = ""; await api("api/chat/end", { scope: CHAT.scope }); if ($("#chat").open) { $("#chat").close(); if (route().view === "chats") render(true); } toast("Chat archived."); } catch (e) { toast(e.message, true); } },
     chatunarchive: async () => { try { const st = await api("api/chat/unarchive", { scope: CHAT.scope }); chatDraw(st); if (route().view === "chats") render(true); toast("Chat unarchived."); } catch (e) { toast(e.message, true); } },
-    chatclear: async () => { try { CHAT.last = ""; chatDraft(CHAT.scope, ""); $("#chat-input").value = ""; chatGrow(); keepScroll(chatKey()); chatDraw(await api("api/chat/clear", { scope: CHAT.scope })); chatBegin(CHAT.scope); } catch (e) { toast(e.message, true); } },
     add: () => addForm(d.parent), accept: acceptForm,
     workstart: workStart, workstop: workStop,
     chainstop: () => chainStopForm(d.item),

@@ -995,7 +995,7 @@ const FLOWS = {
     state.messages = [{ role: "you", text: "hi" }];
     await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg:not(.wait)").length === 1); await settle();
     same((await press())[0], 0, "in a chat that fits the view, Top leaves it where it is");
-    same(await page.$$eval("#chat .chat-nav button", e => e.map(x => x.dataset.act)), ["chattop", "chatend", "chatclear", "chatlist", "chatclose"], "the chat's bar: Up, End, New, Chats, Back");
+    same(await page.$$eval("#chat .chat-nav button", e => e.map(x => x.dataset.act)), ["chattop", "chatend", "chatunarchive", "chatlist", "chatclose"], "the chat's bar: Up, End, Unarchive (hidden), Chats, Back");
     // a note above the first message: a reader scrolled into it is taken up to the top of the log, never down to the first message
     state.note = "A note that is long enough to run over a good many lines of the narrow view, so that the log can be scrolled while only it is in sight. ".repeat(6);
     state.messages = [{ role: "you", text: "first" }, { role: "agent", text: long(60) }];
@@ -1008,8 +1008,8 @@ const FLOWS = {
     // (and the same at two wider phone widths, since the nav's padding and no-wrap rule hold at every width)
     for (const width of [320, 360, 414]) {
       await page.setViewportSize({ width, height: 520 }); await settle();
-      const nav = await page.$$eval(".chat-nav button", bs => bs.map(e => { const r = e.getBoundingClientRect(); return { act: e.dataset.act, x: r.x, w: r.width, clipped: e.scrollWidth > e.clientWidth || (() => { const g = document.createRange(); g.selectNodeContents(e); return g.getClientRects().length > 1; })() }; }));
-      same(nav.map(n => n.act), ["chattop", "chatend", "chatclear", "chatlist", "chatclose"], `the chat's nav has its five buttons at ${width}px`);
+      const nav = await page.$$eval(".chat-nav button", bs => bs.filter(e => !e.hidden).map(e => { const r = e.getBoundingClientRect(); return { act: e.dataset.act, x: r.x, w: r.width, clipped: e.scrollWidth > e.clientWidth || (() => { const g = document.createRange(); g.selectNodeContents(e); return g.getClientRects().length > 1; })() }; }));
+      same(nav.map(n => n.act), ["chattop", "chatend", "chatlist", "chatclose"], `the chat's nav has its four buttons at ${width}px`);
       for (const n of nav) assert(n.w >= 44 && n.x >= 0 && n.x + n.w <= width && !n.clipped, `${width}px: ${n.act} is at least 44px wide, inside the screen and its label is on one line, not clipped (x ${Math.round(n.x)}, ${Math.round(n.w)}px, clipped ${n.clipped})`);
     }
     // Back to four messages, at the end, with the keyboard open: the viewport is shorter. The tap on Top blurs the field
@@ -1899,7 +1899,8 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.reload(); await page.waitForSelector(".row");          // the route is still W9
     await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
     await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg").length === 6, null, { timeout: 5000 });
-    await page.click("[data-act=chatclear]");
+    await page.click("#chat [data-act=chatend]"); await page.waitForFunction(() => !document.querySelector("#chat[open]"));    // archive the old chat; Chat + on the node starts the next
+    await page.click("#tabs [data-act=chatnew]"); await page.waitForSelector("#chat[open]");
     await page.waitForFunction(() => { const m = document.querySelectorAll("#chat-log .msg"); return m.length === 2 && m[0].classList.contains("prompt") && m[1].classList.contains("agent") && !document.querySelector("#chat-log .msg.you"); }, null, { timeout: 20000 });    // and a new one opens with the summary again
     await page.click("[data-act=chatclose]");
     await toList(page);
@@ -2145,7 +2146,7 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.waitForFunction(() => /first about W9/.test(document.querySelector("#chat-log")?.textContent || ""), null, { timeout: 5000 });
     assert(!(await page.$eval("#chat-send", e => e.disabled)), "and can be gone on with");
     const nav = await page.$$eval("#chat .chat-nav button", e => e.map(x => x.dataset.act));
-    same(nav, ["chattop", "chatend", "chatclear", "chatlist", "chatclose"], "the chat's bar: Up, End, New, Chats, Back at the right");
+    same(nav, ["chattop", "chatend", "chatunarchive", "chatlist", "chatclose"], "the chat's bar: Up, End, Unarchive (hidden), Chats, Back at the right");
     await page.click("#chat [data-act=chatclose]");
     same(errors, [], "no page errors");
   },
