@@ -454,10 +454,14 @@ def transcript_mtime(sid, agent):
 
 
 def context_of(sid, agent):
-    """How full the chat's session is now (`dfs_context.latest_context`: `{percent, tokens, window}`), or None when
+    """How full the chat's session is now (`dfs_context.latest_context`: `{percent, tokens, window}`, with `text` and
+    `warn` from `dfs_context.describe_context` for drawing it), or None when
     the agent's transcript says nothing yet. opencode's sessions are in its store, which holds no reading this reads."""
     path = None if agent in STORES else transcript_file(sid, agent)
-    return dfs_context.latest_context(tail_records(path), agent) if path else None
+    got = dfs_context.latest_context(tail_records(path), agent) if path else None
+    if got:
+        got["text"], got["warn"] = dfs_context.describe_context(got)     # the words the page and the screen draw, and whether it is at the checkpoint
+    return got
 
 
 CHAT_AGENTS = ("claude", "codex", "opencode", "kiro")      # the agents a chat can run under, here and on the screen
@@ -1384,7 +1388,7 @@ class Chats:
             updated = transcript_mtime(sid, agent) or p.stat().st_mtime
             out.append(dict(scope=scope, title=title, count=len(messages), role=last["role"], last=last["text"][:160],
                             updated=updated, live=live, busy=busy, agent=agent, backend=self.backend(scope),
-                            ended=self.is_ended(scope, live, busy or elsewhere)))
+                            context=context_of(sid, agent), ended=self.is_ended(scope, live, busy or elsewhere)))
         return sorted(out, key=lambda c: -c["updated"])
 
     def end(self, scope):

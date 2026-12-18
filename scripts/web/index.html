@@ -520,7 +520,7 @@ hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line
 <div id="scrim"></div>
 <dialog id="form"></dialog>
 <dialog id="chat" aria-label="Chat">
-  <div class="chat-top"><span class="cap" id="chat-title"></span><span class="tag" id="chat-agent" hidden></span></div>
+  <div class="chat-top"><span class="cap" id="chat-title"></span><span class="tag" id="chat-agent" hidden></span><span class="tag" id="chat-context" hidden></span></div>
   <form id="chat-titleform"><textarea class="line" id="chat-titlebox" rows="1" maxlength="80" autocomplete="off" enterkeyhint="done" spellcheck="false" aria-label="Chat title" placeholder="Title this chat, to find it by its goal"></textarea></form>
   <div id="chat-log" role="log" aria-live="polite"></div>
   <p id="chat-backend" class="msg error" role="status" hidden></p>
@@ -1247,7 +1247,7 @@ function drawChats() {
   const row = c => `<div class="crow">${c.scope === "project" ? "" : `<a class="chatitem" href="#/t/${encodeURIComponent(chatTask(c.scope))}" aria-label="Open ${esc(chatTask(c.scope))}" title="Open ${esc(chatTask(c.scope))}">${iidHtml(chatTask(c.scope))}</a>`}<button class="item chatrow" data-act="chat" data-scope="${esc(c.scope)}">
       <span class="iid">${c.scope === "project" ? "All" : ""}</span>
       <span>${tagHtml(chatTask(c.scope))}${chatNo(c.scope) ? `<span class="tag">chat ${esc(chatNo(c.scope))}</span>` : ""}${c.title ? `<span class="ctitle">${esc(c.title)}</span>` : ""}<span class="goal">${esc(goal(c.scope))}</span>
-        <span class="meta">${c.busy ? `<span class="tag settled">answering</span>` : ""}${c.live ? `<span class="tag">running</span>` : ""}${c.ended ? `<span class="tag">archived</span>` : ""}<span class="tag">${esc(c.agent)}</span><span class="muted">${esc(ago(c.updated))}</span></span>
+        <span class="meta">${c.busy ? `<span class="tag settled">answering</span>` : ""}${c.live ? `<span class="tag">running</span>` : ""}${c.ended ? `<span class="tag">archived</span>` : ""}<span class="tag">${esc(c.agent)}</span>${c.context && c.context.text ? `<span class="tag${c.context.warn ? " attention" : ""}">${esc(c.context.text)}</span>` : ""}<span class="muted">${esc(ago(c.updated))}</span></span>
         ${c.last ? `<span class="why"><span class="cap">${esc(who[c.role] || c.role)}</span> ${esc(c.last)}</span>` : ""}</span></button></div>`;
   // The filter keeps the chats whose title, item, goal or last message holds every word typed, so a chat is found by what it is for.
   const list = () => {
@@ -2073,6 +2073,9 @@ function chatDraw(st) {
     if (at === undefined) recallEnd(); else RECALL.at = at;
   }
   $("#chat-agent").textContent = st.agent || ""; $("#chat-agent").hidden = !st.agent;
+  // How full the session is, from its transcript: nothing when the agent gave no reading; at the checkpoint the tag turns to attention, the number stays.
+  const cx = st.context && st.context.text ? st.context : null;
+  $("#chat-context").hidden = !cx; $("#chat-context").textContent = cx ? cx.text : ""; $("#chat-context").classList.toggle("attention", !!(cx && cx.warn));
   // The backend's own state, apart from the messages: a usage limit stays until it lifts or a turn is answered.
   const be = st.backend && st.backend.limit ? st.backend : null;
   $("#chat-backend").hidden = !be;
@@ -2198,7 +2201,7 @@ async function chatNew(task) {
 function chatOpen(scope, fresh) {
   CHAT.scope = scope; CHAT.last = ""; CHAT.fresh = true; chatLost(false); RECALL.sent = []; recallEnd();
   $("#chat-title").textContent = "Chat · " + (scope === "project" ? PROJECT : scope);
-  $("#chat-log").innerHTML = ""; $("#chat-input").value = chatDraft(scope); $("#chat-agent").hidden = true;
+  $("#chat-log").innerHTML = ""; $("#chat-input").value = chatDraft(scope); $("#chat-agent").hidden = true; $("#chat-context").hidden = true;
   CHAT.title = ""; $("#chat-titlebox").value = ""; chatTitleGrow();
   // The last chat's buttons are not this one's: Send waits for the first draw, which says whether a turn is running.
   $("#chat-stop").hidden = true; $("#chat-send").hidden = false; $("#chat-send").disabled = true;

@@ -52,13 +52,33 @@ class LatestContext(unittest.TestCase):
             self.assertIsNone(dfs_context.latest_context([{"type": "user"}, "junk"], agent), agent)
 
 
+class Described(unittest.TestCase):
+    def test_the_words_give_what_the_agent_said_and_no_more(self):
+        d = dfs_context.describe_context
+        self.assertEqual(d(dict(percent=42.0, tokens=84_300, window=200_000)), ("context 84k of 200k (42%)", False))
+        self.assertEqual(d(dict(percent=None, tokens=420, window=None)), ("context 420", False))
+        self.assertEqual(d(dict(percent=None, tokens=1_250_000, window=None)), ("context 1.2M", True))
+        self.assertEqual(d(dict(percent=2.3, tokens=None, window=None)), ("context 2.3%", False))
+        self.assertIsNone(d(None))
+
+    def test_the_warning_starts_at_the_checkpoint_and_keeps_the_number(self):
+        d = dfs_context.describe_context
+        self.assertFalse(d(dict(percent=69.9, tokens=dfs_context.CHECKPOINT - 1, window=200_000))[1])
+        text, warn = d(dict(percent=70.0, tokens=dfs_context.CHECKPOINT, window=200_000))
+        self.assertTrue(warn)
+        self.assertEqual(text, "context 140k of 200k (70%)")
+        self.assertTrue(d(dict(percent=71.0, tokens=None, window=None))[1])      # a percent alone: kiro
+        self.assertFalse(d(dict(percent=69.0, tokens=None, window=None))[1])
+
+
 class ChatState(unittest.TestCase):
     def test_state_carries_the_context_of_the_transcript(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "messages.jsonl"
             path.write_text("".join(json.dumps(r) + "\n" for r in (kiro(40.0), kiro(12.5))))
             with mock.patch.object(dfs_chat, "transcript_file", return_value=str(path)):
-                self.assertEqual(dfs_chat.context_of("sess_1", "kiro"), dict(percent=12.5, tokens=None, window=None))
+                self.assertEqual(dfs_chat.context_of("sess_1", "kiro"),
+                                 dict(percent=12.5, tokens=None, window=None, text="context 12%", warn=False))
                 self.assertIsNone(dfs_chat.context_of("sess_1", "opencode"))
             with mock.patch.object(dfs_chat, "transcript_file", return_value=None):
                 self.assertIsNone(dfs_chat.context_of("", "claude"))

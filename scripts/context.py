@@ -558,6 +558,40 @@ def peak_and_turns(path, provider):
     return best, len(seen)
 
 
+WARN_PERCENT = 70       # `CHECKPOINT` as a share of a 200k window: the warning for a reading that gives a percent and no token count
+
+
+def short_tokens(n):
+    """A token count as a person reads it: 420, 84k, 1.2M."""
+    if n < 1000:
+        return str(n)
+    if n < 1_000_000:
+        return "%dk" % round(n / 1000)
+    return "%sM" % ("%.1f" % (n / 1_000_000)).rstrip("0").rstrip(".")
+
+
+def describe_context(ctx):
+    """The words and the warning for a `latest_context` reading: `(text, warn)`, or None for no reading.
+
+    `text` is "context 84k of 200k (42%)", with what the agent did not say left out ("context 84k", "context 2.3%").
+    `warn` is true at the checkpoint (`CHECKPOINT` tokens), or at `WARN_PERCENT` where only a percent is known. The
+    number is always in the text: a warning changes how it is drawn, never whether."""
+    if not ctx:
+        return None
+    tokens, window, percent = ctx.get("tokens"), ctx.get("window"), ctx.get("percent")
+    pct = None if percent is None else ("%d%%" % round(percent) if percent >= 10 else "%.1f%%" % percent)
+    if tokens is None:
+        text, warn = "context %s" % pct, percent >= WARN_PERCENT
+    else:
+        text = "context %s" % short_tokens(tokens)
+        if window:
+            text += " of %s" % short_tokens(window)
+        if pct:
+            text += " (%s)" % pct
+        warn = tokens >= CHECKPOINT
+    return text, warn
+
+
 def latest_context(records, provider):
     """How full a session's context is NOW, from its transcript records (oldest first), or None.
 

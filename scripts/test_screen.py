@@ -1035,6 +1035,15 @@ class TheChatsMenu(unittest.TestCase):
         self.assertTrue(any("W2" in t and "● open" in t and "the plan" in t for t in rows))
         self.assertTrue(any("W1" in t and "answering" in t and "you: go" in t for t in rows))
 
+    def test_a_row_shows_how_full_the_chat_is_and_marks_the_checkpoint(self):
+        ui = self.screen([a_chat("W2", context=dict(percent=42.0, tokens=84_000, window=200_000, text="context 84k of 200k (42%)", warn=False)),
+                          a_chat("W1", context=dict(percent=75.0, tokens=150_000, window=200_000, text="context 150k of 200k (75%)", warn=True)),
+                          a_chat("W3", context=None)])
+        rows = [t for t, _ in ui.lines_chats(100)]
+        self.assertTrue(any("W2" in t and "  context 84k of 200k (42%)  hello" in t and "!" not in t for t in rows))
+        self.assertTrue(any("W1" in t and "! context 150k of 200k (75%)" in t for t in rows))
+        self.assertTrue(any("W3" in t and "context" not in t for t in rows))
+
     def test_an_empty_list_says_how_to_start_a_chat(self):
         ui = self.screen([])
         self.assertTrue(any("no conversation yet" in t for t, _ in ui.lines_chats(80)))
