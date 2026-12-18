@@ -1035,6 +1035,15 @@ class TheChatsMenu(unittest.TestCase):
         self.assertTrue(any("W2" in t and "● open" in t and "the plan" in t for t in rows))
         self.assertTrue(any("W1" in t and "answering" in t and "you: go" in t for t in rows))
 
+    def test_a_row_shows_how_full_the_chat_is_and_marks_the_checkpoint(self):
+        ui = self.screen([a_chat("W2", context=dict(percent=42.0, tokens=84_000, window=200_000, text="context 84k of 200k (42%)", warn=False)),
+                          a_chat("W1", context=dict(percent=75.0, tokens=150_000, window=200_000, text="context 150k of 200k (75%)", warn=True)),
+                          a_chat("W3", context=None)])
+        rows = [t for t, _ in ui.lines_chats(100)]
+        self.assertTrue(any("W2" in t and "  context 84k of 200k (42%)  hello" in t and "!" not in t for t in rows))
+        self.assertTrue(any("W1" in t and "! context 150k of 200k (75%)" in t for t in rows))
+        self.assertTrue(any("W3" in t and "context" not in t for t in rows))
+
     def test_an_empty_list_says_how_to_start_a_chat(self):
         ui = self.screen([])
         self.assertTrue(any("no conversation yet" in t for t, _ in ui.lines_chats(80)))
@@ -1117,6 +1126,30 @@ class TheChatsMenu(unittest.TestCase):
             ui.prompt = lambda *a: "y"
             ui.unarchive_chat("W1")
             un.assert_called_once_with("W1")
+
+    def test_m_compacts_the_chat_under_the_cursor_after_asking(self):
+        import chat as dfs_chat
+        ui = self.screen([a_chat("W2"), a_chat("W1")], sel=0)
+        with mock.patch.object(dfs_chat.Chats, "sid", lambda self, scope: "s1"), \
+                mock.patch.object(dfs_chat.Chats, "compact") as co:
+            ui.prompt = lambda *a: "n"
+            ui.act(ord("T"))
+            ui.act(ord("j"))
+            ui.act(ord("m"))
+            self.assertEqual(co.call_count, 0)
+            self.assertIn("left as it is", ui.msg)
+            ui.prompt = lambda *a: "y"
+            ui.act(ord("m"))
+            co.assert_called_once_with("W1")
+
+    def test_a_chat_that_cannot_compact_says_why(self):
+        import chat as dfs_chat
+        ui = self.screen([a_chat("W1")])
+        with mock.patch.object(dfs_chat.Chats, "sid", lambda self, scope: "s1"), \
+                mock.patch.object(dfs_chat.Chats, "compact", side_effect=ValueError("kiro cannot compact a chat from here")):
+            ui.prompt = lambda *a: "y"
+            ui.compact_chat("W1")
+            self.assertIn("not compacted: kiro cannot", ui.msg)
 
     def test_the_cursor_stays_on_its_chat_when_the_list_moves(self):
         chats = [a_chat("W1"), a_chat("W2")]

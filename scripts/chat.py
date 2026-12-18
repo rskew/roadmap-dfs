@@ -137,6 +137,15 @@ ENDED_SLACK = 2     # seconds: an agent still writing its transcript as it is cl
                     # (so a message answered within this long of the end leaves the chat ended too)
 TURN_GRACE = 5              # seconds an agent asked to stop has before it is killed
 TURN_TIMEOUT = 600          # seconds; a turn that takes longer is one nobody is waiting on
+COMPACT = "/compact"        # the agent's own command that replaces a session's history with a summary
+COMPACTS = ("claude",)      # the agents whose headless turn runs COMPACT on the resumed session (`claude -p --resume <sid> "/compact"`; kiro v3's does not, codex and opencode were not run)
+                            # every other chat agent is compacted by summary: it writes one, and the chat goes on in a new session that begins from it (`Chats.compact_by_summary`)
+SUMMARY_ASK = ("Summarise this conversation so that a new session can carry on from your summary alone: what we set out to do, "
+               "what has been decided and why, what is done, what is left, and the files, commands and names that matter. "
+               "Reply with the summary only.")
+SEEDED = "This chat carries on from an earlier session that was compacted. Its summary follows. Reply with one line saying you are ready.\n\n"
+SUMMARY_CUT = "\n\n[... the middle of the summary was cut: it was too long to carry whole ...]\n\n"
+SUMMARY_CAP = 30000         # characters of a summary taken into the new session: one argument of a command line has a limit
 STEERED = ("claude", "codex", "opencode", "kiro")      # the agents whose headless turn reads the chat's inbox (inbox.py), so a message sent while it answers steers it
 
 
@@ -174,9 +183,17 @@ def transcript_messages(sid, agent="claude"):
             if text.startswith(dfs_inbox.HEAD):     # opencode's plugin hands a steering message over as a user message; it shows as the steering row
                 continue
             if "The author writes: " in text:                 # the page's first turn carries framing
-                framing, text = (x.strip() for x in text.rsplit("The author writes: ", 1))
+                # split at the seeded summary's start when there is one: a summary may hold the phrase itself
+                said = "The author writes: "
+                at = text.find(said + SEEDED)
+                if at < 0:
+                    at = text.rfind(said)
+                framing, text = text[:at].strip(), text[at + len(said):].strip()
                 out.append(dict(role="prompt", text=framing))
             elif OPENING.match(text) or PAGE_OPENING.match(text):   # an opening prompt: the tool's words
+                out.append(dict(role="prompt", text=text))
+                continue
+            if text.startswith((SUMMARY_ASK, SEEDED)):        # a compaction's own two messages (the second may be a first turn, with framing): the tool's words
                 out.append(dict(role="prompt", text=text))
                 continue
             out.append(dict(role="you", text=text))
@@ -451,6 +468,61 @@ def transcript_mtime(sid, agent):
         return os.path.getmtime(p) if p else None
     except OSError:
         return None
+
+
+def opencode_context(sid):
+    """`{percent, tokens, window}` for an opencode session, from the latest assistant message in its store that
+    holds token counts, or None. A row's `data` carries `tokens` inline (`input`, `output`, `reasoning`, `cache.read`,
+    `cache.write`: opencode's `packages/schema/src/session-message.ts` and `token-usage.ts`, v2.1.1 to 2.6.3), and the
+    context the response read is `input + cache.read + cache.write`, as opencode's own `SessionCompaction.promptTokens`
+    and `context._opencode_peak` count it. A message with no count, or all zero (one still being written), is passed
+    over. The store names no window, so only tokens. The shape is read from opencode's source; no real opencode store
+    was on the machine this was written on, so no row was read."""
+    rows = opencode_query("select data from session_message where session_id = ? and type = 'assistant' order by seq desc, id desc",
+                          (sid,))
+    for (data,) in rows:
+        try:
+            body = json.loads(data)
+        except (ValueError, TypeError):
+            continue
+        tokens = body.get("tokens") if isinstance(body, dict) else None
+        if not isinstance(tokens, dict):
+            continue
+        cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+        used = sum(v for v in (tokens.get("input"), cache.get("read"), cache.get("write"))
+                   if isinstance(v, int) and not isinstance(v, bool) and v > 0)
+        if used:
+            return dict(percent=None, tokens=used, window=None)
+    return None
+
+
+def kiro_window(messages_path):
+    """The context window in tokens of the model a kiro session runs (`session.json` beside its `messages.jsonl`,
+    through `dfs_context.KIRO_WINDOWS`), or None when the file, the model or its window is not known."""
+    try:
+        with open(os.path.join(os.path.dirname(messages_path), "session.json")) as fh:
+            model = json.load(fh).get("modelId")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return dfs_context.KIRO_WINDOWS.get(model)
+
+
+def context_of(sid, agent):
+    """How full the chat's session is now (`dfs_context.latest_context`: `{percent, tokens, window}`, with `text` and
+    `warn` from `dfs_context.describe_context` for drawing it), or None when the agent's record says nothing yet.
+    opencode's sessions are in its store, read by `opencode_context`."""
+    if agent in STORES:
+        got = opencode_context(sid) if sid else None
+    else:
+        path = transcript_file(sid, agent)
+        got = dfs_context.latest_context(tail_records(path), agent) if path else None
+        if got and agent == "kiro" and got.get("tokens") is None and got.get("percent") is not None:
+            window = kiro_window(path)
+            if window:      # the session's model says how big a percent is: tokens, so the warning is the same as for the others
+                got["window"], got["tokens"] = window, round(got["percent"] * window / 100)
+    if got:
+        got["text"], got["warn"] = dfs_context.describe_context(got)     # the words the page and the screen draw, and whether it is at the checkpoint
+    return got
 
 
 CHAT_AGENTS = ("claude", "codex", "opencode", "kiro")      # the agents a chat can run under, here and on the screen
@@ -832,6 +904,7 @@ class Chats:
         self.notes = {}     # scope -> [errors], until the conversation moves on
         self.procs = {}     # scope -> the process of its headless turn, while it runs
         self.stopped = set()    # scopes whose running turn the author has just stopped
+        self.compacting = set()     # scopes being compacted by summary: two turns that nothing may be sent between
         self.stops = {}     # scope -> the message whose turn was stopped, until the conversation moves on
         self.kept = {}      # scope -> [(a message whose turn was stopped or failed before the transcript recorded it, how many transcript messages came before it)]
 
@@ -914,11 +987,51 @@ class Chats:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
         rec = dict(sid=sid, agent=agent)
-        for kept in ("ended", "backend", "title"):       # ending a chat, the limit its backend is under, and its title are kept when its session id is rewritten
+        for kept in ("ended", "backend", "title", "prior"):       # ending a chat, the limit its backend is under, its title and the earlier sessions a compaction left are kept when its session id is rewritten
             if kept in self.record(scope):
                 rec[kept] = self.record(scope)[kept]
         tmp.write_text(json.dumps(rec))
         os.replace(tmp, p)
+
+    def prior(self, scope):
+        """The earlier sessions of this chat, oldest first: [{sid, agent}]. A compaction by summary goes on in a new session
+        and leaves the one it summarised here, so what was said before stays readable."""
+        rows = self.record(scope).get("prior")
+        out, seen = [], set()
+        for r in rows if isinstance(rows, list) else []:
+            if isinstance(r, dict) and isinstance(r.get("sid"), str) and r.get("sid") and r["sid"] not in seen:
+                seen.add(r["sid"])      # a session once: a crash between the two turns of a compaction leaves the current one here, and the next adds it again
+                out.append(r)
+        return out
+
+    def set_prior(self, scope, rows):
+        """Keep the earlier sessions in the scope's record, each session once. The caller holds the lock."""
+        seen = set()
+        rows = [r for r in rows if isinstance(r, dict) and r.get("sid") not in seen and not seen.add(r.get("sid"))]
+        rec = self.record(scope)
+        if rows:
+            rec["prior"] = rows
+        elif "prior" in rec:
+            del rec["prior"]
+        else:
+            return
+        p = self.path(scope)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(rec))
+        os.replace(tmp, p)
+
+    def earlier(self, scope, sid):
+        """The messages of the earlier sessions (`prior`), then a note saying where the agent's memory of them ends: what
+        `state` puts before the current session's. A session that is the current one is not an earlier one (a compaction
+        keeps the old session here while its summary is being carried into the new one)."""
+        out = []
+        for r in self.prior(scope):
+            if r["sid"] != sid:
+                out += [m for m in transcript_messages(r["sid"], r.get("agent") if r.get("agent") in AGENTS else "claude") if m["role"] != "prompt"]
+        if out:
+            out.append(dict(role="note", text="Compacted: the agent goes on from a summary of the messages above."))
+        return out
 
     def title(self, scope):
         """The title the author gave this chat, or "" if it has none."""
@@ -1032,12 +1145,14 @@ class Chats:
             hit = live and getattr(w, "chat_limit", lambda s: None)(scope)       # the screen's chat sits at its limit menu: a fact about the agent, which no turn of ours reported
             if hit and not backend:
                 backend = dict(hit, agent=agent)
-            return dict(scope=scope, title=self.title(scope), messages=messages, busy=bool(started) or talking,
+            earlier = self.earlier(scope, sid)
+            return dict(scope=scope, title=self.title(scope), messages=earlier + messages, earlier=len(earlier), busy=bool(started) or talking,
                         ended=self.is_ended(scope, live, bool(started) or talking or elsewhere),
                         busy_for=int(time.time() - started) if started else 0,
                         activity=activity(sid, agent, started - 1) if started else None,   # -1: the turn's first line may be stamped just before it began here
                         screen=bool(w and w.has_screen), live=live,
-                        elsewhere=elsewhere, agent=agent, backend=backend,
+                        elsewhere=elsewhere, agent=agent, backend=backend, context=context_of(sid, agent),
+                        compact=agent in CHAT_AGENTS and bool(sid), compact_by="command" if agent in COMPACTS else "summary",      # the page offers Compact; by the agent's own command (the session stays) or by a summary (a new session)
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
 
     def reopen(self, scope):
@@ -1060,7 +1175,9 @@ class Chats:
                                           waiting[0][2] if waiting else held)]
 
     # ── a turn ────────────────────────────────────────────────────────────────────────
-    def send(self, scope, message):
+    def send(self, scope, message, shown=True):
+        """A message to the chat's agent. `shown` is false for a command the transcript does not hold as a message
+        (`compact`): it is not waited for in the conversation, and it is never steered into a turn that is answering."""
         self.check(scope)
         message = (message or "").strip()
         if not message:
@@ -1076,12 +1193,15 @@ class Chats:
             if scope not in self.busy and w and w.chat_send(scope, message):
                 chatlog.log(scope, "page: message of %d characters handed to the screen's chat" % len(message))
                 self.reopen(scope)
-                self.expect(scope, message, agent)
+                if shown:
+                    self.expect(scope, message, agent)
                 self.notes.pop(scope, None)
                 self.stops.pop(scope, None)
                 self.on_change()
                 return self.state(scope)
-            if scope in self.busy and agent in STEERED:
+            if scope in self.compacting:
+                raise ValueError("it is compacting: wait for it to finish")
+            if scope in self.busy and agent in STEERED and shown:
                 return self.steer(scope, message)
             if scope in self.busy:
                 chatlog.log(scope, "page: message refused, the last turn (%ds) is still answering"
@@ -1093,7 +1213,8 @@ class Chats:
                 raise ValueError("another terminal has this conversation open: type there, or "
                                  "close it and send from here")
             self.reopen(scope)
-            self.expect(scope, message, agent, sid)
+            if shown:
+                self.expect(scope, message, agent, sid)
             self.notes.pop(scope, None)
             self.stops.pop(scope, None)
             self.unread(scope, True, "", sid, agent)    # no turn runs, so a message still waiting is left by one a restart cut off
@@ -1101,6 +1222,94 @@ class Chats:
         threading.Thread(target=self.turn, args=(scope, message, sid, False, agent), daemon=True).start()
         self.on_change()
         return self.state(scope)
+
+    def compact(self, scope):
+        """Compact the chat's session so the agent has room again. An agent in `COMPACTS` is sent its own command
+        (`COMPACT`) as a turn, through `send`, so the log, the inbox and the limit check are as for a message, and the
+        session is the same one afterwards. Any other chat agent writes a summary and goes on in a new session
+        (`compact_by_summary`). Only with a session and with no turn answering."""
+        self.check(scope)
+        agent = self.agent(scope)
+        if agent not in CHAT_AGENTS:
+            raise ValueError("%s cannot compact a chat from here; start a new chat instead" % agent)
+        sid = self.sid(scope)
+        if not sid or not has_transcript(sid, agent):     # a session with no conversation cannot be resumed: its turn would start a new one
+            raise ValueError("there is nothing to compact yet")
+        w = self.worker()
+        if scope in self.busy or (w and w.chat_live(scope) and w.chat_active(scope)):
+            raise ValueError("it is still answering: compact when it has finished")
+        if agent not in COMPACTS:
+            return self.compact_by_summary(scope, agent)
+        chatlog.log(scope, "page: compact asked of session %s" % self.sid(scope))
+        return self.send(scope, COMPACT, shown=False)
+
+    def compact_by_summary(self, scope, agent):
+        """Compact a chat whose agent's headless turn has no command for it: one turn asks the session for a summary of
+        itself, and a second begins a new session from that summary. The chat is busy for both, and nothing can be sent
+        between them. The old session stays in the record's `prior`, so the page and the screen keep showing what was
+        said; if either turn fails or is stopped the chat is left on the old session, as it was."""
+        w = self.worker()
+        with self.lock:
+            sid = self.sid(scope)
+            if scope in self.busy or scope in self.compacting:      # checked again under the lock: two requests may both have passed `compact`
+                raise ValueError("it is still answering: compact when it has finished")
+            if w and w.chat_live(scope):
+                raise ValueError("the chat is open on the screen and holds the session: close it there, then compact")
+            if running_elsewhere(sid, agent=agent):
+                raise ValueError("another terminal has this conversation open: close it, then compact")
+            chatlog.log(scope, "page: compact by summary asked of session %s (%s)" % (sid, agent))
+            self.reopen(scope)
+            self.notes.pop(scope, None)
+            self.stops.pop(scope, None)
+            self.compacting.add(scope)
+            self.busy[scope] = time.time()
+        threading.Thread(target=self.summarise_then_begin, args=(scope, sid, agent), daemon=True).start()
+        self.on_change()
+        return self.state(scope)
+
+    def summarise_then_begin(self, scope, sid, agent):
+        """The thread of `compact_by_summary`. The chat is busy from the first turn to the end of the second (`turn` is
+        told to keep it), and `compacting` while it is."""
+        try:
+            if not self.turn(scope, SUMMARY_ASK, sid, False, agent, keep=True):
+                chatlog.log(scope, "compact: the summary was not written, the chat stays as it was")
+                return
+            summary = self.summary_of(sid, agent)
+            if not summary:
+                with self.lock:
+                    self.notes[scope] = ["The agent wrote no summary, so the chat was not compacted."]
+                    self.busy.pop(scope, None)
+                chatlog.log(scope, "compact: no summary in session %s, the chat stays as it was" % sid)
+                return
+            with self.lock:
+                before = self.prior(scope)
+                self.set_prior(scope, before + [dict(sid=sid, agent=agent)])
+            if not self.turn(scope, SEEDED + summary, "", False, agent):
+                with self.lock:     # the new session did not begin: back to the old one, with what was said kept as it was
+                    self.set_prior(scope, before)
+                    self.save_sid(scope, sid, agent)
+                    self.notes[scope] = self.notes.get(scope, []) + ["The chat was not compacted: the new session did not begin, and it is on the old one."]
+                chatlog.log(scope, "compact: the new session did not begin, the chat is back on session %s" % sid)
+                return
+            chatlog.log(scope, "compact: session %s summarised (%d characters), the chat goes on in %s" % (sid, len(summary), self.sid(scope)))
+        finally:
+            with self.lock:
+                self.compacting.discard(scope)
+                self.busy.pop(scope, None)      # the turn that ended the chain left it only if it failed before the second began
+            self.on_change()
+
+    def summary_of(self, sid, agent):
+        """What the agent answered to the last `SUMMARY_ASK` in its session: its words after that message, whole (a summary over
+        `SUMMARY_CAP` characters loses its middle, marked). Empty if the transcript holds no answer to it."""
+        messages = transcript_messages(sid, agent)
+        asked = [i for i, m in enumerate(messages) if m["role"] == "prompt" and m["text"].startswith(SUMMARY_ASK)]
+        if not asked:
+            return ""
+        text = "\n\n".join(m["text"] for m in messages[asked[-1] + 1:] if m["role"] == "agent").strip()
+        if len(text) > SUMMARY_CAP:     # keep both ends: the start says what the work is, the end what is left to do
+            keep = (SUMMARY_CAP - len(SUMMARY_CUT)) // 2
+            text = text[:keep] + SUMMARY_CUT + text[-keep:]
+        return text
 
     def steer(self, scope, message):
         """A message sent while the headless turn answers: left in the scope's inbox, where the hooks the
@@ -1168,7 +1377,8 @@ class Chats:
     def held(self, scope):
         """How many messages the conversation shows now, the author's sent ones not yet recorded among
         them, and so where a steering message sent now stands."""
-        return sum(m["role"] in ("prompt", "you", "agent") and "steer" not in m for m in self.state(scope)["messages"])
+        st = self.state(scope)
+        return sum(m["role"] in ("prompt", "you", "agent") and "steer" not in m for m in st["messages"][st["earlier"]:])
 
     def interrupt(self, scope):
         """Stop pressed: end what the chat is doing and leave the conversation as it is. The screen's
@@ -1223,7 +1433,9 @@ class Chats:
     def argv(self):
         return [str(dfs_paths.SCRIPTS / "run.sh")]
 
-    def turn(self, scope, message, sid, opening=False, agent="claude"):
+    def turn(self, scope, message, sid, opening=False, agent="claude", keep=False):
+        """One headless turn, run to its end. True if the agent answered it: not stopped, not failed. `keep` leaves the
+        chat busy when it did (a compaction goes on with a second turn); the caller then ends the busy mark."""
         error, new_sid, began, said, stdout = "", sid, time.time(), "", ""
         chatlog.log(scope, "turn: %s, %d characters, session %s" % (
             "opening" if opening else "message", len(message), sid or "(new)"))
@@ -1304,11 +1516,15 @@ class Chats:
                 self.keep_unrecorded(scope, new_sid or sid, agent)
             self.stopped.discard(scope)
             self.procs.pop(scope, None)
-            self.busy.pop(scope, None)
-            follow = self.unread(scope, stopped, error, new_sid or sid, agent)
+            answered = not (stopped or error or lost)
+            if not (keep and answered):
+                self.busy.pop(scope, None)
+            # A compaction's first turn is followed by its second, not by the steering messages: they wait for the second's end
+            follow = "" if (keep and answered) else self.unread(scope, stopped, error, new_sid or sid, agent)
         self.on_change()
         if follow:
             threading.Thread(target=self.turn, args=(scope, follow, new_sid or sid, False, agent), daemon=True).start()
+        return answered
 
     def renew_ended(self, scope):
         """Pressing "chat about the project" after the project chat was ended starts a new one: the ended
@@ -1366,18 +1582,19 @@ class Chats:
                 continue
             sid, agent = self.sid(scope), self.agent(scope)
             messages = [m for m in transcript_messages(sid, agent) if m["role"] != "prompt"]   # the conversation, not what opened it
+            before = [m for m in self.earlier(scope, sid) if m["role"] != "note"]    # what a compaction by summary left: the chat view shows it too
             live = bool(w and w.chat_live(scope))
             busy = scope in self.busy or bool(live and w.chat_active(scope))
             title = self.title(scope)
-            if not messages and not live and not busy and not title:     # a chat named before it began is kept in the list
+            if not messages and not before and not live and not busy and not title:     # a chat named before it began is kept in the list
                 continue
             marked = isinstance(self.record(scope).get("ended"), (int, float))
             elsewhere = marked and not live and not busy and bool(sid) and running_elsewhere(sid, agent=agent)
-            last = messages[-1] if messages else dict(role="", text="")
+            last = (messages or before or [dict(role="", text="")])[-1]
             updated = transcript_mtime(sid, agent) or p.stat().st_mtime
-            out.append(dict(scope=scope, title=title, count=len(messages), role=last["role"], last=last["text"][:160],
+            out.append(dict(scope=scope, title=title, count=len(before) + len(messages), role=last["role"], last=last["text"][:160],
                             updated=updated, live=live, busy=busy, agent=agent, backend=self.backend(scope),
-                            ended=self.is_ended(scope, live, busy or elsewhere)))
+                            context=context_of(sid, agent), ended=self.is_ended(scope, live, busy or elsewhere)))
         return sorted(out, key=lambda c: -c["updated"])
 
     def end(self, scope):

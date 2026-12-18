@@ -920,6 +920,7 @@ KEYS = [
     ("items", "O", ord("O"), "chat-another", "start another chat about this item, next to its first (in the chats pane: about the item of the chat under the cursor)"),
     ("items", "C", ord("C"), "chat-project", "chat about the project as a whole (run.sh --chat project)"),
     ("items", "E", ord("E"), "archive-chat", "archive this item's chat: its agent is stopped and the Chats list moves it to Archived; a later message reopens it (asks first). In the chats pane (T) it is the chat under the cursor"),
+    ("items", "m", ord("m"), "compact-chat", "compact this item's chat: claude's history is replaced by a summary in the same session; any other agent writes a summary and the chat goes on in a new session from it, the earlier messages kept (asks first; not while it is answering). In the chats pane (T) it is the chat under the cursor"),
     ("items", "U", ord("U"), "unarchive-chat", "bring this item's archived chat back in progress, with its conversation as it was (asks first). In the chats pane (T) it is the chat under the cursor"),
     ("items", "o", ord("o"), "open", "open a new task (run.sh --open)"),
     ("items", "e", ord("e"), "edit", "edit the item's file in $EDITOR"),
@@ -3211,7 +3212,7 @@ class UI(WorkMixin):
         self.chat_sel = max(0, min(self.chat_sel, len(rows) - 1))
         archived = sum(1 for c in rows if c["ended"])
         out.append(("chats — %d in progress, %d archived" % (len(rows) - archived, archived), curses.A_BOLD))
-        out.append(("  enter opens one (an archived one resumes) · O starts another on its item · N names it · E archives it · U unarchives it · ↑↓/jk moves · esc back", look("chrome")))
+        out.append(("  enter opens one (an archived one resumes) · O starts another on its item · N names it · m compacts it · E archives it · U unarchives it · ↑↓/jk moves · esc back", look("chrome")))
         out.append(("", 0))
         self._sel_row = None
         if not rows:
@@ -3235,6 +3236,11 @@ class UI(WorkMixin):
                 state, attr = "", 0
             head = "%s %-8s %-8s %-10s %3d  " % (">" if sel else " ", c["scope"], c["agent"], state, c["count"])
             who = {"you": "you: ", "agent": "", "error": "error: "}.get(c["role"], "")
+            ctx = c.get("context") or {}
+            if ctx.get("text"):     # how full the session is, ahead of the last message; at the checkpoint it is bold and marked
+                head += "%s%s  " % ("! " if ctx.get("warn") else "", ctx["text"])
+                if ctx.get("warn") and not sel:
+                    attr |= curses.A_BOLD
             room = max(8, width - len(head) - 1)
             last = " ".join((who + c["last"]).split())
             if c.get("title"):      # the title leads, so a chat is found by its goal; the last message follows it
@@ -4808,6 +4814,36 @@ class UI(WorkMixin):
             return
         self.msg = self.event("run", "chat %s archived" % scope)
 
+    def compact_chat(self, scope):
+        """What `m` does: compact this scope's chat as the page's Compact button does (`Chats.compact`): the agent's
+        own /compact runs on the same session, so its history becomes a summary; another agent's chat goes on in a new session
+        that begins from a summary it writes. It asks first, since the history is not restored. A chat whose agent cannot, or that is answering, says why."""
+        import chat as dfs_chat
+        chats = dfs_chat.Chats(worker=lambda: UiWorker(self))
+        if not chats.sid(scope):
+            self.msg = "%s has no chat to compact" % scope
+            return
+        by_command = chats.agent(scope) in dfs_chat.COMPACTS
+        if self.prompt("compact the chat on %s? %s [y/N]:" % (scope, "Its history becomes a summary; the session stays" if by_command
+                       else "The agent writes a summary and the chat goes on in a new session from it; the old messages stay shown"))[:1].lower() != "y":
+            self.msg = "chat on %s left as it is" % scope
+            return
+        try:
+            chats.compact(scope)
+        except (ValueError, OSError) as e:
+            self.msg = "not compacted: %s" % e
+            return
+        self.msg = self.event("run", "chat %s is being compacted" % scope)
+
+    def compact_chat_row(self):
+        """What `m` does in the chats pane: compact the chat under the cursor."""
+        rows = self.chat_rows()
+        if not rows:
+            self.msg = "no chat to compact"
+            return
+        self.compact_chat(rows[max(0, min(self.chat_sel, len(rows) - 1))]["scope"])
+        self.chat_rows(fresh=True)
+
     def unarchive_chat(self, scope):
         """What `U` does: the opposite of `E`, as the page's Unarchive button does (`Chats.unarchive`):
         the archive mark comes off and the chat is in progress again. The conversation was kept, so
@@ -5636,6 +5672,11 @@ class UI(WorkMixin):
                 self.end_chat_row()
             else:
                 self.end_chat(item)
+        elif ch == ord("m"):
+            if self.pane == "chats":
+                self.compact_chat_row()
+            else:
+                self.compact_chat(item)
         elif ch == ord("U"):
             # Capital, and it asks, like `E`: the two are a pair.
             if self.pane == "chats":

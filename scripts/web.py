@@ -1191,6 +1191,8 @@ def chat_act(name, body=None, scope=None):
             return chats().open(need(body, "scope", "a scope"), fresh=bool(body.get("fresh")))
         if name == "chat/interrupt":
             return chats().interrupt(need(body, "scope", "a scope"))
+        if name == "chat/compact":
+            return chats().compact(need(body, "scope", "a scope"))
         if name == "chat/end":
             return chats().end(need(body, "scope", "a scope"))
         if name == "chat/unarchive":

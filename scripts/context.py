@@ -558,6 +558,104 @@ def peak_and_turns(path, provider):
     return best, len(seen)
 
 
+# A kiro model's context window in tokens, from `kiro-cli chat --v3 --list-models --format json` (kiro-cli 3.10.2).
+# A kiro session's `messages.jsonl` gives a percent of the model's window and not the window, and the models differ
+# by five times (the 4.5 models and minimax are about 200k, the 4.6 and later claude models 1M), so the reading is
+# turned into tokens through this table by the model named in the session's `session.json`. A model not listed has
+# no window, and its reading stays a percent.
+KIRO_WINDOWS = {
+    "auto": 1_000_000, "claude-opus-5.5": 1_000_000, "claude-sonnet-5.5": 1_000_000, "claude-haiku-5.5": 1_000_000,
+    "claude-opus-5": 1_000_000, "claude-sonnet-5": 1_000_000, "claude-opus-4.8": 1_000_000, "claude-opus-4.7": 1_000_000,
+    "claude-opus-4.6": 1_000_000, "claude-sonnet-4.6": 1_000_000,
+    "gpt-5.6-sol": 986_000, "gpt-5.6-terra": 986_000, "gpt-5.6-luna": 986_000,
+    "claude-opus-4.5": 200_000, "claude-sonnet-4.5": 200_000, "claude-haiku-4.5": 200_000,
+    "minimax-m2.5": 196_000, "minimax-m2.1": 196_000, "qwen3-coder-next": 256_000,
+}
+
+WARN_PERCENT = 70       # the warning for a reading that gives a percent and no token count, which is a kiro session of a model not in `KIRO_WINDOWS`: its window is not known, so this is a guess at "well on the way to full", not `CHECKPOINT`
+
+
+def short_tokens(n):
+    """A token count as a person reads it: 420, 84k, 1.2M."""
+    if n < 1000:
+        return str(n)
+    if n < 1_000_000:
+        return "%dk" % round(n / 1000)
+    return "%sM" % ("%.1f" % (n / 1_000_000)).rstrip("0").rstrip(".")
+
+
+def describe_context(ctx):
+    """The words and the warning for a `latest_context` reading: `(text, warn)`, or None for no reading.
+
+    `text` is "context 84k of 200k (42%)", with what the agent did not say left out ("context 84k", "context 2.3%").
+    `warn` is true at the checkpoint (`CHECKPOINT` tokens), or at `WARN_PERCENT` where only a percent is known. The
+    number is always in the text: a warning changes how it is drawn, never whether."""
+    if not ctx:
+        return None
+    tokens, window, percent = ctx.get("tokens"), ctx.get("window"), ctx.get("percent")
+    pct = None if percent is None else ("%d%%" % round(percent) if percent >= 10 else "%.1f%%" % percent)
+    if tokens is None:
+        text, warn = "context %s" % pct, percent >= WARN_PERCENT
+    else:
+        text = "context %s" % short_tokens(tokens)
+        if window:
+            text += " of %s" % short_tokens(window)
+        if pct:
+            text += " (%s)" % pct
+        warn = tokens >= CHECKPOINT
+    return text, warn
+
+
+def latest_context(records, provider):
+    """How full a session's context is NOW, from its transcript records (oldest first), or None.
+
+    Not `peak_and_turns`: that is the largest the context ever was, which a compaction does not lower,
+    and a chat wants the size after it. Returns `{percent, tokens, window}`; a part the agent does not
+    say is None, and an agent that says nothing gives None, never 0.
+      claude: the last assistant record's cache read + cache creation tokens, as `peak_and_turns` counts
+        them (a `<synthetic>` record, such as the usage-limit notice, or a zero count is skipped); a `compact_boundary` record (a compaction just ran) gives `postTokens` until the next reply
+        is counted. Its transcript names no window, so there is no percent.
+      codex: the last `token_count` event's `last_token_usage.input_tokens`, over `model_context_window`.
+      kiro (a v3 session's `messages.jsonl`): the last `session_metadata` record with key `contextUsage`,
+        which holds `usagePercentage` only.
+    opencode keeps its sessions in a store, not in records: it is read by the caller, not here."""
+    tokens = window = percent = None
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        if provider == "claude":
+            msg = rec.get("message") or {}
+            usage = msg.get("usage") if rec.get("type") == "assistant" else None
+            if isinstance(usage, dict) and usage:
+                used = (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+                # A usage-limit notice is an assistant record claude writes itself (model "<synthetic>") with an
+                # all-zero usage: no request was made, so it is no reading and the last real one stands.
+                if msg.get("model") != "<synthetic>" and used > 0:
+                    tokens = used
+            elif rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+                meta = rec.get("compactMetadata") if isinstance(rec.get("compactMetadata"), dict) else rec
+                if isinstance(meta.get("postTokens"), int):
+                    tokens = meta["postTokens"]
+        elif provider == "codex":
+            payload = rec.get("payload") or {}
+            if rec.get("type") == "event_msg" and payload.get("type") == "token_count":
+                info = payload.get("info") or {}
+                used = (info.get("last_token_usage") or {}).get("input_tokens")
+                if isinstance(used, int) and used > 0:     # a zero is no request, as for claude
+                    tokens = used
+                    window = info.get("model_context_window") if isinstance(info.get("model_context_window"), int) else window
+        elif provider == "kiro":
+            body = rec.get("payload") or {}
+            value = body.get("value") if body.get("type") == "session_metadata" and body.get("key") == "contextUsage" else None
+            if isinstance(value, dict) and isinstance(value.get("usagePercentage"), (int, float)):
+                percent = float(value["usagePercentage"])
+    if percent is None and tokens is not None and window:
+        percent = tokens * 100 / window
+    if percent is None and tokens is None:
+        return None
+    return dict(percent=None if percent is None else round(percent, 1), tokens=tokens, window=window)
+
+
 def unmeasured_turns(path, provider):
     """Responses in a stream that carries no context reading, counted without one.
 

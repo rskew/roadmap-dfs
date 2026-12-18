@@ -385,7 +385,7 @@ a.shot { display: block; margin: var(--s2) 0; } a.shot img { display: block; max
 /* the Chats list: a chat's title leads its row; the filter narrows the rows by title, item, goal or last message */
 .ctitle { display: block; font-weight: var(--w-strong); overflow-wrap: anywhere; }
 #chats-find { margin-bottom: var(--s3); }
-.chat-nav { grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.chat-nav { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; padding-bottom: env(safe-area-inset-bottom, 0px); }
 .chat-nav button[data-act=chatclose] { font-weight: var(--w-strong); }
 /* four buttons share a 320px bar (80px each): less tracking and padding so each label stays on one line */
 .chat-nav button { padding: 0 2px; letter-spacing: var(--track-body); white-space: nowrap; }
@@ -520,13 +520,13 @@ hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line
 <div id="scrim"></div>
 <dialog id="form"></dialog>
 <dialog id="chat" aria-label="Chat">
-  <div class="chat-top"><span class="cap" id="chat-title"></span><span class="tag" id="chat-agent" hidden></span></div>
+  <div class="chat-top"><span class="cap" id="chat-title"></span><span class="tag" id="chat-agent" hidden></span><span class="tag" id="chat-context" hidden></span></div>
   <form id="chat-titleform"><textarea class="line" id="chat-titlebox" rows="1" maxlength="80" autocomplete="off" enterkeyhint="done" spellcheck="false" aria-label="Chat title" placeholder="Title this chat, to find it by its goal"></textarea></form>
   <div id="chat-log" role="log" aria-live="polite"></div>
   <p id="chat-backend" class="msg error" role="status" hidden></p>
   <p id="chat-lost" class="msg error" role="status" hidden></p>
   <form id="chat-form"><textarea class="field" id="chat-input" rows="2" maxlength="4000" aria-label="Message" placeholder="Ask about this"></textarea><button class="btn" id="chat-stop" type="button" hidden>Stop</button><button class="btn primary" id="chat-send" type="submit">Send</button></form>
-  <nav class="sheet-nav chat-nav" aria-label="Chat"><button data-act="chattop" aria-label="Scroll to the top of this message" title="Scroll to the top of this message">↑</button><button data-act="chatend">Archive</button><button data-act="chatunarchive" hidden>Unarchive</button><button data-act="chatlist">Chats</button><button data-act="chatclose">Back</button></nav>
+  <nav class="sheet-nav chat-nav" aria-label="Chat"><button data-act="chattop" aria-label="Scroll to the top of this message" title="Scroll to the top of this message">↑</button><button data-act="chatend">Archive</button><button data-act="chatunarchive" hidden>Unarchive</button><button data-act="chatcompact" hidden title="Compact this conversation">Compact</button><button data-act="chatlist">Chats</button><button data-act="chatclose">Back</button></nav>
 </dialog>
 <div id="ctx" role="menu" hidden></div>
 <div id="toast" role="status"></div>
@@ -1247,7 +1247,7 @@ function drawChats() {
   const row = c => `<div class="crow">${c.scope === "project" ? "" : `<a class="chatitem" href="#/t/${encodeURIComponent(chatTask(c.scope))}" aria-label="Open ${esc(chatTask(c.scope))}" title="Open ${esc(chatTask(c.scope))}">${iidHtml(chatTask(c.scope))}</a>`}<button class="item chatrow" data-act="chat" data-scope="${esc(c.scope)}">
       <span class="iid">${c.scope === "project" ? "All" : ""}</span>
       <span>${tagHtml(chatTask(c.scope))}${chatNo(c.scope) ? `<span class="tag">chat ${esc(chatNo(c.scope))}</span>` : ""}${c.title ? `<span class="ctitle">${esc(c.title)}</span>` : ""}<span class="goal">${esc(goal(c.scope))}</span>
-        <span class="meta">${c.busy ? `<span class="tag settled">answering</span>` : ""}${c.live ? `<span class="tag">running</span>` : ""}${c.ended ? `<span class="tag">archived</span>` : ""}<span class="tag">${esc(c.agent)}</span><span class="muted">${esc(ago(c.updated))}</span></span>
+        <span class="meta">${c.busy ? `<span class="tag settled">answering</span>` : ""}${c.live ? `<span class="tag">running</span>` : ""}${c.ended ? `<span class="tag">archived</span>` : ""}<span class="tag">${esc(c.agent)}</span>${c.context && c.context.text ? `<span class="tag${c.context.warn ? " attention" : ""}">${esc(c.context.text)}</span>` : ""}<span class="muted">${esc(ago(c.updated))}</span></span>
         ${c.last ? `<span class="why"><span class="cap">${esc(who[c.role] || c.role)}</span> ${esc(c.last)}</span>` : ""}</span></button></div>`;
   // The filter keeps the chats whose title, item, goal or last message holds every word typed, so a chat is found by what it is for.
   const list = () => {
@@ -2052,16 +2052,16 @@ function chatDraw(st) {
   if (typeof st.title === "string") { CHAT.title = st.title; if (document.activeElement !== $("#chat-titlebox")) { $("#chat-titlebox").value = st.title; chatTitleGrow(); } }
   // 80px of slack: a reader near the end is carried along by a new message; Top (below) is exact, 4px
   const log = $("#chat-log"), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  const who = { prompt: "Prompt", you: "You", agent: "Agent", error: "Not answered" };
+  const who = { prompt: "Prompt", you: "You", agent: "Agent", error: "Not answered", note: "Note" };
   const from = { prompt: "the prompt", you: "you", agent: "the agent", error: "the error line" };   // each Copy button's name says whose message it is
-  const sig = JSON.stringify([st.messages, st.busy, st.busy_for, st.activity, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend]);
+  const sig = JSON.stringify([st.messages, st.busy, st.busy_for, st.activity, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text]);
   if (sig === CHAT.last) return;
   // A busy turn changes only the seconds in "Working on it" on most polls. Say them in place: replacing the whole log every 1.5s
   // would tear the Copy buttons out from under a reader's focus or a tap that is in progress.
   // `busy_for` and `activity` are the fields of the signature that may be skipped here: the body below leaves them out and is compared whole,
   // so any other field added to `sig` must be added to `body` too, or its change would be dropped (no redraw, no buttons, no scroll).
   // Both are drawn only in the waiting line, which is written in place whole (`chatWaitText`), so a change in either shows without a redraw.
-  const body = JSON.stringify([st.messages, st.busy, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend]);
+  const body = JSON.stringify([st.messages, st.busy, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text]);
   const wait = st.busy && CHAT.last && body === CHAT.body ? log.querySelector(".msg.wait .what") : null;
   CHAT.last = sig; CHAT.body = body; CHAT.messages = st.messages;
   if (wait) { wait.textContent = chatWaitText(st); return; }
@@ -2073,6 +2073,9 @@ function chatDraw(st) {
     if (at === undefined) recallEnd(); else RECALL.at = at;
   }
   $("#chat-agent").textContent = st.agent || ""; $("#chat-agent").hidden = !st.agent;
+  // How full the session is, from its transcript: nothing when the agent gave no reading; at the checkpoint the tag turns to attention, the number stays.
+  const cx = st.context && st.context.text ? st.context : null;
+  $("#chat-context").hidden = !cx; $("#chat-context").textContent = cx ? cx.text : ""; $("#chat-context").classList.toggle("attention", !!(cx && cx.warn));
   // The backend's own state, apart from the messages: a usage limit stays until it lifts or a turn is answered.
   const be = st.backend && st.backend.limit ? st.backend : null;
   $("#chat-backend").hidden = !be;
@@ -2080,6 +2083,9 @@ function chatDraw(st) {
   // An archived chat offers Unarchive in the place of Archive: the button that undoes the one just used.
   $("[data-act=chatend]").hidden = !!st.ended; $("[data-act=chatunarchive]").hidden = !st.ended;
   $("[data-act=chatend]").disabled = st.busy || !st.messages.length;
+  // Compact is offered for a chat that has a session (`st.compact`), by the agent's own /compact or by a summary (`st.compact_by`), and not while a turn is answering.
+  $("[data-act=chatcompact]").hidden = !st.compact; $("[data-act=chatcompact]").disabled = st.busy;
+  $("[data-act=chatcompact]").title = st.compact_by === "summary" ? "The agent writes a summary and the chat goes on in a new session that begins from it; the messages so far stay shown" : "Replace this conversation's history with a summary, in the same session";
   // A new message does replace the log: a Copy button that had focus gets it back (the same message's, by index).
   const kept = document.activeElement?.closest?.("#chat-log") && document.activeElement.dataset.act === "chatcopy" ? document.activeElement.dataset.i : null;
   log.innerHTML = (st.ended ? `<p class="muted">Archived. Send a message to pick it up again.</p>` : "")
@@ -2198,7 +2204,7 @@ async function chatNew(task) {
 function chatOpen(scope, fresh) {
   CHAT.scope = scope; CHAT.last = ""; CHAT.fresh = true; chatLost(false); RECALL.sent = []; recallEnd();
   $("#chat-title").textContent = "Chat · " + (scope === "project" ? PROJECT : scope);
-  $("#chat-log").innerHTML = ""; $("#chat-input").value = chatDraft(scope); $("#chat-agent").hidden = true;
+  $("#chat-log").innerHTML = ""; $("#chat-input").value = chatDraft(scope); $("#chat-agent").hidden = true; $("#chat-context").hidden = true;
   CHAT.title = ""; $("#chat-titlebox").value = ""; chatTitleGrow();
   // The last chat's buttons are not this one's: Send waits for the first draw, which says whether a turn is running.
   $("#chat-stop").hidden = true; $("#chat-send").hidden = false; $("#chat-send").disabled = true;
@@ -2572,6 +2578,7 @@ document.addEventListener("click", e => {
     chat: () => chatOpen(d.scope, !!d.fresh), chattop: chatTop, chatcopy: () => chatCopy(+d.i), chatpick: () => chatPick(d.label, !!d.multi), chatbottom: () => $("#chat-log").scrollTo({ top: $("#chat-log").scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), chatclose: () => $("#chat").close(), chatlist: toChats,
     chatnew: () => chatNew(d.task),
     chatend: async () => { try { CHAT.last = ""; await api("api/chat/end", { scope: CHAT.scope }); if ($("#chat").open) { $("#chat").close(); if (route().view === "chats") render(true); } toast("Chat archived."); } catch (e) { toast(e.message, true); } },
+    chatcompact: async () => { try { CHAT.last = ""; chatDraw(await api("api/chat/compact", { scope: CHAT.scope })); chatLoad(); toast("Compacting this chat."); } catch (e) { toast(e.message, true); } },
     chatunarchive: async () => { try { const st = await api("api/chat/unarchive", { scope: CHAT.scope }); chatDraw(st); if (route().view === "chats") render(true); toast("Chat unarchived."); } catch (e) { toast(e.message, true); } },
     add: () => addForm(d.parent), accept: acceptForm,
     workstart: workStart, workstop: workStop,
