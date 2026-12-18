@@ -74,6 +74,7 @@ Evidence:
 #   resolvemain confirm the open node, committing it, after rebasing the branch onto main
 #              the way the node asks (keeping the branch's side of a conflict)
 #   codenew    add new.txt in the worktree, uncommitted (`confirm` commits it)
+#   killed     change the code, then exit 143 as an agent killed alone does (the chain itself was not signalled)
 #   sleeper    record its own pid and wait a minute, to be interrupted
 #   hang       change app.txt, run the Stop hook it was given, then wait on a background child
 #              the way claude does (W188), and finish only once that child is gone
@@ -129,6 +130,7 @@ case "$recipe" in
   hang)    echo "change $n" >> app.txt
            python3 -c 'import json,subprocess,sys; subprocess.run(json.loads(sys.argv[1])["hooks"]["Stop"][0]["hooks"][0]["command"], shell=True, stdin=subprocess.DEVNULL)' "$(cat "$KINDS_FILE.settings")"
            sleep 300 & echo $! > "$KINDS_FILE.child"; wait $! || true ;;
+  killed)  echo "change $n" >> app.txt; exit 143 ;;
   sleeper) echo $$ > "$KINDS_FILE.pid"; sleep 60 > /dev/null 2>&1 & echo $! > "$KINDS_FILE.child"; wait $! || true ;;
   noverdict) echo "a note" | $T log W1 raise W1.1 > /dev/null ;;
   lower)   python3 -c 'import os,sys; p=os.environ["DFS_ITEMS"]+"/W1.md"; t=open(p).read(); open(p,"w").write(t.replace("Evidence:\n","Evidence:\n- for: look %s\n" % sys.argv[1], 1))' "$n"
@@ -2804,6 +2806,13 @@ class Chain(unittest.TestCase):
         self.assertEqual(p.returncode, 130, out)
         time.sleep(0.5)
         self.assertFalse(Path("/proc/%s" % agent).exists(), "the session outlived the interrupted chain")
+
+    def test_an_agent_killed_alone_is_a_failed_session_not_the_authors_interrupt(self):
+        """W246.2: an agent that exits 143 (or 130) while nothing signalled the chain was killed by something
+        else, and ending the chain as `interrupt` made the work stop everything; the chain stops `failed`."""
+        rc, meta, out = self.run_chain("killed", cap=3)
+        self.assertEqual((rc, meta.get("stop")), (1, "failed"), out)
+        self.assertNotIn("interrupted", out)
 
     def test_a_claude_session_that_ends_by_itself_is_not_touched_by_the_stop_watch(self):
         rc, meta, out = self.run_chain("work", cap=1, DFS_STOP_GRACE="2")

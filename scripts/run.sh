@@ -1388,7 +1388,10 @@ for i in $(seq 1 "$CAP"); do
     echo "   exit $rc · $turns turns · peak context $peak_shown · \$${cost:-?} · session $SID"
   fi
 
-  if [ "$rc" -eq 130 ] || [ "$rc" -eq 143 ]; then on_interrupt; fi
+  # ⚠ NO TEST OF `rc` FOR 130 OR 143 HERE. A Ctrl-C or Stop chain signals the chain, and `on_interrupt`
+  # (the trap) ends it the moment `wait` is interrupted. An agent that exits 130 or 143 with the chain
+  # untouched was killed alone by something else (W243, 2026-12-17: kiro exited 143 and the whole work
+  # stopped as "interrupted"); it is a failed session, below, which the work can retry.
   # ⚠️ A usage limit is ASKED OF THE RESULT'S OWN STATUS, not of a sentence — one
   # definition, in limit.py. Defaulted before the eval so a classifier that did
   # not run is never read as "not a limit".
