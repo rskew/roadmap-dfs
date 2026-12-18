@@ -467,10 +467,11 @@ def transcript_mtime(sid, agent):
 def opencode_context(sid):
     """`{percent, tokens, window}` for an opencode session, from the latest assistant message in its store that
     holds token counts, or None. A row's `data` carries `tokens` inline (`input`, `output`, `reasoning`, `cache.read`,
-    `cache.write`: as codeburn's and aireceipts' readers of the `session_message` table describe it), and the context
-    the response read is `input + cache.read + cache.write`, as `context._opencode_peak` counts it from the stream. A
-    message with no count, or all zero (one still being written), is passed over. The store names no window, so only
-    tokens. No real opencode store was on the machine this was written on: the row's shape is not checked against one."""
+    `cache.write`: opencode's `packages/schema/src/session-message.ts` and `token-usage.ts`, v2.1.1 to 2.6.3), and the
+    context the response read is `input + cache.read + cache.write`, as opencode's own `SessionCompaction.promptTokens`
+    and `context._opencode_peak` count it. A message with no count, or all zero (one still being written), is passed
+    over. The store names no window, so only tokens. The shape is read from opencode's source; no real opencode store
+    was on the machine this was written on, so no row was read."""
     rows = opencode_query("select data from session_message where session_id = ? and type = 'assistant' order by seq desc, id desc",
                           (sid,))
     for (data,) in rows:
