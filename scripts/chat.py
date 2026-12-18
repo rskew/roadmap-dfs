@@ -139,6 +139,12 @@ TURN_GRACE = 5              # seconds an agent asked to stop has before it is ki
 TURN_TIMEOUT = 600          # seconds; a turn that takes longer is one nobody is waiting on
 COMPACT = "/compact"        # the agent's own command that replaces a session's history with a summary
 COMPACTS = ("claude",)      # the agents whose headless turn runs COMPACT on the resumed session (`claude -p --resume <sid> "/compact"`; kiro v3's does not, codex and opencode were not run)
+                            # every other chat agent is compacted by summary: it writes one, and the chat goes on in a new session that begins from it (`Chats.compact_by_summary`)
+SUMMARY_ASK = ("Summarise this conversation so that a new session can carry on from your summary alone: what we set out to do, "
+               "what has been decided and why, what is done, what is left, and the files, commands and names that matter. "
+               "Reply with the summary only.")
+SEEDED = "This chat carries on from an earlier session that was compacted. Its summary follows. Reply with one line saying you are ready.\n\n"
+SUMMARY_CAP = 30000         # characters of a summary taken into the new session: one argument of a command line has a limit
 STEERED = ("claude", "codex", "opencode", "kiro")      # the agents whose headless turn reads the chat's inbox (inbox.py), so a message sent while it answers steers it
 
 
@@ -179,6 +185,9 @@ def transcript_messages(sid, agent="claude"):
                 framing, text = (x.strip() for x in text.rsplit("The author writes: ", 1))
                 out.append(dict(role="prompt", text=framing))
             elif OPENING.match(text) or PAGE_OPENING.match(text):   # an opening prompt: the tool's words
+                out.append(dict(role="prompt", text=text))
+                continue
+            if text.startswith((SUMMARY_ASK, SEEDED)):        # a compaction's own two messages (the second may be a first turn, with framing): the tool's words
                 out.append(dict(role="prompt", text=text))
                 continue
             out.append(dict(role="you", text=text))
@@ -845,6 +854,7 @@ class Chats:
         self.notes = {}     # scope -> [errors], until the conversation moves on
         self.procs = {}     # scope -> the process of its headless turn, while it runs
         self.stopped = set()    # scopes whose running turn the author has just stopped
+        self.compacting = set()     # scopes being compacted by summary: two turns that nothing may be sent between
         self.stops = {}     # scope -> the message whose turn was stopped, until the conversation moves on
         self.kept = {}      # scope -> [(a message whose turn was stopped or failed before the transcript recorded it, how many transcript messages came before it)]
 
@@ -927,11 +937,44 @@ class Chats:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
         rec = dict(sid=sid, agent=agent)
-        for kept in ("ended", "backend", "title"):       # ending a chat, the limit its backend is under, and its title are kept when its session id is rewritten
+        for kept in ("ended", "backend", "title", "prior"):       # ending a chat, the limit its backend is under, its title and the earlier sessions a compaction left are kept when its session id is rewritten
             if kept in self.record(scope):
                 rec[kept] = self.record(scope)[kept]
         tmp.write_text(json.dumps(rec))
         os.replace(tmp, p)
+
+    def prior(self, scope):
+        """The earlier sessions of this chat, oldest first: [{sid, agent}]. A compaction by summary goes on in a new session
+        and leaves the one it summarised here, so what was said before stays readable."""
+        rows = self.record(scope).get("prior")
+        return [r for r in rows if isinstance(r, dict) and isinstance(r.get("sid"), str) and r.get("sid")] if isinstance(rows, list) else []
+
+    def set_prior(self, scope, rows):
+        """Keep the earlier sessions in the scope's record. The caller holds the lock."""
+        rec = self.record(scope)
+        if rows:
+            rec["prior"] = rows
+        elif "prior" in rec:
+            del rec["prior"]
+        else:
+            return
+        p = self.path(scope)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(rec))
+        os.replace(tmp, p)
+
+    def earlier(self, scope, sid):
+        """The messages of the earlier sessions (`prior`), then a note saying where the agent's memory of them ends: what
+        `state` puts before the current session's. A session that is the current one is not an earlier one (a compaction
+        keeps the old session here while its summary is being carried into the new one)."""
+        out = []
+        for r in self.prior(scope):
+            if r["sid"] != sid:
+                out += [m for m in transcript_messages(r["sid"], r.get("agent") if r.get("agent") in AGENTS else "claude") if m["role"] != "prompt"]
+        if out:
+            out.append(dict(role="note", text="Compacted: the agent goes on from a summary of the messages above."))
+        return out
 
     def title(self, scope):
         """The title the author gave this chat, or "" if it has none."""
@@ -1045,13 +1088,14 @@ class Chats:
             hit = live and getattr(w, "chat_limit", lambda s: None)(scope)       # the screen's chat sits at its limit menu: a fact about the agent, which no turn of ours reported
             if hit and not backend:
                 backend = dict(hit, agent=agent)
-            return dict(scope=scope, title=self.title(scope), messages=messages, busy=bool(started) or talking,
+            earlier = self.earlier(scope, sid)
+            return dict(scope=scope, title=self.title(scope), messages=earlier + messages, earlier=len(earlier), busy=bool(started) or talking,
                         ended=self.is_ended(scope, live, bool(started) or talking or elsewhere),
                         busy_for=int(time.time() - started) if started else 0,
                         activity=activity(sid, agent, started - 1) if started else None,   # -1: the turn's first line may be stamped just before it began here
                         screen=bool(w and w.has_screen), live=live,
                         elsewhere=elsewhere, agent=agent, backend=backend, context=context_of(sid, agent),
-                        compact=agent in COMPACTS and bool(sid),      # the page offers Compact
+                        compact=agent in CHAT_AGENTS and bool(sid), compact_by="command" if agent in COMPACTS else "summary",      # the page offers Compact; by the agent's own command (the session stays) or by a summary (a new session)
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
 
     def reopen(self, scope):
@@ -1098,6 +1142,8 @@ class Chats:
                 self.stops.pop(scope, None)
                 self.on_change()
                 return self.state(scope)
+            if scope in self.compacting:
+                raise ValueError("it is compacting: wait for it to finish")
             if scope in self.busy and agent in STEERED and shown:
                 return self.steer(scope, message)
             if scope in self.busy:
@@ -1121,20 +1167,85 @@ class Chats:
         return self.state(scope)
 
     def compact(self, scope):
-        """Compact the chat's session: send the agent's own command (`COMPACT`) as a turn, through `send`, so the
-        log, the inbox and the limit check are as for a message. The session is the same one afterwards, so the page
-        and the screen go on reading one transcript. Only for an agent in `COMPACTS`, with a session, and with no turn answering."""
+        """Compact the chat's session so the agent has room again. An agent in `COMPACTS` is sent its own command
+        (`COMPACT`) as a turn, through `send`, so the log, the inbox and the limit check are as for a message, and the
+        session is the same one afterwards. Any other chat agent writes a summary and goes on in a new session
+        (`compact_by_summary`). Only with a session and with no turn answering."""
         self.check(scope)
         agent = self.agent(scope)
-        if agent not in COMPACTS:
+        if agent not in CHAT_AGENTS:
             raise ValueError("%s cannot compact a chat from here; start a new chat instead" % agent)
         if not self.sid(scope):
             raise ValueError("there is nothing to compact yet")
         w = self.worker()
         if scope in self.busy or (w and w.chat_live(scope) and w.chat_active(scope)):
             raise ValueError("it is still answering: compact when it has finished")
+        if agent not in COMPACTS:
+            return self.compact_by_summary(scope, agent)
         chatlog.log(scope, "page: compact asked of session %s" % self.sid(scope))
         return self.send(scope, COMPACT, shown=False)
+
+    def compact_by_summary(self, scope, agent):
+        """Compact a chat whose agent's headless turn has no command for it: one turn asks the session for a summary of
+        itself, and a second begins a new session from that summary. The chat is busy for both, and nothing can be sent
+        between them. The old session stays in the record's `prior`, so the page and the screen keep showing what was
+        said; if either turn fails or is stopped the chat is left on the old session, as it was."""
+        w = self.worker()
+        with self.lock:
+            sid = self.sid(scope)
+            if w and w.chat_live(scope):
+                raise ValueError("the chat is open on the screen and holds the session: close it there, then compact")
+            if running_elsewhere(sid, agent=agent):
+                raise ValueError("another terminal has this conversation open: close it, then compact")
+            chatlog.log(scope, "page: compact by summary asked of session %s (%s)" % (sid, agent))
+            self.reopen(scope)
+            self.notes.pop(scope, None)
+            self.stops.pop(scope, None)
+            self.compacting.add(scope)
+            self.busy[scope] = time.time()
+        threading.Thread(target=self.summarise_then_begin, args=(scope, sid, agent), daemon=True).start()
+        self.on_change()
+        return self.state(scope)
+
+    def summarise_then_begin(self, scope, sid, agent):
+        """The thread of `compact_by_summary`. The chat is busy from the first turn to the end of the second (`turn` is
+        told to keep it), and `compacting` while it is."""
+        try:
+            if not self.turn(scope, SUMMARY_ASK, sid, False, agent, keep=True):
+                chatlog.log(scope, "compact: the summary was not written, the chat stays as it was")
+                return
+            summary = self.summary_of(sid, agent)
+            if not summary:
+                with self.lock:
+                    self.notes[scope] = ["The agent wrote no summary, so the chat was not compacted."]
+                    self.busy.pop(scope, None)
+                chatlog.log(scope, "compact: no summary in session %s, the chat stays as it was" % sid)
+                return
+            with self.lock:
+                before = self.prior(scope)
+                self.set_prior(scope, before + [dict(sid=sid, agent=agent)])
+            if not self.turn(scope, SEEDED + summary, "", False, agent):
+                with self.lock:     # the new session did not begin: back to the old one, with what was said kept as it was
+                    self.set_prior(scope, before)
+                    self.save_sid(scope, sid, agent)
+                    self.notes[scope] = self.notes.get(scope, []) + ["The chat was not compacted: the new session did not begin, and it is on the old one."]
+                chatlog.log(scope, "compact: the new session did not begin, the chat is back on session %s" % sid)
+                return
+            chatlog.log(scope, "compact: session %s summarised (%d characters), the chat goes on in %s" % (sid, len(summary), self.sid(scope)))
+        finally:
+            with self.lock:
+                self.compacting.discard(scope)
+                self.busy.pop(scope, None)      # the turn that ended the chain left it only if it failed before the second began
+            self.on_change()
+
+    def summary_of(self, sid, agent):
+        """What the agent answered to the last `SUMMARY_ASK` in its session: its words after that message, whole, up to
+        `SUMMARY_CAP` characters. Empty if the transcript holds no answer to it."""
+        messages = transcript_messages(sid, agent)
+        asked = [i for i, m in enumerate(messages) if m["role"] == "prompt" and m["text"].startswith(SUMMARY_ASK)]
+        if not asked:
+            return ""
+        return "\n\n".join(m["text"] for m in messages[asked[-1] + 1:] if m["role"] == "agent").strip()[:SUMMARY_CAP]
 
     def steer(self, scope, message):
         """A message sent while the headless turn answers: left in the scope's inbox, where the hooks the
@@ -1202,7 +1313,8 @@ class Chats:
     def held(self, scope):
         """How many messages the conversation shows now, the author's sent ones not yet recorded among
         them, and so where a steering message sent now stands."""
-        return sum(m["role"] in ("prompt", "you", "agent") and "steer" not in m for m in self.state(scope)["messages"])
+        st = self.state(scope)
+        return sum(m["role"] in ("prompt", "you", "agent") and "steer" not in m for m in st["messages"][st["earlier"]:])
 
     def interrupt(self, scope):
         """Stop pressed: end what the chat is doing and leave the conversation as it is. The screen's
@@ -1257,7 +1369,9 @@ class Chats:
     def argv(self):
         return [str(dfs_paths.SCRIPTS / "run.sh")]
 
-    def turn(self, scope, message, sid, opening=False, agent="claude"):
+    def turn(self, scope, message, sid, opening=False, agent="claude", keep=False):
+        """One headless turn, run to its end. True if the agent answered it: not stopped, not failed. `keep` leaves the
+        chat busy when it did (a compaction goes on with a second turn); the caller then ends the busy mark."""
         error, new_sid, began, said, stdout = "", sid, time.time(), "", ""
         chatlog.log(scope, "turn: %s, %d characters, session %s" % (
             "opening" if opening else "message", len(message), sid or "(new)"))
@@ -1338,11 +1452,14 @@ class Chats:
                 self.keep_unrecorded(scope, new_sid or sid, agent)
             self.stopped.discard(scope)
             self.procs.pop(scope, None)
-            self.busy.pop(scope, None)
+            answered = not (stopped or error or lost)
+            if not (keep and answered):
+                self.busy.pop(scope, None)
             follow = self.unread(scope, stopped, error, new_sid or sid, agent)
         self.on_change()
         if follow:
             threading.Thread(target=self.turn, args=(scope, follow, new_sid or sid, False, agent), daemon=True).start()
+        return answered
 
     def renew_ended(self, scope):
         """Pressing "chat about the project" after the project chat was ended starts a new one: the ended

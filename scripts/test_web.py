@@ -298,7 +298,7 @@ class Web(unittest.TestCase):
             dfs_web.WORK["enabled"] = True
             dfs_web.CHAT["chats"] = saved
 
-    def test_a_chat_is_compacted_through_the_page_only_where_the_agent_can_and_with_the_work_on(self):
+    def test_a_chat_is_compacted_through_the_page_with_the_work_on_and_a_session(self):
         saved = dfs_web.CHAT["chats"]
         dfs_web.CHAT["chats"] = None
         try:
@@ -306,9 +306,10 @@ class Web(unittest.TestCase):
             status, body, _ = self.call("POST", "/api/chat/compact", dict(scope="W1"))
             self.assertEqual(status, 409, "no session yet: %s" % body)
             dfs_web.chats().save_sid("W1", "01a14447-0000-7000-8000-000000000001", "codex")
-            status, body, _ = self.call("POST", "/api/chat/compact", dict(scope="W1"))
-            self.assertEqual(status, 409, "codex has no headless /compact here: %s" % body)
-            self.assertFalse(self.call("GET", "/api/chat/W1")[1]["compact"])
+            st = self.call("GET", "/api/chat/W1")[1]
+            self.assertEqual((st["compact"], st["compact_by"]), (True, "summary"), "codex has no headless /compact: it is compacted by a summary")
+            dfs_web.chats().save_sid("W1", "s1", "claude")
+            self.assertEqual(self.call("GET", "/api/chat/W1")[1]["compact_by"], "command")
             dfs_web.WORK["enabled"] = False
             self.assertEqual(self.call("POST", "/api/chat/compact", dict(scope="W1"))[0], 403)
         finally:
@@ -1444,9 +1445,9 @@ const tag = () => { const el = $("#chat-context"); return { hidden: el.hidden, t
         self.assertEqual(got["high"], dict(hidden=False, text="context 150k of 200k (75%)", warn=True))
         self.assertTrue(got["none"]["hidden"], "no reading: nothing is shown")
 
-    def test_the_chat_offers_compact_only_where_the_agent_can_and_not_while_it_answers(self):
+    def test_the_chat_offers_compact_for_a_chat_with_a_session_and_not_while_it_answers(self):
         """chatDraw from index.html, run in headless chromium (skipped when there is none): the Compact button in the
-        chat's nav is hidden unless the server says `compact`, and off while a turn is answering."""
+        chat's nav is hidden unless the server says `compact`, says by what it compacts (`compact_by`), and is off while a turn is answering."""
         chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
                   or shutil.which("google-chrome"))
         if not chrome:
@@ -1468,6 +1469,8 @@ const btn = () => { const el = $("[data-act=chatcompact]"); return { hidden: el.
   chatDraw({ ...base, compact: true }); out.can = btn();
   chatDraw({ ...base, messages: [{ role: "you", text: "q2" }], compact: true, busy: true }); out.busy = btn();
   chatDraw({ ...base, messages: [{ role: "you", text: "q3" }], compact: false }); out.cannot = btn();
+  chatDraw({ ...base, compact: true, compact_by: "summary" }); out.summaryTitle = $("[data-act=chatcompact]").title;
+  chatDraw({ ...base, compact: true, compact_by: "command" }); out.commandTitle = $("[data-act=chatcompact]").title;
   document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
 })();
 """
@@ -1483,6 +1486,8 @@ const btn = () => { const el = $("[data-act=chatcompact]"); return { hidden: el.
         self.assertEqual(got["can"], dict(hidden=False, disabled=False))
         self.assertEqual(got["busy"], dict(hidden=False, disabled=True))
         self.assertTrue(got["cannot"]["hidden"], "an agent that cannot compact has no button")
+        self.assertIn("new session", got["summaryTitle"], "a compaction by summary says it starts a new session")
+        self.assertNotIn("new session", got["commandTitle"])
 
     def test_the_chat_lets_the_author_steer_a_busy_turn_and_tags_the_message(self):
         """The chat dialog's markup, chatDraw and the send handler from index.html, run in headless

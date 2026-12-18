@@ -920,7 +920,7 @@ KEYS = [
     ("items", "O", ord("O"), "chat-another", "start another chat about this item, next to its first (in the chats pane: about the item of the chat under the cursor)"),
     ("items", "C", ord("C"), "chat-project", "chat about the project as a whole (run.sh --chat project)"),
     ("items", "E", ord("E"), "archive-chat", "archive this item's chat: its agent is stopped and the Chats list moves it to Archived; a later message reopens it (asks first). In the chats pane (T) it is the chat under the cursor"),
-    ("items", "m", ord("m"), "compact-chat", "compact this item's chat: its history is replaced by a summary, in the same session (claude only; asks first; not while it is answering). In the chats pane (T) it is the chat under the cursor"),
+    ("items", "m", ord("m"), "compact-chat", "compact this item's chat: claude's history is replaced by a summary in the same session; any other agent writes a summary and the chat goes on in a new session from it, the earlier messages kept (asks first; not while it is answering). In the chats pane (T) it is the chat under the cursor"),
     ("items", "U", ord("U"), "unarchive-chat", "bring this item's archived chat back in progress, with its conversation as it was (asks first). In the chats pane (T) it is the chat under the cursor"),
     ("items", "o", ord("o"), "open", "open a new task (run.sh --open)"),
     ("items", "e", ord("e"), "edit", "edit the item's file in $EDITOR"),
@@ -4816,15 +4816,16 @@ class UI(WorkMixin):
 
     def compact_chat(self, scope):
         """What `m` does: compact this scope's chat as the page's Compact button does (`Chats.compact`): the agent's
-        own /compact runs on the same session, so its history becomes a summary. It asks first, since the history
-        is not restored. A chat whose agent cannot, or that is answering, says why."""
+        own /compact runs on the same session, so its history becomes a summary; another agent's chat goes on in a new session
+        that begins from a summary it writes. It asks first, since the history is not restored. A chat whose agent cannot, or that is answering, says why."""
         import chat as dfs_chat
         chats = dfs_chat.Chats(worker=lambda: UiWorker(self))
         if not chats.sid(scope):
             self.msg = "%s has no chat to compact" % scope
             return
-        if self.prompt("compact the chat on %s? Its history becomes a summary; the session stays [y/N]:"
-                       % scope)[:1].lower() != "y":
+        by_command = chats.agent(scope) in dfs_chat.COMPACTS
+        if self.prompt("compact the chat on %s? %s [y/N]:" % (scope, "Its history becomes a summary; the session stays" if by_command
+                       else "The agent writes a summary and the chat goes on in a new session from it; the old messages stay shown"))[:1].lower() != "y":
             self.msg = "chat on %s left as it is" % scope
             return
         try:

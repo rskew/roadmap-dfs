@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest import mock
 
@@ -196,6 +197,9 @@ with open(os.path.join(d, "messages.jsonl"), "a") as f:
     f.write(line("tu1-result", type="tool_result", toolCallId="tu1", content="[DIR] .dfs", success=True) + "\n")
     f.write(line(str(uuid.uuid4()) + "-say", type="assistant", content="I read it. " + say, operationType="Say", executionId=run) + "\n")
     f.write(line(run + "-turn-end", type="turn_end", stopReason="end_turn", executionId=run) + "\n")
+    f.flush()       # a context that grows with the history: 10 percent for each message the author has put in this session
+    users = sum('"type": "user"' in l for l in open(os.path.join(d, "messages.jsonl")))
+    f.write(line("cu-" + run, type="session_metadata", key="contextUsage", value={"usagePercentage": 10 * users}, executionId=run) + "\n")
 def update(**u):
     print(json.dumps({"type": "sessionUpdate", "data": {"sessionId": sid, "update": u}}))
 print(json.dumps({"type": "runStarted", "data": {"payloadSchema": "acp", "acpProtocolVersion": 1, "engine": "v3"}}))
@@ -347,14 +351,19 @@ class Chat(unittest.TestCase):
         self.assertEqual([m["role"] for m in st["messages"]], [m["role"] for m in before["messages"]], "the command is not shown as a message and nothing waits for it")
         self.assertNotIn("error", [m["role"] for m in st["messages"]])
 
-    def test_compact_is_refused_without_a_session_or_for_an_agent_that_cannot(self):
+    def test_compact_is_refused_without_a_session_or_for_an_agent_a_chat_does_not_run_under(self):
         with self.assertRaises(ValueError):
             self.chats.compact("W1")        # nothing said yet
         self.chats.save_sid("W1", "01a14447-0000-7000-8000-000000000001", "codex")
-        self.assertFalse(self.chats.state("W1")["compact"])
-        with self.assertRaises(ValueError) as e:
-            self.chats.compact("W1")
-        self.assertIn("codex", str(e.exception))
+        st = self.chats.state("W1")
+        self.assertEqual((st["compact"], st["compact_by"]), (True, "summary"), "codex has no command for it: a summary")
+        dfs_chat.CHAT_AGENTS = ("claude", "opencode", "kiro")
+        try:
+            with self.assertRaises(ValueError) as e:
+                self.chats.compact("W1")
+            self.assertIn("codex", str(e.exception))
+        finally:
+            dfs_chat.CHAT_AGENTS = ("claude", "codex", "opencode", "kiro")
         self.assertFalse(self.log.exists(), "no agent was started")
 
     def test_stop_ends_a_turn_that_is_answering_and_the_conversation_goes_on(self):
@@ -1082,6 +1091,81 @@ class Chat(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.chats.check(scope)
         self.assertTrue(dfs_chat.SCOPE.fullmatch("W1@fx") and dfs_chat.SCOPE.fullmatch("W1"))
+
+    def a_kiro_chat(self):
+        self.use_kiro()
+        self.chats.send("W1", "hello")
+        self.settle("W1")
+        return self.chats.sid("W1")
+
+    def test_a_kiro_chat_is_compacted_by_a_summary_in_a_new_session_and_the_earlier_messages_stay(self):
+        old = self.a_kiro_chat()
+        before = self.chats.state("W1")
+        self.assertEqual((before["compact"], before["compact_by"], before["context"]["percent"]), (True, "summary", 10))
+        os.environ["CHAT_STUB_SAY"] = "The plan is X."
+        self.chats.compact("W1")
+        st = self.settle("W1")
+        new = self.chats.sid("W1")
+        self.assertNotEqual(new, old, "the chat is on a new session")
+        self.assertEqual([p["sid"] for p in self.chats.prior("W1")], [old])
+        asked = "\n".join(self.calls()).split("prompt: ")[1:]      # what each turn was told
+        self.assertTrue(asked[-2].startswith(dfs_chat.SUMMARY_ASK), "the first turn asks the old session for its summary")
+        self.assertIn("The author writes: " + dfs_chat.SEEDED, asked[-1], "the second begins the new session, framed as the page frames a first message")
+        self.assertIn("The plan is X.", asked[-1], "from the summary the old session wrote")
+        self.assertEqual(st["context"]["percent"], 10, "the new session starts small: the old one had 20 once it was asked")
+        self.assertLess(st["context"]["percent"], 20)
+        roles = [(m["role"], m["text"][:12]) for m in st["messages"]]
+        self.assertEqual(roles[:3], [("you", "hello"), ("agent", "Let me look."), ("agent", "I read it. F")], "what was said before still shows")
+        self.assertIn(("agent", "I read it. T"), roles, "the old session's summary is among them")
+        self.assertEqual(st["messages"][st["earlier"] - 1]["role"], "note", "and a note says where the agent's memory ends")
+        self.assertEqual([m["role"] for m in st["messages"][st["earlier"]:]], ["prompt", "prompt", "agent", "agent"], "the new session: the page's framing, the seeded summary, and the agent's answer")
+        self.assertNotIn("error", [m["role"] for m in st["messages"]])
+        self.assertFalse(st["busy"])
+        self.chats.send("W1", "next")      # and the chat goes on in the new session
+        st = self.settle("W1")
+        self.assertEqual(self.chats.sid("W1"), new)
+        self.assertEqual([m["text"] for m in st["messages"] if m["role"] == "you"], ["hello", "next"], "the seeded summary is not the author's message")
+
+    def test_nothing_is_sent_to_a_chat_while_it_is_compacted_and_a_failed_compaction_leaves_it_as_it_was(self):
+        old = self.a_kiro_chat()
+        before = self.chats.state("W1")["messages"]
+        os.environ["CHAT_STUB_SLEEP"] = "60"
+        self.chats.compact("W1")
+        self.started()
+        with self.assertRaises(ValueError):
+            self.chats.send("W1", "while it summarises")
+        with self.assertRaises(ValueError):
+            self.chats.compact("W1")
+        self.end_turns()                    # the author presses Stop on the first turn
+        os.environ.pop("CHAT_STUB_SLEEP")
+        st = self.settle("W1")
+        self.assertEqual(self.chats.sid("W1"), old)
+        self.assertEqual(self.chats.prior("W1"), [])
+        self.assertFalse(self.chats.compacting)
+        self.assertEqual([m["text"] for m in st["messages"][:len(before)]], [m["text"] for m in before])
+        os.environ["CHAT_STUB_FAIL"] = "1"
+        self.chats.compact("W1")
+        st = self.settle("W1")
+        self.assertEqual((self.chats.sid("W1"), self.chats.prior("W1")), (old, []), "a failed summary changes nothing")
+        self.assertIn("error", [m["role"] for m in st["messages"]])
+        os.environ.pop("CHAT_STUB_FAIL")
+        self.chats.send("W1", "still here")
+        self.settle("W1")
+        self.assertEqual(self.chats.sid("W1"), old)
+
+    def test_a_new_session_that_does_not_begin_puts_the_chat_back_on_the_old_one(self):
+        old = self.a_kiro_chat()
+        real = dfs_chat.Chats.turn
+        def turn(chats, scope, message, sid, opening=False, agent="claude", keep=False):
+            if message.startswith(dfs_chat.SEEDED):
+                os.environ["CHAT_STUB_FAIL"] = "1"      # the second turn fails: kiro is not reachable any more
+            return real(chats, scope, message, sid, opening, agent, keep)
+        with mock.patch.object(dfs_chat.Chats, "turn", turn):
+            self.chats.compact("W1")
+            st = self.settle("W1")
+        self.assertEqual((self.chats.sid("W1"), self.chats.prior("W1")), (old, []))
+        self.assertTrue(any("not compacted" in m["text"] for m in st["messages"] if m["role"] == "error"), st["messages"])
+        self.assertEqual([m["text"] for m in st["messages"] if m["role"] == "you"], ["hello"])
 
     def test_a_failed_kiro_turn_says_why_and_leaves_no_conversation(self):
         self.use_kiro()
