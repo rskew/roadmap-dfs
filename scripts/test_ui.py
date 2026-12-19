@@ -266,6 +266,9 @@ class Flows(unittest.TestCase):
     def test_going_back_to_the_list_draws_it_without_waiting_on_its_reads(self):
         self.flow("backinstant")
 
+    def test_a_long_list_lays_out_only_the_rows_near_the_screen_and_keeps_every_row_reachable(self):
+        self.flow("listlazy")
+
     def test_a_task_opens_with_its_branches_folded(self):
         self.flow("folded_by_default")
 

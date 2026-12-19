@@ -3134,6 +3134,23 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
       same(errors, [], how + ": no page errors");
     }
   },
+  // A long list is laid out only near the screen (content-visibility: auto on its rows), and every row is still on the page: the keys
+  // reach the last one and bring it into view, and the reorder rows, whose places the drag reads, are laid out whole.
+  async listlazy(b) {
+    const { page, errors } = await open(b, { viewport: { width: 360, height: 260 }, hasTouch: true });
+    const cv = sel => page.$$eval(sel, a => a.map(e => getComputedStyle(e).contentVisibility));
+    const cards = await cv("#view button.item[data-act=task]");
+    assert(cards.length > 3 && cards.every(v => v === "auto"), "every task row skips its layout off screen: " + cards);
+    const last = await page.$$eval("#view button.item[data-act=task]", a => a[a.length - 1].dataset.id);
+    await page.evaluate(id => document.querySelector(`#view button.item[data-id="${id}"]`).focus(), last);
+    await page.waitForFunction(id => { const r = document.activeElement.getBoundingClientRect(); return document.activeElement.dataset.id === id && r.bottom > 0 && r.top < innerHeight; }, last, { timeout: 3000 });
+    await page.keyboard.press("k");
+    assert(await page.evaluate(id => document.activeElement.dataset.id !== id, last), "k steps up from the last row");
+    await page.click("[data-act=reorder]"); await page.waitForSelector(".moves");
+    const moved = await cv("#view .item");
+    assert(moved.length > 3 && moved.every(v => v === "visible"), "the reorder rows are laid out whole: " + moved);
+    same(errors, [], "no page errors");
+  },
   async loading(b) {
     const ctx = await b.newContext({ ...PHONE });
     const page = await ctx.newPage(); PAGES.push(page);

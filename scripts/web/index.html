@@ -124,6 +124,11 @@ pre.runlog .r-err { color: var(--attention); }
 
 /* the task list: ruled, with ids in a column */
 .item { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: 0 var(--s3); width: 100%; padding: var(--s4) 0; padding-left: calc(var(--ind, 0px) + var(--gx, 0px)); border-bottom: var(--rule) solid var(--line); }
+/* A long list is laid out only for the rows near the screen: the browser skips the layout of the rest and still holds them, so the keys, the
+   find box and the browser's own find reach every row. `auto` keeps a row's measured height once it has been on screen, and the size
+   before that is a guess near a card row (the table's rows are shorter). Not the reorder rows, whose positions the drag reads. */
+#view > .item:not(.reorder), #view > .arow > .item { content-visibility: auto; contain-intrinsic-size: auto 5.5rem; }
+#view.tbl > .item, #view.tbl > .arow > .item { contain-intrinsic-size: auto var(--hit); }
 .item.tint { margin: 0 -10px; width: calc(100% + 20px); --gx: 10px; padding-right: 10px; }
 /* an assumption leaves the row unfilled so the page (and its picture) shows through; the stripe is its cue */
 .item.assumes { box-shadow: inset var(--rule-status) 0 0 var(--assumption-fill); }
