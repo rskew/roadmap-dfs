@@ -233,6 +233,59 @@ class Web(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/draft", dict(task="W1", draft=True))[0], 200)
         self.assertTrue(row()["draft"], "a page action is seen by the very next read, inside the ttl")
 
+    def test_a_change_from_outside_is_pushed_after_it_is_built_even_when_a_read_began_the_build(self):
+        """W248.7: a read made just after an edit from outside (the terminal, a work session) is answered from
+        the old build; that is accepted. What must hold is that the page is then told, and that what it reads
+        on being told is the new state, also when the read itself started the rebuild and `watch` finds
+        nothing left to build."""
+        self.call("GET", "/api/state")
+        path = self.root / ".dfs" / "items" / "W1.md"
+        told, stop = threading.Event(), threading.Event()
+        seen = []
+
+        def notify(tasks=None):
+            seen.append(self.call("GET", "/api/state")[1]["items"][0]["goal"])     # what a page reads when it is told
+            told.set()
+        try:
+            with mock.patch.object(dfs_web.HUB, "notify", side_effect=notify), mock.patch.object(dfs_web, "FULL_LOOK", 0.0):
+                threading.Thread(target=dfs_web.watch, args=(stop, 0.3), daemon=True).start()
+                time.sleep(0.1)
+                path.write_text(path.read_text().replace("Bound the limiter", "Bound the table"))
+                os.utime(path, ns=(1, 2 * 10**18))
+                self.assertEqual(self.call("GET", "/api/state")[1]["items"][0]["goal"], "Bound the limiter",
+                                 "a read before the watcher fires is answered from the old build")
+                self.settle()                                  # that read's own rebuild is done before `watch` looks
+                self.assertEqual(dfs_web.full_cached()["items"][0]["goal"], "Bound the table")
+                self.assertTrue(told.wait(5), "the page was never told of the change")
+        finally:
+            stop.set()
+        self.assertEqual(seen[0], "Bound the table", "on being told, the page reads the new state")
+
+    def test_a_page_write_leaves_no_stale_list_and_a_chat_write_has_nothing_to_leave_stale(self):
+        """W248.7: every write the page makes except a chat's empties the held build, so the next read waits
+        for a fresh one. A chat's does not, and the state it leaves is the same as a fresh build's."""
+        def list_now():
+            return [(i["id"], i["goal"], i["status"], i["needs_you"]) for i in self.call("GET", "/api/state")[1]["items"]]
+        self.call("GET", "/api/state")
+        self.assertEqual(self.call("POST", "/api/new", dict(name="W2", goal="Count the lamps"))[0], 200)
+        self.assertIn("W2", [i[0] for i in list_now()], "a task made from the page is in the very next read")
+        order_before = [i[0] for i in list_now()]
+        self.assertEqual(self.call("POST", "/api/order", dict(item="W2", move="down"))[0], 200)
+        self.assertNotEqual([i[0] for i in list_now()], order_before, "a move made from the page is in the very next read")
+        saved = dfs_web.CHAT["chats"]
+        dfs_web.CHAT["chats"] = None
+        try:
+            held_before = (list_now(), self.call("GET", "/api/work")[1]["live"])
+            gen = dfs_web._FULL["gen"]
+            for name, body in (("new", dict(task="W1")), ("title", dict(scope="W1_2", title="the second"))):
+                self.assertEqual(self.call("POST", "/api/chat/" + name, body)[0], 200, name)
+            self.assertEqual(dfs_web._FULL["gen"], gen, "a chat write does not throw the held build away")
+            dfs_web.refresh_full(force=True)
+            self.assertEqual((list_now(), self.call("GET", "/api/work")[1]["live"]), held_before,
+                             "a fresh build shows nothing the held one lacked")
+        finally:
+            dfs_web.CHAT["chats"] = saved
+
     def test_it_listens_on_this_machine_only_unless_told_otherwise(self):
         old = os.environ.pop("DFS_WEB_HOST", None)
         try:
