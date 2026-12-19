@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -74,6 +75,7 @@ Evidence:
 #   resolvemain confirm the open node, committing it, after rebasing the branch onto main
 #              the way the node asks (keeping the branch's side of a conflict)
 #   codenew    add new.txt in the worktree, uncommitted (`confirm` commits it)
+#   termexit   as `sleeper`, but exits 143 the moment it is sent TERM (an agent that dies with the chain's group)
 #   killed     change the code, then exit 143 as an agent killed alone does (the chain itself was not signalled)
 #   sleeper    record its own pid and wait a minute, to be interrupted
 #   hang       change app.txt, run the Stop hook it was given, then wait on a background child
@@ -131,6 +133,7 @@ case "$recipe" in
            python3 -c 'import json,subprocess,sys; subprocess.run(json.loads(sys.argv[1])["hooks"]["Stop"][0]["hooks"][0]["command"], shell=True, stdin=subprocess.DEVNULL)' "$(cat "$KINDS_FILE.settings")"
            sleep 300 & echo $! > "$KINDS_FILE.child"; wait $! || true ;;
   killed)  echo "change $n" >> app.txt; exit 143 ;;
+  termexit) trap 'exit 143' TERM; echo $$ > "$KINDS_FILE.pid"; sleep 60 > /dev/null 2>&1 & echo $! > "$KINDS_FILE.child"; wait $! || true ;;
   sleeper) echo $$ > "$KINDS_FILE.pid"; sleep 60 > /dev/null 2>&1 & echo $! > "$KINDS_FILE.child"; wait $! || true ;;
   noverdict) echo "a note" | $T log W1 raise W1.1 > /dev/null ;;
   lower)   python3 -c 'import os,sys; p=os.environ["DFS_ITEMS"]+"/W1.md"; t=open(p).read(); open(p,"w").write(t.replace("Evidence:\n","Evidence:\n- for: look %s\n" % sys.argv[1], 1))' "$n"
@@ -2806,6 +2809,35 @@ class Chain(unittest.TestCase):
         self.assertEqual(p.returncode, 130, out)
         time.sleep(0.5)
         self.assertFalse(Path("/proc/%s" % agent).exists(), "the session outlived the interrupted chain")
+
+    def _group_signal_ends_the_chain_as_the_authors_interrupt(self, recipe, sig):
+        """W246.7: Stop chain signals the chain's process GROUP (SIGINT, `work.py interrupt_chain`), and a replay or
+        supervisor ends it with TERM. The agent may die with its 130 or 143 before or after the chain's trap runs; either
+        way the chain stops `interrupt` (130), never `failed`, which the work would retry."""
+        e = dict(os.environ, CLAUDE_CMD="bash %s" % self.stub, RECIPE=recipe, COUNT_FILE=str(self.count),
+                 KINDS_FILE=str(self.kinds), TREE_PY=str(HERE / "tree.py"), HOME=str(self.aside))
+        e.pop("RUNDIR", None)
+        p = subprocess.Popen([str(RUNNER), "W1", "3"], cwd=self.root, env=e, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        self.addCleanup(lambda: p.poll() is None and os.killpg(p.pid, signal.SIGKILL))
+        pidfile, child = Path(str(self.kinds) + ".pid"), Path(str(self.kinds) + ".child")
+        end = time.time() + 60
+        while not (pidfile.exists() and child.exists()) and time.time() < end:
+            time.sleep(0.1)
+        self.assertTrue(child.exists(), "the agent never started")
+        leftover = child.read_text().strip()
+        self.addCleanup(lambda: subprocess.run(["kill", leftover], capture_output=True))
+        os.killpg(p.pid, sig)
+        out, _ = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 130, out)
+        self.assertIn("interrupted", out)
+        self.assertNotIn("the run failed", out)
+
+    def test_a_sigint_to_the_whole_group_is_the_authors_interrupt(self):
+        self._group_signal_ends_the_chain_as_the_authors_interrupt("sleeper", signal.SIGINT)
+
+    def test_a_term_to_the_whole_group_with_the_agent_exiting_143_is_the_authors_interrupt_not_a_failure(self):
+        self._group_signal_ends_the_chain_as_the_authors_interrupt("termexit", signal.SIGTERM)
 
     def test_an_agent_killed_alone_is_a_failed_session_not_the_authors_interrupt(self):
         """W246.2: an agent that exits 143 (or 130) while nothing signalled the chain was killed by something
