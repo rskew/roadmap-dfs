@@ -267,11 +267,25 @@ def archived_fields(text, nid):
     puts them back, so this is for a node parsed from the file alone. A node whose Evidence was
     moved there has it under "Evidence" as a list of lines: `dfs_tree.load` leaves those in the archive,
     so without them an old node reads as having no evidence at all."""
-    out = dict(dfs_tree.archived_fields(text).get(nid, {}))
-    held = archived_evidence(text).get(nid)
+    fields, evidence = _archive_parsed(text)
+    out = dict(fields.get(nid, {}))
+    held = evidence.get(nid)
     if held:
-        out["Evidence"] = held
+        out["Evidence"] = list(held)
     return out
+
+
+_ARCHIVE_PARSED = [None, None, None]
+
+
+def _archive_parsed(text):
+    """`(archived fields, archived evidence)` of an archive text, parsed once for the last text asked
+    about. A task page asks for each of its nodes in turn, and parsing the archive for each (a large
+    task's is over a megabyte, with 80 nodes) was a third of the time the page took to build."""
+    held = _ARCHIVE_PARSED
+    if held[0] is not text and held[0] != text:
+        held[:] = [text, dfs_tree.archived_fields(text), archived_evidence(text)]
+    return held[1], held[2]
 
 
 EVIDENCE_HEAD = re.compile(r"^\*\*(%s) Evidence\*\*:\s*$" % dfs_tree.NODE_RE)

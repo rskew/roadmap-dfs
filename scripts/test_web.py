@@ -286,6 +286,30 @@ class Web(unittest.TestCase):
         finally:
             dfs_web.CHAT["chats"] = saved
 
+    def test_the_artefact_names_in_prose_are_those_the_one_regex_finds_and_the_archive_is_parsed_once(self):
+        """W248.10: `art_names` looks only at the words with a file extension, and a task page reads an archive once
+        for all its nodes. Both are for speed, so each must give what the plain way does."""
+        prose = ("see .hidden.html and foo_bar.png, a.b-c.html x.y.htmlx q-.svg ok.md. 9.json, a.html_x b.html é.png.é "
+                 "a.html.png-x.md -.md .md a-.md\nUPPER.PNG (a.csv) [l](.dfs/artefacts/w.pdf)")
+        plain = re.findall(dfs_web.ART_NAMED, prose, re.I)
+        self.assertEqual(dfs_web.art_names(prose), plain)
+        self.assertIn("w.pdf", plain)
+        self.assertNotIn("x.y.htmlx", plain)
+        for text in ("", "no names here", "x.html", "a.html.png"):
+            self.assertEqual(dfs_web.art_names(text), re.findall(dfs_web.ART_NAMED, text, re.I), text)
+        arc = "**W1.1 Approach**: shelved words\n\n**W1.1 Evidence**:\n- one\n  wrapped\n- two\n"
+        first = dfs_web.dfs_tui.archived_fields(arc, "W1.1")
+        self.assertEqual(first["Approach"], "shelved words")
+        self.assertEqual(first["Evidence"], ["one wrapped", "two"])
+        first["Evidence"].append("scribble")                        # a caller's edit is not kept for the next
+        self.assertEqual(dfs_web.dfs_tui.archived_fields(arc, "W1.1")["Evidence"], ["one wrapped", "two"])
+        self.assertEqual(dfs_web.dfs_tui.archived_fields(arc, "W9"), {})
+        with mock.patch.object(dfs_web.dfs_tree, "archived_fields", wraps=dfs_web.dfs_tree.archived_fields) as parsed:
+            other = arc + "**W1.2 Approach**: more\n"
+            for _ in range(5):
+                dfs_web.dfs_tui.archived_fields(other, "W1.2")
+            self.assertEqual(parsed.call_count, 1, "five nodes of one archive, one parse")
+
     def test_it_listens_on_this_machine_only_unless_told_otherwise(self):
         old = os.environ.pop("DFS_WEB_HOST", None)
         try:

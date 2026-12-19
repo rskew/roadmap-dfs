@@ -445,6 +445,26 @@ def made_at(path):
 
 
 ART_NAMED = r"(%s\.(?:html|png|jpe?g|gif|webp|svg|pdf|txt|md|csv|json|log))\b" % ART_NAME
+_ART_EXT = re.compile(r"\.(?:html|png|jpe?g|gif|webp|svg|pdf|txt|md|csv|json|log)", re.I)
+_ART_CLASS = frozenset("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._-")
+_ART_RUN = re.compile(r"[0-9A-Za-z._-]*")
+
+
+def art_names(text):
+    """`re.findall(ART_NAMED, text, re.I)`, found by looking only at the words that hold a file
+    extension. The one regex tried every letter of a megabyte of prose as the start of a name (137 ms
+    for a large task); this scans for the extensions first and runs it on the word around each, which
+    gives the same names in the same order."""
+    out, end = [], 0
+    for m in _ART_EXT.finditer(text):
+        if m.start() < end:
+            continue            # in the word already read
+        start = m.start()
+        while start and text[start - 1] in _ART_CLASS:
+            start -= 1
+        end = _ART_RUN.match(text, m.start()).end()
+        out += re.findall(ART_NAMED, text[start:end + 1], re.I)       # one more letter, for the `\b` after an extension
+    return out
 
 
 def artefacts_for(text, nodes=()):
@@ -464,12 +484,12 @@ def artefacts_for(text, nodes=()):
         except OSError:
             pass
     named = []
-    for name in re.findall(ART_NAMED, text, re.I):
+    for name in art_names(text):
         if name in on_disk and name not in named:
             named.append(name)
     made = {}
     for nid, prose in nodes:
-        for name in re.findall(ART_NAMED, prose, re.I):
+        for name in art_names(prose):
             made.setdefault(name, nid)
 
     def label(n):   # what the author called an attachment: the text of `[label](.dfs/artefacts/<n>)`
