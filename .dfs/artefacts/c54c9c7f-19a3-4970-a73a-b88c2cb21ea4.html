@@ -83,6 +83,12 @@
     t.addEventListener('input', draw); draw();
   })();
 </script>
+<h2>Wrong if</h2>
+<ul>
+  <li>A read after a change from outside the page shows the old state and no later push corrects it.</li>
+  <li>A write the page makes, a chat's included, leaves the list stale because the held build is not reset.</li>
+</ul>
+<p>Both were tested and neither happened.</p>
 <h2>What this assumes</h2>
 <table>
   <tr><th>Case</th><th>Shown</th><th>Risk</th></tr>
