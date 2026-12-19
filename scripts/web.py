@@ -444,6 +444,45 @@ def made_at(path):
     return mtime // 10**9
 
 
+PRIME_MADE = 5      # uncached artefacts in one folder before one `git log` of the folder is used
+
+
+def prime_made(paths):
+    """Fill `made_at`'s cache for `paths` with ONE `git log` of their folder when five or more
+    are not kept yet: each `made_at` on its own starts a git process that walks the history to
+    the commit adding that file (8 ms each; 12 artefacts were a third of a cold task read). The
+    log lists every added file newest first, so the first time a name appears is the commit
+    `git log -1` would give (`--no-renames`, so a moved file is an addition in both). A file the
+    log does not show is left for `made_at` to answer."""
+    by_dir = {}
+    for p in paths:
+        try:
+            mtime = p.stat().st_mtime_ns
+        except OSError:
+            continue
+        hit = _made_cache.get(p)
+        if not (hit and hit[0] == mtime):
+            by_dir.setdefault(p.parent, []).append((p, mtime))
+    for folder, todo in by_dir.items():
+        if len(todo) < PRIME_MADE:
+            continue
+        try:
+            out = subprocess.run(["git", "log", "--diff-filter=A", "--no-renames", "--format=\x01%at",
+                                  "--name-only", "--relative", "--", "."],
+                                 capture_output=True, text=True, cwd=folder, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        first, at = {}, None
+        for line in out.splitlines():
+            if line.startswith("\x01"):
+                at = line[1:]
+            elif line and at is not None and "/" not in line:
+                first.setdefault(line, at)
+        for p, mtime in todo:
+            if first.get(p.name, "").isdigit():
+                _made_cache[p] = (mtime, int(first[p.name]))
+
+
 ART_NAMED = r"(%s\.(?:html|png|jpe?g|gif|webp|svg|pdf|txt|md|csv|json|log))\b" % ART_NAME
 _ART_EXT = re.compile(r"\.(?:html|png|jpe?g|gif|webp|svg|pdf|txt|md|csv|json|log)", re.I)
 _ART_CLASS = frozenset("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._-")
@@ -502,6 +541,7 @@ def artefacts_for(text, nodes=()):
         return dict(file=n, title=(artefact_title(on_disk[n]) if page else label(n) if suffix in FILE_TYPES else "") or n,
                     kind="page" if page else "file" if suffix in FILE_TYPES else "image", node=made.get(n, ""),
                     made=made_at(on_disk[n]))
+    prime_made([on_disk[n] for n in named])
     return [entry(n) for n in sorted(named, key=lambda n: made_at(on_disk[n]), reverse=True)]
 
 
@@ -568,6 +608,7 @@ def task_json(task, include_archived=False):
     `TASK_CACHE_RACY` and for `TASK_CACHE_TTL`; the artefacts it names are checked by their own
     stamps on each read. A task that is not live (an archived one) is not kept."""
     if not dfs_tree.exists(task):       # the page asks with `archived=1`, which a live task ignores
+        _task_cache.pop(task, None)     # a deleted or archived task keeps no entry
         return _task_build(task, include_archived)
     key, stamps = _task_stamps(task)
     hit = _task_cache.get(task)
@@ -606,6 +647,7 @@ def _task_build(task, include_archived=False):
         raise Refused("no task %s" % task, 404)
     status, why = dfs_tree.status_of(t)
     accepted = dfs_tree.accepted(t)
+    dfs_tui.prime_commit_paths([c[0] for cs in commits.values() for c in cs[:dfs_tui.READ_COMMITS]])
     rows = []
     for row in dfs_tui.tree_entries(t):
         if row["kind"] == "section":

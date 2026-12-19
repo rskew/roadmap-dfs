@@ -464,6 +464,8 @@ const FLOWS = {
       const row = [...document.querySelectorAll("#view button.item[data-act=task]")].find(e => e.getBoundingClientRect().bottom > h + 4);
       return { id: row.dataset.id, off: Math.round(row.getBoundingClientRect().top - h), y: Math.round(scrollY) };
     });
+    // the same row, to within 2px of where it was: a font's fractional row heights round to a pixel more or less
+    const sameRow = (a, b, msg) => same([a.id, Math.abs(a.off - b.off) <= 2], [b.id, true], msg + " " + JSON.stringify([a.id, a.off, b.id, b.off]));
     // read down the list, a screen at a time, so the rows passed are measured as a reader would
     for (let i = 0; i < 40; i++) { await page.evaluate(() => window.scrollBy(0, innerHeight * .8)); await page.waitForTimeout(30); }
     const target = await page.evaluate(() => { const a = [...document.querySelectorAll("#view button.item[data-act=task]")]; return a[Math.floor(a.length * .8)].dataset.id; });
@@ -473,15 +475,15 @@ const FLOWS = {
     // a push redraws the list under the reader: the rows are new (and guesses in height again), and the one at the top stays at the top
     await page.evaluate(() => drawTasks(true)); await settle();
     const pushed = await top();
-    same([pushed.id, pushed.off], [before.id, before.off], "a redraw of the list keeps the rows at the top");
+    sameRow(pushed, before, "a redraw of the list keeps the rows at the top");
     await page.evaluate(id => document.querySelector(`#view button.item[data-id="${id}"]`).click(), before.id);
     await page.waitForSelector(".row"); await settle();
     await page.goBack(); await page.waitForSelector(".item"); await settle();
     const back = await top();
-    same([back.id, back.off], [before.id, before.off], "Back to a deep place in the list shows the same rows");
+    sameRow(back, before, "Back to a deep place in the list shows the same rows");
     await page.reload(); await page.waitForSelector(".item"); await settle();
     const again = await top();
-    same([again.id, again.off], [before.id, before.off], "a reload shows the same rows");
+    sameRow(again, before, "a reload shows the same rows");
     same(errors, [], "no page errors");
   },
   // The installed page gets the browser's own pull-to-refresh, so on the task list nothing of the page's may stop it: no

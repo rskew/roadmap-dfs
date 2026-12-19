@@ -680,12 +680,15 @@ function listAnchor() {
 }
 // Put the row back where it was. The rows above it are guesses until the browser has drawn the ones near the window, and that
 // changes their height a frame later, so it is set again on the next few frames.
-function holdRow(a, frames = 4) {
+let USERMOVE = 0;       // counts the reader's own scrolling input, so a hold in progress can tell it from the page's own moves
+for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(ev, () => { USERMOVE++; }, { passive: true, capture: true });
+function holdRow(a, frames = 4, seen = USERMOVE) {
+  if (seen !== USERMOVE) return false;      // the reader moved the page since the hold began: leave it where they put it
   const row = a && document.querySelector(`#view button.item[data-act=task][data-id="${CSS.escape(a.id)}"]`);
   if (!row) return false;
   const d = row.getBoundingClientRect().top - a.off;
   if (Math.abs(d) >= 1) window.scrollBy(0, d);
-  if (frames > 0) requestAnimationFrame(() => holdRow(a, frames - 1));
+  if (frames > 0) requestAnimationFrame(() => holdRow(a, frames - 1, seen));
   return true;
 }
 function scrollBack(where) {

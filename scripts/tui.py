@@ -275,16 +275,17 @@ def archived_fields(text, nid):
     return out
 
 
-_ARCHIVE_PARSED = [None, None, None]
+_ARCHIVE_PARSED = (None, {}, {})     # (text, fields, evidence), replaced whole: threads read it by one name
 
 
 def _archive_parsed(text):
     """`(archived fields, archived evidence)` of an archive text, parsed once for the last text asked
     about. A task page asks for each of its nodes in turn, and parsing the archive for each (a large
     task's is over a megabyte, with 80 nodes) was a third of the time the page took to build."""
-    held = _ARCHIVE_PARSED
+    global _ARCHIVE_PARSED
+    held = _ARCHIVE_PARSED      # one read: another thread's parse replaces the tuple, never part of it
     if held[0] is not text and held[0] != text:
-        held[:] = [text, dfs_tree.archived_fields(text), archived_evidence(text)]
+        held = _ARCHIVE_PARSED = (text, dfs_tree.archived_fields(text), archived_evidence(text))
     return held[1], held[2]
 
 
@@ -385,6 +386,38 @@ def commit_paths(sha):
             return None
         _COMMIT_PATHS[key] = [p for p in r.stdout.splitlines() if p]
     return _COMMIT_PATHS[key]
+
+
+def prime_commit_paths(shas):
+    """Read the paths of every commit in `shas` that is not kept yet with ONE `git show`, so the
+    first read of a task with many nodes starts one process instead of one per commit (about
+    3 ms each: 50 to 70 of them were most of a cold read of a big task). Each commit's list is
+    the one `commit_paths` gives. If git refuses the lot (one sha it cannot show), nothing is
+    kept and `commit_paths` asks for each commit as before."""
+    want = []
+    for sha in shas:
+        if (ROOT, sha) not in _COMMIT_PATHS and sha not in want:
+            want.append(sha)
+    if len(want) < 2:
+        return
+    mark = "\x01"
+    try:
+        r = subprocess.run(["git", "show", "--name-only", "--format=" + mark + "%H"] + want,
+                           capture_output=True, text=True, cwd=ROOT, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return
+    if r.returncode != 0:
+        return
+    got, cur = {}, None
+    for line in r.stdout.splitlines():
+        if line.startswith(mark):
+            cur = got.setdefault(line[1:], [])
+        elif line and cur is not None:
+            cur.append(line)
+    for sha in want:        # a sha may be given short: git prints the full one
+        full = next((h for h in got if h.startswith(sha)), None)
+        if full is not None:
+            _COMMIT_PATHS[(ROOT, sha)] = got[full]
 
 
 def commit_files(shas, limit=12):

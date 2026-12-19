@@ -310,6 +310,55 @@ class Web(unittest.TestCase):
                 dfs_web.dfs_tui.archived_fields(other, "W1.2")
             self.assertEqual(parsed.call_count, 1, "five nodes of one archive, one parse")
 
+    def test_a_cold_task_read_asks_git_once_for_its_commits_and_once_for_its_artefacts(self):
+        """W248.13: the first read of a task started one git process per commit and per artefact (60 to 80 of
+        them, most of the time of a big task). The batch must give what the single ask gives, in one process."""
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo,
+                                            capture_output=True, text=True, check=True).stdout.strip()
+            git("init", "-q")
+            shas, arts = [], []
+            for i in range(6):
+                (repo / ("f%d.py" % i)).write_text("x")
+                (repo / "a").mkdir(exist_ok=True)
+                (repo / "a" / ("%d.html" % i)).write_text("<title>t</title>")
+                git("add", "-A")
+                git("commit", "-qm", "W1.%d: step" % i, "--date", "@%d" % (1700000000 + i * 100))
+                shas.append(git("rev-parse", "HEAD"))
+                arts.append(repo / "a" / ("%d.html" % i))
+            tui, real = dfs_web.dfs_tui, subprocess.run
+            with mock.patch.object(tui, "ROOT", repo), mock.patch.object(tui, "_COMMIT_PATHS", {}):
+                with mock.patch.object(tui.subprocess, "run", wraps=real) as ran:
+                    tui.prime_commit_paths(shas + [shas[0], shas[1][:12]])
+                    self.assertEqual(ran.call_count, 1, "six commits, one git process")
+                    got = [tui.commit_paths(s) for s in shas] + [tui.commit_paths(shas[1][:12])]
+                    self.assertEqual(ran.call_count, 1, "and none more to read them")
+                self.assertEqual(got[2], ["a/2.html", "f2.py"])
+                single = {}
+                for s in shas:
+                    tui._COMMIT_PATHS.clear()
+                    single[s] = tui.commit_paths(s)
+                self.assertEqual(got[:6], [single[s] for s in shas])
+                with mock.patch.object(tui.subprocess, "run", wraps=real) as ran:
+                    tui._COMMIT_PATHS.clear()
+                    tui.prime_commit_paths(shas[:3] + ["0" * 40])
+                    self.assertEqual(ran.call_count, 1)
+                    self.assertEqual(tui._COMMIT_PATHS, {}, "one sha git cannot show keeps nothing: each is asked alone")
+            with mock.patch.object(dfs_web, "_made_cache", {}):
+                with mock.patch.object(dfs_web.subprocess, "run", wraps=real) as ran:
+                    dfs_web.prime_made(arts)
+                    self.assertEqual(ran.call_count, 1, "six artefacts, one git log")
+                    batch = [dfs_web.made_at(p) for p in arts]
+                    self.assertEqual(ran.call_count, 1, "and none more to read them")
+                dfs_web._made_cache.clear()
+                self.assertEqual(batch, [dfs_web.made_at(p) for p in arts])
+                self.assertEqual(batch, [1700000000 + i * 100 for i in range(6)])
+                dfs_web._made_cache.clear()
+                with mock.patch.object(dfs_web.subprocess, "run", wraps=real) as ran:
+                    dfs_web.prime_made(arts[:2])
+                    self.assertEqual(ran.call_count, 0, "a few artefacts are cheaper alone")
+
     def test_it_listens_on_this_machine_only_unless_told_otherwise(self):
         old = os.environ.pop("DFS_WEB_HOST", None)
         try:
