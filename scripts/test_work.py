@@ -76,8 +76,17 @@ class Deciding(unittest.TestCase):
 
     def test_what_no_other_item_would_survive_stops_the_work(self):
         for stop in ("interrupt", "died", "something-new",
-                     "failed", "overbudget", "overturns"):
+                     "overbudget", "overturns"):
             self.assertEqual(TUI.work_decide(stop, True, "W7")[0], "stop", stop)
+
+    def test_a_failed_chain_is_tried_again_whether_or_not_it_moved_the_tree(self):
+        # One dead session is no reason to give up the rest of the budget; `work_judge`
+        # counts them and stops on a streak (see the tick tests).
+        for moved in (True, False):
+            action, why = TUI.work_decide("failed", moved, "W8", ": agent exited 1")
+            self.assertEqual(action, "retry")
+            self.assertIn("a session failed", why)
+            self.assertIn("agent exited 1", why)
 
     def test_a_chain_that_recorded_nothing_stops_rather_than_guesses(self):
         action, why = TUI.work_decide("", False, "W7")
@@ -399,6 +408,82 @@ class Ticking(Ticks, unittest.TestCase):
         self.assertIn("moved nothing", ui.raised[0][2])
         self.assertTrue(ui.work_on, "a suspect item is a raise, not a stop")
         self.assertEqual(ui.started, [("W8", "18")])
+
+    def test_a_failed_chain_is_tried_again_and_the_work_goes_on(self):
+        # The work used to stop here, with most of its budget unspent.
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", content={"a"})])
+        self.live(ui, [self.chain(stop="failed", run="1")])
+        ui.work_tick()
+        self.assertTrue(ui.work_on)
+        self.assertEqual(ui.raised, [])
+        self.assertEqual(ui.started, [("W7", "19")], "the failed item goes first again")
+        self.assertEqual(ui.work_fails, ("W7",))
+
+    def test_a_failure_among_good_chains_does_not_end_the_work_early(self):
+        # One failing chain in a run of five: the whole budget is spent.
+        ui = self.ui(work_budget=10)
+        outcomes = ["done", "failed", "done", "done", "done"]
+        for n, stop in enumerate(outcomes):
+            ui.work_chains = [self.rec(dir="/runs/mine", item="W%d" % (7 + n), content={"a"})]
+            self.live(ui, [self.chain(item="W%d" % (7 + n), stop=stop, run="2")])
+            ui.data.update(contents={"W%d" % (7 + n): ["a", "n"]}, next_item="W%d" % (8 + n))
+            ui.work_tick()
+            if n < 4:
+                self.assertTrue(ui.work_on, (n, stop))
+        self.assertEqual(ui.work_spent, 10)
+        self.assertEqual(ui.work_fails, ())
+
+    def test_the_same_item_failing_twice_running_is_raised_on_and_the_work_moves_on(self):
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", content={"a"})],
+                     work_fails=("W7",))
+        self.live(ui, [self.chain(item="W7", stop="failed", run="1")])
+        ui.reload = lambda: (ui.data.__setitem__("next_item", "W8") if ui.raised else None)
+        ui.work_tick()
+        self.assertEqual([(i, k) for i, k, _ in ui.raised], [("W7", "raise")])
+        self.assertIn("2 chains in a row ended failed", ui.raised[0][2])
+        self.assertTrue(ui.work_on)
+        self.assertEqual(ui.started, [("W8", "19")])
+
+    def test_a_raised_on_item_starts_again_from_one_failure(self):
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", content={"a"})],
+                     work_fails=("W7",))
+        self.live(ui, [self.chain(item="W7", stop="failed", run="1")])
+        ui.reload = lambda: (ui.data.__setitem__("next_item", "W8") if ui.raised else None)
+        ui.work_tick()
+        self.assertEqual(ui.work_fails, ("", ""), "spent: W7 is blocked, the streak still counts 2")
+
+    def test_three_failed_chains_running_stop_the_work_with_the_reason(self):
+        lowered = self.lowering()
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", item="W9", content={"a"})],
+                     work_fails=("W7", "W8"))
+        self.live(ui, [self.chain(item="W9", stop="failed", run="0")])
+        ui.data["next_item"] = "W10"
+        ui.work_tick()
+        self.assertFalse(ui.work_on)
+        self.assertEqual(ui.started, [])
+        self.assertIn("3 chains failed one after another", ui.work_note)
+        self.assertIn("a session failed", ui.work_note)
+
+    def test_a_chain_that_ran_and_ended_another_way_ends_the_streak(self):
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", item="W8", content={"a"})],
+                     work_fails=("W6", "W7"))
+        self.live(ui, [self.chain(item="W8", stop="done", run="2")])
+        ui.data.update(contents={"W8": ["a", "n"]}, next_item="W9")
+        ui.work_tick()
+        self.assertEqual(ui.work_fails, ())
+        # one that ran no session (a pin dropped, a chain that never started) does not
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", item="W8", content={"a"})],
+                     work_fails=("W6", "W7"))
+        self.live(ui, [self.chain(item="W8", stop="done", run="0")])
+        ui.data["next_item"] = "W9"
+        ui.work_tick()
+        self.assertEqual(ui.work_fails, ("W6", "W7"))
+
+    def test_a_new_work_forgets_the_failures_of_the_last(self):
+        ui = self.ui(work_on=False, work_fails=("W6", "W7"))
+        ui.work_cuts_new = lambda: True
+        ui.work_begin(5)
+        self.assertEqual(ui.work_fails, ())
 
     def test_a_tidy_into_the_archive_is_not_a_chain_that_moved_nothing(self):
         # ⚠️ The case that turned the work off, 2026-09-27: a W13 session did real
@@ -941,7 +1026,7 @@ class Parallel(Ticks, unittest.TestCase):
         ui = self.two(work_chains=[self.rec(dir="/runs/a", item="W7", content={"a"}),
                                    self.rec(dir="/runs/b", item="W8")])
         ui.data.update(contents={"W7": ["a", "n"]})
-        self.live(ui, [self.chain(dir="/runs/a", item="W7", stop="failed", run="2"),
+        self.live(ui, [self.chain(dir="/runs/a", item="W7", stop="overbudget", run="2"),
                        self.chain(dir="/runs/b", item="W8", live=True, run="3")])
         ui.work_tick()
         self.assertFalse(ui.work_on)

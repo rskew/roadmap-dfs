@@ -205,11 +205,18 @@ WORK_RAISE = {
 # they are significant enough that a person should look before more is spent.
 # ⚠️ `overbudget` and `overturns` stay here: the context ceiling (CHAIN_CEILING,
 # 400,000) was set far past any normal overrun precisely so that reaching it means
-# the budget is not holding (the highest peak on record is ~237,000). And `failed`
-# stays here because it is two things in one word: a session that exited non-zero
-# (on 2026-09-25 that was nix failing to fetch the agent, which every item would hit
-# next), and a critic or reviewer that changed code or gave no verdict. Raising on
-# the item for the first would raise on every item in turn.
+# the budget is not holding (the highest peak on record is ~237,000). `failed` is NOT
+# here: it is two things in one word, a session that exited non-zero (on 2026-09-25
+# that was nix failing to fetch the agent, which every item would hit next) and a
+# critic or reviewer that changed code or gave no verdict. One failed chain says too
+# little to stop the whole work for (two works ended with most of their budget unspent
+# on one), so it is `WORK_RETRY`: the chain is tried again, and `work_judge` stops only
+# on a streak (`WORK_FAIL_STREAK`) and raises on an item that fails twice running
+# (`WORK_FAIL_ITEM`), which is the cheap way to tell "this item" from "this machine".
+WORK_RETRY = "a session failed; its console says whether the agent exited non-zero " \
+             "or a critic or reviewer changed code or gave no verdict"
+WORK_FAIL_ITEM = 2              # failed chains running on one item that raise on it
+WORK_FAIL_STREAK = 3            # failed chains running, whatever the items, that stop the work
 WORK_STOP = {
     "interrupt": "interrupted",
     "overbudget": "a session went past the context ceiling; the budget is not holding",
@@ -218,8 +225,6 @@ WORK_STOP = {
     # reached only when another screen closes one of THIS work's own chains: a work judges
     # the chains it started, and `runs.close_lost` runs as a screen starts, before it has any
     "lost": "the chain died with its supervisor and never finished",
-    "failed": "a session failed; its console says whether the agent exited non-zero "
-              "or a critic or reviewer changed code or gave no verdict",
 }
 WORK_HOLD = 3600                # the fallback when the reset time is unparseable
 
@@ -267,6 +272,8 @@ def work_decide(stop, moved, next_item, cause="", stop_on_limit=False):
 
     `raise` carries the question to put to the author on the item; the work then
     goes on to the next item, which the raise has just made the item stop being.
+    `retry` is a chain that ended `failed`: `work_judge` takes the item again, unless
+    the failures have run long enough to say it is the item or the machine.
 
     ⚠️ The `moved` cross-check is deliberately redundant with the runner's own
     `idle` stop. The runner refuses to repeat a session that appended nothing
@@ -287,6 +294,8 @@ def work_decide(stop, moved, next_item, cause="", stop_on_limit=False):
         return ("stop" if stop_on_limit else "hold", "a usage limit")
     if stop in WORK_RAISE:
         return ("raise", WORK_RAISE[stop])
+    if stop == "failed":
+        return ("retry", "%s%s" % (WORK_RETRY, cause))
     if stop not in WORK_CONTINUE:
         why = WORK_STOP.get(stop) or stop or "the chain ended without recording why"
         return ("stop", "%s: %s" % (why, cause) if cause else why)
@@ -314,6 +323,7 @@ class WorkMixin:
     work_carry = ()
     work_carry_pinned = ()
     work_stops = frozenset()
+    work_fails = ()             # failed chains running, as items (rebound, never changed in place)
     work_on = False
     work_pr_next = 0.0          # epoch before which the pull requests are not polled again
     work_pr_thread = None       # the poll in flight: `gh` is slow and must not stall the tick
@@ -345,6 +355,7 @@ class WorkMixin:
         self.work_next = None       # an item the author pinned for the next chain — work_pin
         self.work_pending = False   # on, but nothing is workable: waiting for a task to appear
         self.work_stops = frozenset()   # tasks behind a stop break that held them this work
+        self.work_fails = ()        # the items of the chains that ended `failed` one after another
 
     def work_begin(self, budget, parallel=1, stop_on_limit=False):
         """Turn the work on with `budget` sessions, run `parallel` chains at a time: what `w`
@@ -371,6 +382,7 @@ class WorkMixin:
         self.work_note = ""
         self.work_pending = False
         self.work_stops = frozenset()
+        self.work_fails = ()
         both = ("%d sessions" % budget + (", %d at a time" % parallel if parallel > 1 else "")
                 + (", stopping at a usage limit" if stop_on_limit else ""))
         self.msg = "work: on, %s — w to stop" % both
@@ -681,6 +693,11 @@ class WorkMixin:
                                   run.get("cause", ""), self.work_stop_on_limit)
         self.work_spent += int(run["run"] or 0)
         self.work_chains = [c for c in self.work_chains if c is not rec]
+        if action == "retry":
+            action, why = self.work_failed(item, why)
+        elif int(run["run"] or 0) > 0:
+            # a chain that ran a session and ended another way: the failures are not running
+            self.work_fails = ()
         if action == "hold":
             # Until the stated reset when there is one; the flat hour only when
             # the provider said nothing we can parse (dfs_limit.reset_at).
@@ -704,9 +721,32 @@ class WorkMixin:
             return self.work_raise(item, why)
         # "run" and "pend" carry on to fill the slots; a chain that used its share of the
         # budget with the task still open has more to do there, and goes first.
-        if run["stop"] == "cap":
+        if action == "retry":
+            self.msg = self.event("work", "work: %s's chain failed (%d in a row) — trying it again"
+                                  % (item, len(self.work_fails)))
+        if run["stop"] == "cap" or action == "retry":
             self.work_carry_add(item, rec)
         return True
+
+    def work_failed(self, item, why):
+        """Count a chain that ended `failed` and say what the work does, as `(action, why)`:
+        `retry` (the item goes first again), `raise` on an item that failed `WORK_FAIL_ITEM`
+        times running, or `stop` after `WORK_FAIL_STREAK` failed chains running."""
+        self.work_fails = self.work_fails + (item,)
+        n = len(self.work_fails)
+        if n >= WORK_FAIL_STREAK:
+            return ("stop", "%d chains failed one after another (%s)" % (n, why))
+        same = 0
+        for f in reversed(self.work_fails):
+            if f != item:
+                break
+            same += 1
+        if same >= WORK_FAIL_ITEM:
+            # the raise blocks the item: its failures are spent, so when the author lets
+            # the work take it again it starts from one (they still count in the streak)
+            self.work_fails = self.work_fails[:-same] + ("",) * same
+            return ("raise", "%d chains in a row ended failed (%s)" % (same, why))
+        return ("retry", why)
 
     def work_carry_add(self, item, rec):
         """Carry `item` to go first next time. Whether the author pinned it is remembered,
