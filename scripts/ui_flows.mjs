@@ -938,6 +938,37 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // A chat with unsent text in its box is listed under Drafts, even when archived, and goes back to its group when the text is cleared.
+  async chat_drafts(b) {
+    const { page, errors } = await open(b, { viewport: { width: 360, height: 640 }, hasTouch: true });
+    const state = { messages: [{ role: "you", text: "where are we?" }, { role: "agent", text: "W81.10 is open." }], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "claude", ended: true };
+    const chats = [{ scope: "W9", count: 2, role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "claude", ended: true },
+                   { scope: "project", count: 2, role: "agent", last: "All done.", updated: Date.now() / 1000 - 90, live: false, busy: false, agent: "claude", ended: true }];
+    await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
+    await page.route("**/api/chats", r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ chats }) }));
+    await page.evaluate(() => { location.hash = "#/chats"; }); await page.waitForSelector(".endedchats");
+    same(await page.$$eval(".draftchats", e => e.length), 0, "no Drafts section while no chat has unsent text");
+    await page.click(".endedchats summary"); await page.click(".endedchats .chatrow[data-scope=W9]"); await page.waitForSelector("#chat[open]");
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg").length === 2);
+    await page.fill("#chat-input", "check the retry");
+    await page.click("#chat [data-act=chatclose]"); await page.waitForFunction(() => !document.querySelector("#chat[open]"));
+    await page.waitForSelector(".draftchats .chatrow[data-scope=W9]", { timeout: 2000 });
+    same(await page.$eval(".draftchats .break", e => e.textContent.trim()), "Drafts (1)", "an archived chat with unsent text is under Drafts");
+    assert((await page.$eval(".draftchats .chatrow .why.draft", e => e.textContent)).includes("check the retry"), "the row shows the draft");
+    same(await page.$$eval(".chatrow[data-scope=W9]", e => e.length), 1, "the chat is not listed again under Archived");
+    same(await page.$eval(".endedchats summary", e => e.textContent.trim()), "Archived (1)", "Archived counts only the chats without a draft");
+    if (process.env.DFS_SHOT) await page.screenshot({ path: process.env.DFS_SHOT });
+    await page.click(".draftchats .chatrow"); await page.waitForSelector("#chat[open]");
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg").length === 2);
+    same(await page.inputValue("#chat-input"), "check the retry", "the draft is back in the box when the chat is opened");
+    // cleared in the page: after a close and reopen of the sheet, headless input from the driver does not reach the box
+    await page.evaluate(() => { const e = document.querySelector("#chat-input"); e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.click("#chat [data-act=chatclose]"); await page.waitForFunction(() => !document.querySelector("#chat[open]"));
+    await page.waitForFunction(() => !document.querySelector(".draftchats"), null, { timeout: 2000 });
+    same(await page.$eval(".endedchats summary", e => e.textContent.trim()), "Archived (2)", "with the text cleared the chat is back under Archived");
+    same(errors, [], "no page errors");
+  },
+
   // The chat's Top button goes to the top of the message being read, and on again to the one before.
   async chat_top(b) {
     const { page, errors } = await open(b, { viewport: { width: 360, height: 520 }, hasTouch: true });

@@ -1248,14 +1248,18 @@ function drawChats() {
       <span class="iid">${c.scope === "project" ? "All" : ""}</span>
       <span>${tagHtml(chatTask(c.scope))}${chatNo(c.scope) ? `<span class="tag">chat ${esc(chatNo(c.scope))}</span>` : ""}${c.title ? `<span class="ctitle">${esc(c.title)}</span>` : ""}<span class="goal">${esc(goal(c.scope))}</span>
         <span class="meta">${c.busy ? `<span class="tag settled">answering</span>` : ""}${c.live ? `<span class="tag">running</span>` : ""}${c.ended ? `<span class="tag">archived</span>` : ""}<span class="tag">${esc(c.agent)}</span>${c.context && c.context.text ? `<span class="tag${c.context.warn ? " attention" : ""}">${esc(c.context.text)}</span>` : ""}<span class="muted">${esc(ago(c.updated))}</span></span>
-        ${c.last ? `<span class="why"><span class="cap">${esc(who[c.role] || c.role)}</span> ${esc(c.last)}</span>` : ""}</span></button></div>`;
+        ${c.draft ? `<span class="why draft"><span class="cap">Draft</span> ${esc(c.draft.length > 140 ? c.draft.slice(0, 140) + "…" : c.draft)}</span>` : ""}${c.last ? `<span class="why"><span class="cap">${esc(who[c.role] || c.role)}</span> ${esc(c.last)}</span>` : ""}</span></button></div>`;
   // The filter keeps the chats whose title, item, goal or last message holds every word typed, so a chat is found by what it is for.
   const list = () => {
     const words = (S.chatFind || "").toLowerCase().split(/\s+/).filter(Boolean);
     const shown = c => { const hay = [c.title, c.scope === "project" ? "project" : c.scope, goal(c.scope), c.last].join(" ").toLowerCase(); return words.every(w => hay.includes(w)); };
-    const found = S.chats.filter(shown), going = found.filter(c => !c.ended), ended = found.filter(c => c.ended);
+    // A chat whose box holds unsent text goes under Drafts, archived or not, and is not drawn again below. The text is the browser's own
+    // (chatDraft), read again at each draw, so a draft typed in the chat sheet shows when the sheet closes.
+    const found = S.chats.map(c => Object.assign({}, c, { draft: chatDraft(c.scope).trim() })).filter(shown);
+    const drafts = found.filter(c => c.draft), going = found.filter(c => !c.draft && !c.ended), ended = found.filter(c => !c.draft && c.ended);
     const none = S.chats.length ? (found.length ? "Nothing in progress." : "No chat matches.") : "No conversations yet.";
-    return (going.length ? going.map(row).join("") : `<p class="hint">${none}</p>`)
+    return (drafts.length ? `<div class="draftchats"><div class="break cap">Drafts (${drafts.length})</div>${drafts.map(row).join("")}</div>` : "")
+      + (going.length ? going.map(row).join("") : drafts.length && !ended.length ? "" : `<p class="hint">${none}</p>`)
       + (ended.length ? `<details class="endedchats"${S.endedOpen ? " open" : ""}><summary>Archived (${ended.length})</summary>${ended.map(row).join("")}</details>` : "");
   };
   S.chatList = list;
@@ -1268,6 +1272,8 @@ function drawChats() {
     + (S.chats.length ? `<textarea class="line field" id="chats-find" rows="1" autocomplete="off" enterkeyhint="search" spellcheck="false" aria-label="Find a chat" placeholder="Find a chat by title, item, goal or message">${esc(S.chatFind || "")}</textarea>` : "")
     + `<div id="chatrows">${list()}</div>`;
 }
+// Closing a chat sheet over the Chats list draws the list again, since the text left in the box decides whether the chat is under Drafts.
+$("#chat").addEventListener("close", () => { if (route().view === "chats" && S.chats) drawChats(); });
 document.addEventListener("keydown", e => { if (e.target.id === "chats-find" && e.key === "Enter" && !imeEnter(e)) { e.preventDefault(); e.target.blur(); } });
 // Typing in the filter redraws the rows and not the box, so the caret and the keyboard stay where they are.
 document.addEventListener("input", e => {
