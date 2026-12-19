@@ -204,28 +204,59 @@ def archived_json():
     return dict(items=rows, archived_count=len(rows))
 
 
-_FULL = dict(sig=None, at=0.0, data=None)
+_FULL = dict(sig=None, at=0.0, data=None, checked=0.0, bg=False, gen=0)
 _FULL_LOCK = threading.Lock()
 FULL_TTL = 2.0
+FULL_LOOK = 0.25      # a build this young is served as it is, with no look at the files
+_WRITING = threading.local()
+
+
+def refresh_full(force=False):
+    """Make the held build current: look at the files (`roadmap_signature`) and rebuild when
+    they moved, or the build is older than `FULL_TTL`. Whoever calls waits for a build in
+    progress and then finds it done. Returns whether it built."""
+    sig = roadmap_signature()
+    with _FULL_LOCK:
+        gen = _FULL["gen"]
+        now = time.monotonic()
+        _FULL["checked"] = now
+        if not force and _FULL["data"] is not None and _FULL["sig"] == sig and now - _FULL["at"] < FULL_TTL:
+            return False
+        data = dfs_state.full()
+        # A write of the page's own that came in during the build may not be in it: keep it, but as out of date.
+        _FULL.update(sig=sig if gen == _FULL["gen"] else None, at=time.monotonic(), data=data)
+        return True
+
+
+def _refresh_behind():
+    try:
+        refresh_full()
+    except Exception:
+        pass            # the next read tries again
+    finally:
+        _FULL["bg"] = False
 
 
 def full_cached():
     """`state.full()` for the page's reads. Every render asks for the list and the work, and
-    each builds the whole state (about half a second on a hundred tasks), so two threads
-    built it at once and slowed each other. One build serves every read while the files the
-    pages watch (`roadmap_signature`) are unchanged, for at most `FULL_TTL` seconds, which
-    bounds how stale what the files do not show (git, a clock) can get: the list's ahead,
-    uncommitted and pr fields can lag by that much after a write that moved only git. A caller that waits
-    on a build in progress gets it. The result is read, never edited. Writes read
+    each builds the whole state (about half a second on a hundred tasks, two seconds on a
+    thousand), so a read must not wait on one. It is answered from the last build; once that
+    is `FULL_LOOK` old, one rebuild starts behind the read when the files the pages watch
+    (`roadmap_signature`) moved or `FULL_TTL` has passed (what the files do not show: git, a
+    clock; the list's ahead, uncommitted and pr fields lag by that much). A change made to the
+    files from outside is told to the pages by `watch`, which rebuilds before it does, so the
+    page's next read finds it. Only a read with nothing held, a read after a write of the
+    page's own (`handle_any` empties `sig`), and a read made while a write is handled (the
+    work's answer to a click) wait for a build. The result is read, never edited. Writes read
     `state.full()` afresh."""
-    sig = roadmap_signature()
-    with _FULL_LOCK:
-        now = time.monotonic()
-        if _FULL["sig"] == sig and now - _FULL["at"] < FULL_TTL:
-            return _FULL["data"]
-        data = dfs_state.full()
-        _FULL.update(sig=sig, at=now, data=data)
-        return data
+    held = _FULL["data"]
+    if held is None or _FULL["sig"] is None or getattr(_WRITING, "on", False):
+        refresh_full()
+        return _FULL["data"]
+    if time.monotonic() - _FULL["checked"] >= FULL_LOOK and not _FULL["bg"]:
+        _FULL["bg"] = True
+        threading.Thread(target=_refresh_behind, daemon=True).start()
+    return held
 
 
 def state_json():
@@ -1358,6 +1389,10 @@ def watch(stop, interval=1.0):
         now = roadmap_signature()
         if now != last:
             tasks, last = changed_tasks(last, now), now
+            try:
+                refresh_full()      # build before telling the pages, so what they read next is not the old state
+            except Exception:
+                pass
             HUB.notify(tasks)
 
 
@@ -1662,10 +1697,17 @@ class Handler(BaseHTTPRequestHandler):
             pass            # the page went away (navigated, closed): nobody to tell
 
     def do_POST(self):
+        # The page reads again at once after a write of its own, and must see it: the held build is out of date
+        # from here, and a read made while the write is handled (the work's answer) waits for a fresh one.
+        _WRITING.on = True
         try:
             self.handle_any("POST")
         except (BrokenPipeError, ConnectionResetError):
             pass
+        finally:
+            _WRITING.on = False
+            if not urlparse(self.path).path.startswith("/api/chat/"):      # a chat message moves no file the list shows
+                _FULL.update(sig=None, gen=_FULL["gen"] + 1)
 
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
@@ -1812,6 +1854,7 @@ def serve(host, port, worker=None, work_enabled=True, tries=1, cert=None, key=No
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
     stop = threading.Event()
     threading.Thread(target=watch, args=(stop,), daemon=True).start()
+    threading.Thread(target=_refresh_behind, daemon=True).start()      # the first page load finds a build held
     if work_enabled:
         threading.Thread(target=_the_worker().loop, args=(stop,), daemon=True).start()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
