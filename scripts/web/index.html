@@ -937,6 +937,11 @@ async function renderDraw(force, changed, local) {
           const late = taskSig(S.task, r);
           if (late !== S.sig) { S.sig = late; drawTask(); focusRow(); }
         }).catch(() => { /* the work is decoration here: a failed read leaves the task as drawn */ });
+        // The task's own read takes the server's time, which a link cannot control, so a link to a task shows its header at
+        // once from what the page holds (the goal, why and status, from the list or from a copy of the task read before), and
+        // the whole task draws over it when the read lands. `S.sig` stays empty, so that draw is made, folding and `unfoldTo`
+        // included. A failed read replaces this with its error (`.wait`), as it does the plain "Loading…".
+        if (arrived) { const it = headOf(r.task); if (it) { drawTaskHead(it); chrome(r); } }
         t = await (same ? S.task : readTask(r.task));
       }
       if (mine !== RENDERS) return;
@@ -1055,6 +1060,7 @@ function chrome(r) {
   $("#back").hidden = r.view === "tasks" || r.view === "chats";
   const t = $("#title");
   if (r.view === "task" && S.task) t.innerHTML = `${esc(S.task.id)}<small>${esc(S.task.status)}${S.task.accepted ? ", accepted" : ""}</small>`;
+  else if (r.view === "task" && headOf(r.task)) t.innerHTML = `${esc(r.task)}<small>${esc(headOf(r.task).status)}</small>`;      // before the task's read lands
   else if (r.view === "artefact") { const a = artefactOf(r); t.innerHTML = `${esc(a ? a.title : r.name)}<small>${esc(r.task)}, artefact${a && a.made ? ", made " + esc(new Date(a.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })) : ""}</small>`; }
   else if (r.view === "run") t.innerHTML = `${esc(RUNLOG.info ? RUNLOG.info.progress : "Run")}<small>${esc(r.task)}, run log</small>`;
   else if (r.view === "chats") t.innerHTML = `Chats<small>${S.chats ? S.chats.filter(c => !c.ended).length + " going, any of them yours to pick up" : "off"}</small>`;
@@ -1675,6 +1681,16 @@ function taskModels(t) {
   const w = S.work;
   if (!w || !w.enabled || t.status === "done" || !(w.model_choices || []).length) return "";
   return `<details class="taskmodels"${(w.task_models || {})[t.id] || (S.modelOther || {})[t.id + ":plan"] || (S.modelOther || {})[t.id + ":implement"] ? " open" : ""}><summary>Models for ${esc(t.id)}</summary>${modelFields(w, t.id)}<p class="hint">Plan: the first session, the critic and the review. Implement: the rest. A task's choice replaces the instance default for its chains.</p></details>`;
+}
+/* A task being opened is drawn from what the page holds, its row in the state or a copy of the task read before: goal, why
+   and status. It has no `.row`, and its `.wait` line is the loading mark (and where a failed read says why), so nothing that
+   waits for the task's own rows takes it for the task. */
+const headOf = id => ((S.state || {}).items || []).find(i => i.id === id) || (S.task && S.task.id === id ? S.task : null);
+function drawTaskHead(it) {
+  const had = findEnter();
+  $("#view").className = "";
+  $("#view").innerHTML = `<div class="head"><h2>${inline(it.goal)}</h2><p class="muted">${esc(it.why)}.</p></div><p class="wait">Loading…</p>`;
+  findLeave(had);
 }
 function drawTask() {
   const had = findEnter();

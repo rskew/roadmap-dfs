@@ -8,6 +8,9 @@
 // frame. It prints one JSON object: per step the median milliseconds over `--runs`, and the
 // `/api/` calls made in between with when each started and how long it took.
 //
+// For a link to a task it also gives `head`: the milliseconds to the first frame that shows the task's header (its goal, and the
+// title naming it), which is drawn from what the page holds, before the task's own read lands. `ms` is the whole task with its nodes.
+//
 // `--hover MS` rests the pointer on a link to a task for MS ms before the click, as a reader does (0: click with no rest).
 //
 // A step is `cold` the first time the page goes there and `warm` on later visits in the same page.
@@ -39,14 +42,16 @@ const INIT = () => {
     performance.clearResourceTimings();
     const t0 = performance.now();
     el.click();
+    let head = null;
     const tick = () => {
+      if (head === null && view === 'task' && document.querySelector('#view .head h2') && (document.querySelector('#title')?.textContent || '').startsWith(id)) head = performance.now() - t0;
       let ok = false;
       try { ok = window.__ready(view, id); } catch (e) { ok = false; }
       if (ok) return requestAnimationFrame(() => {
         const ms = performance.now() - t0;
         const calls = performance.getEntriesByType('resource').filter(e => e.name.includes('/api/') && !e.name.includes('/events'))
           .map(e => [new URL(e.name).pathname.replace(/\/api\/task\/.*/, '/api/task/<id>'), Math.round(e.startTime - t0), Math.round(e.responseEnd - e.startTime)]);
-        resolve({ ms: Math.round(ms), calls });
+        resolve({ ms: Math.round(ms), head: head === null ? null : Math.round(head), calls });
       });
       if (performance.now() - t0 > 20000) return reject(new Error('timeout ' + view));
       requestAnimationFrame(tick);
@@ -99,6 +104,6 @@ const names = runs[0].map(s => s.name);
 const res = { url, cpu: CPU, runs: RUNS, task: TASK, steps: {} };
 names.forEach((n, i) => {
   const rs = runs.map(r => r[i]);
-  res.steps[n] = { ms: median(rs.map(r => r.ms)), all: rs.map(r => r.ms), calls: rs[0].calls.map(c => c.join(' ')) };
+  res.steps[n] = { ms: median(rs.map(r => r.ms)), ...(rs[0].head !== null ? { head: median(rs.map(r => r.head)) } : {}), all: rs.map(r => r.ms), calls: rs[0].calls.map(c => c.join(' ')) };
 });
 console.log(JSON.stringify(res, null, 1));

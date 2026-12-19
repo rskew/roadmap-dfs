@@ -2578,6 +2578,47 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     catch (e) { assert(false, "a change made after the pointer rested on the row was hidden by the read held from before it"); }
     await ctx.close();
   },
+  // A link to a task does not wait for the task's read to show the task: the header (goal, why, status) is drawn at once from the
+  // list the page holds, and the nodes draw over it when the read lands. The read is held for 400 ms and the click has no rest,
+  // so only a header drawn from held state can be on screen within a frame or two.
+  async nav_head_first(b) {
+    const ctx = await b.newContext({ ...DESKTOP });
+    const page = await ctx.newPage();
+    PAGES.push(page);
+    let fail = false;
+    await page.route(u => new URL(u).pathname === "/api/task/W9", r => fail
+      ? r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) })
+      : setTimeout(() => r.continue().catch(() => {}), 400));
+    await page.goto(URL_ + "#/");
+    const row = "#view button.item[data-act=task][data-id=W9]";
+    await page.waitForSelector(row);
+    await page.waitForTimeout(500);
+    const goal = await page.$eval(row + " .goal", e => e.textContent.trim());
+    const seen = await page.evaluate(() => new Promise((resolve, reject) => {
+      const t0 = performance.now(); document.querySelector("#view button.item[data-act=task][data-id=W9]").click();
+      const tick = () => {
+        const h = document.querySelector("#view .head h2");
+        if (h && !document.querySelector("#view .row")) return resolve({ ms: Math.round(performance.now() - t0), goal: h.textContent.trim(), wait: !!document.querySelector("#view .wait"), title: document.querySelector("#title").textContent });
+        if (performance.now() - t0 > 8000) return reject(new Error("no header before the nodes"));
+        requestAnimationFrame(tick);
+      };
+      tick();
+    })).catch(e => assert(false, e.message));
+    assert(seen.ms < 200, "the header took " + seen.ms + " ms to draw: it waited for the task's read");
+    assert(seen.wait, "the header was drawn without a loading mark, so it reads as the whole task");
+    assert(seen.title.startsWith("W9"), "the title did not name the task before its read landed: " + seen.title);
+    assert(goal && seen.goal.includes(goal.slice(0, 20)), "the header showed a different goal: " + seen.goal);
+    // The whole task then draws over it, with its nodes and no loading mark.
+    await page.waitForFunction(() => document.querySelector("#view .row") && !document.querySelector("#view .wait"), null, { timeout: 8000 });
+    // A read that fails leaves the error where the header was, not the header alone.
+    await page.evaluate(() => { location.hash = "#/"; });
+    await page.waitForSelector(row);
+    fail = true;
+    await page.evaluate(() => document.querySelector("#view button.item[data-act=task][data-id=W9]").click());
+    try { await page.waitForSelector("#view .wait[role=alert]", { timeout: 8000 }); }
+    catch (e) { assert(false, "a failed task read left the header with no error"); }
+    await ctx.close();
+  },
   // A page whose first reads failed shows "Could not load", then draws once its stream connects, with no Retry.
   // The task route reads /api/task/<id> and /api/work (not /api/state). Two cases: every read fails, so the page holds no
   // number to ask `?since=` from; and only the work fails, which the task does not wait on: it draws from its own read.

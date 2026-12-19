@@ -108,4 +108,5 @@ block), `.actions`, `dialog`, `#toast`.
    and long tasks. Rerun it before and after a change that touches what the page loads or redraws.
    `PERF_SCRIPT=perf_nav.mjs PERF_WORK=1 scripts/perf_page.sh` times the page's links instead (a click to the
    destination drawn, cold and warm), with the chat controls on; `PERF_GROW=N` adds N copies of every task to the
-   copy, to time a larger roadmap.
+   copy, to time a larger roadmap. A link to a task shows two times: `head`, the task's header drawn at once from
+   what the page holds, and `ms`, the whole task with its nodes once its read lands; `--hover MS` rests the pointer first.
