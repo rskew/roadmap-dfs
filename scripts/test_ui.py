@@ -259,6 +259,9 @@ class Flows(unittest.TestCase):
     def test_a_followed_link_draws_without_waiting_on_the_work_or_state_reads(self):
         self.flow("nav_no_wait")
 
+    def test_a_work_read_that_lands_after_the_task_drew_adds_the_chat_buttons_and_work_here(self):
+        self.flow("nav_late_work")
+
     def test_a_change_made_before_the_event_stream_connects_is_still_shown(self):
         self.flow("push_gap")
         self.flow("push_failed_load")

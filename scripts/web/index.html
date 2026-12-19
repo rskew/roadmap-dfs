@@ -894,6 +894,7 @@ async function renderDraw(force, changed, local) {
           if (mine !== RENDERS) return;      // a newer render reads its own
           S.work = w; S.workAt = at;
           if (!drew) return;      // the task has not drawn yet: its draw reads this
+          drawBar(r);      // the bar's Chat buttons and Chats tab depend on `S.work.enabled`, which the task's own draw did not have
           const late = taskSig(S.task, r);
           if (late !== S.sig) { S.sig = late; drawTask(); focusRow(); }
         }).catch(() => { /* the work is decoration here: a failed read leaves the task as drawn */ });

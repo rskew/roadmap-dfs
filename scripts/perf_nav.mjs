@@ -2,7 +2,7 @@
 //
 //   perf_nav.mjs <url> [--task W139] [--second W243] [--cpu 1] [--runs 3]
 //
-// <url> is a running `web.py`. Run it through `perf_nav.sh`, which serves a copy of the roadmap
+// <url> is a running `web.py`. Run it through `PERF_WORK=1 PERF_SCRIPT=perf_nav.mjs scripts/perf_page.sh`, which serves a copy of the roadmap
 // and finds playwright. For each step it clicks a link and waits until the destination is on
 // screen (its own element, with no "Loading…" left and the title naming it), then to the next
 // frame. It prints one JSON object: per step the median milliseconds over `--runs`, and the

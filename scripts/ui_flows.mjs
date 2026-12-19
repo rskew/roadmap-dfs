@@ -2507,6 +2507,29 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.waitForSelector("#view .row", { timeout: 8000 });
     await ctx.close();
   },
+  // The work read lands after the task has drawn: the bar's Chat buttons and the task's "Work here next" button both
+  // come from it, so both appear when it lands. The reply is patched so the task is a candidate whatever the fixture holds.
+  async nav_late_work(b) {
+    const ctx = await b.newContext({ ...PHONE });
+    const page = await ctx.newPage();
+    PAGES.push(page);
+    const held = [];
+    await page.route(u => new URL(u).pathname === "/api/work", r => held.push(r));
+    await page.goto(URL_ + "#/t/W9");
+    try { await page.waitForSelector("#view .row", { timeout: 8000 }); }
+    catch (e) { assert(false, "the task did not draw while /api/work was held"); }
+    assert(!(await page.$("#tabs [data-act=chat]")) && !(await page.$("[data-act=workhere]")), "the task showed Chat or Work here next before the work read landed, so the case did not happen");
+    for (const r of held) {
+      const res = await r.fetch(); const w = await res.json();
+      w.enabled = true; w.candidates = (w.candidates || []).filter(c => c.id !== "W9").concat([{ id: "W9", goal: "x" }]); w.pinned = null;
+      await r.fulfill({ response: res, contentType: "application/json", body: JSON.stringify(w) });
+    }
+    try { await page.waitForSelector("#tabs [data-act=chat]", { timeout: 8000 }); }
+    catch (e) { assert(false, "the Chat button did not appear when the work read landed after the task drew"); }
+    try { await page.waitForSelector("[data-act=workhere]", { timeout: 8000 }); }
+    catch (e) { assert(false, "Work here next did not appear when the work read landed after the task drew"); }
+    await ctx.close();
+  },
   // A page whose first reads failed shows "Could not load", then draws once its stream connects, with no Retry.
   // The task route reads /api/task/<id> and /api/work (not /api/state). Two cases: every read fails, so the page holds no
   // number to ask `?since=` from; and only the work fails, which the task does not wait on: it draws from its own read.
