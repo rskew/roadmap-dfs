@@ -2449,10 +2449,28 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     assert(connected === 1, "the page connected " + connected + " times");
     assert(reads.slice(0, before).filter(u => u === "/api/state").length <= 2 && reads.slice(0, before).filter(u => u === "/api/task/W9").length === 1, "the first load made more than one set of reads: " + JSON.stringify(reads.slice(0, before)));
   },
+  // A followed link draws from its own data: the task does not wait on /api/work, nor the chat list on /api/state.
+  // Both reads are held until the screen is drawn, then let go, and the late work still reaches the task.
+  async nav_no_wait(b) {
+    const ctx = await b.newContext({ ...PHONE });
+    const page = await ctx.newPage();
+    PAGES.push(page);
+    let hold = true; const held = [];
+    await page.route(u => /\/api\/(work|state)$/.test(new URL(u).pathname), r => hold ? held.push(r) : r.continue());
+    await page.goto(URL_ + "#/t/W9");
+    try { await page.waitForSelector("#view .row", { timeout: 8000 }); }
+    catch (e) { assert(false, "the task did not draw while /api/work was held"); }
+    await page.evaluate(() => { location.hash = "#/chats"; });
+    try { await page.waitForSelector("#view .crow, #view .hint", { timeout: 8000 }); }
+    catch (e) { assert(false, "the chats did not draw while /api/state and /api/work were held"); }
+    hold = false; for (const r of held) r.continue();
+    await page.evaluate(() => { location.hash = "#/t/W9"; });
+    await page.waitForSelector("#view .row", { timeout: 8000 });
+    await ctx.close();
+  },
   // A page whose first reads failed shows "Could not load", then draws once its stream connects, with no Retry.
   // The task route reads /api/task/<id> and /api/work (not /api/state). Two cases: every read fails, so the page holds no
-  // number to ask `?since=` from; and only the work fails, where the task read may land (its number is then the live one,
-  // which a `?since=` of that number would be told nothing about) or may not have landed when the stream connects.
+  // number to ask `?since=` from; and only the work fails, which the task does not wait on: it draws from its own read.
   async push_failed_load(b) {
     for (const [name, broken] of [["every read", /\/api\/(task|work|state)/], ["the work only", /\/api\/work/]]) {
       const ctx = await b.newContext({ ...PHONE });
@@ -2468,6 +2486,11 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
       await page.goto(URL_ + "#/t/W9");
       try { await page.waitForSelector("#view .row", { timeout: 8000 }); }
       catch (e) { assert(false, name + ": the page stayed on Could not load after its stream connected (since " + JSON.stringify(since) + ")"); }
+      if (name === "the work only") {
+        // The work read only decorates a task, so its failure leaves the task drawn and says nothing.
+        assert(!(await page.evaluate(() => window.__alert)), name + ": a failed work read stopped the task from drawing");
+        await ctx.close(); continue;
+      }
       assert(await page.evaluate(() => window.__alert), name + ": the page never showed Could not load, so the case did not happen");
       assert(since.includes("0"), name + ": the stream of a page that failed to load never asked since=0 (" + JSON.stringify(since) + ")");
       await ctx.close();

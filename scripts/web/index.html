@@ -830,6 +830,8 @@ async function render(force, changed, local) {
   } else if (MID.picked && lost) midSelect();      // the selected control was drawn over: the middle's is selected again
   if (mine === RENDERS) focusRow();      // a newer render draws over this one, and gives the focus back after it
 }
+// What the task screen draws from, as one string: a redraw is made only when it changes.
+const taskSig = (t, r) => JSON.stringify(t) + "|" + r.node + "|" + JSON.stringify([...(S.folded[r.task] || [])]) + "|" + (S.work && S.work.pinned) + "|" + workHere(r.task) + "|" + JSON.stringify(workOf(r.task)) + "|" + JSON.stringify([(S.work && S.work.task_models || {})[r.task], S.work && S.work.models, S.modelOther]);
 async function renderDraw(force, changed, local) {
   // A render is a fetch and then a draw, and a newer one can start before an older one
   // lands: an older list render finishing after the tap on a task drew the list over it.
@@ -844,7 +846,7 @@ async function renderDraw(force, changed, local) {
   try {
     if (r.view === "task") {
       if (S.taskId !== r.task) { S.task = null; S.taskId = r.task; }
-      let t; const at = WROTE, seen = PUSHES;
+      let t, drew = false; const at = WROTE, seen = PUSHES;
       // A push that names the tasks it changed, and not this one, leaves the task as it is: only the work is read again.
       // A change stays unread (`stale`) until a read of the task has landed and been kept, so a render that is replaced or
       // fails before that does not make the next push trust the old copy.
@@ -854,16 +856,25 @@ async function renderDraw(force, changed, local) {
       const same = (changed || local) && held;
       if (local && held && S.work) { t = S.task; skipNeeds = true; }
       else {
-        [t, S.work] = await Promise.all([same ? S.task : api("api/task/" + encodeURIComponent(r.task) + "?archived=1"), api("api/work").then(workSeen)]);
-        S.workAt = at;
+        // The work read only decorates the task (the "Work here next" button, the models, the running mark), so the task
+        // draws when its own read lands, with the work the page holds (none yet on a first load). The work read then
+        // lands and redraws the task only if something it draws from the work changed.
+        api("api/work").then(workSeen).then(w => {
+          if (mine !== RENDERS) return;      // a newer render reads its own
+          S.work = w; S.workAt = at;
+          if (!drew) return;      // the task has not drawn yet: its draw reads this
+          const late = taskSig(S.task, r);
+          if (late !== S.sig) { S.sig = late; drawTask(); focusRow(); }
+        }).catch(() => { /* the work is decoration here: a failed read leaves the task as drawn */ });
+        t = await (same ? S.task : api("api/task/" + encodeURIComponent(r.task) + "?archived=1"));
       }
       if (mine !== RENDERS) return;
       if (!same) for (const k of [r.task, "*"]) if (stale.get(k) <= seen) stale.delete(k);      // a push that came in during the read stays
       S.node = r.node;
       foldByDefault(t, r.node);
       if (arrived) unfoldTo(t, r.node);      // coming to a node by a link: the way to it is open
-      const sig = JSON.stringify(t) + "|" + r.node + "|" + JSON.stringify([...(S.folded[r.task] || [])]) + "|" + (S.work && S.work.pinned) + "|" + workHere(r.task) + "|" + JSON.stringify(workOf(r.task)) + "|" + JSON.stringify([(S.work && S.work.task_models || {})[r.task], S.work && S.work.models, S.modelOther]);
-      S.task = t;
+      const sig = taskSig(t, r);
+      S.task = t; drew = true;
       // A move inside the open task that changes nothing drawn (two keys pressed before the first draw) does not redraw the rows,
       // which would drop the focus the first draw put on a row.
       if (sig !== S.sig || (force && !skipNeeds)) { S.sig = sig; drawTask(); }
@@ -877,10 +888,20 @@ async function renderDraw(force, changed, local) {
       await drawRun(r, mine);
     } else if (r.view === "chats") {
       // A server started with --no-work answers api/chats with 403 "chat is off": say so, and not leave the last screen up.
-      const [list, state] = await Promise.all([api("api/chats").catch(e => /^chat is off/.test(e.message) ? { off: e.message } : Promise.reject(e)), api("api/state")]);
+      // The state only supplies each task's goal beside its chat, so the list draws from api/chats and the state the page
+      // holds (none yet on a first load); the goals fill in when the state lands, if they differ from what was drawn.
+      const sa = WROTE;
+      const goals = () => JSON.stringify(((S.state || {}).items || []).map(i => [i.id, i.goal]));
+      let drewGoals = null;
+      api("api/state").then(state => {
+        if (mine !== RENDERS) return;
+        S.state = state; S.stateAt = sa; syncColour(state);
+        if (drewGoals !== null && goals() !== drewGoals) { drewGoals = goals(); drawChats(); }
+      }).catch(() => { /* the goals are decoration here */ });
+      const list = await api("api/chats").catch(e => /^chat is off/.test(e.message) ? { off: e.message } : Promise.reject(e));
       if (mine !== RENDERS) return;
-      S.chats = list.off ? null : list.chats; S.state = state; syncColour(state); S.node = null;
-      if (list.off) drawChatsOff(list.off); else drawChats();
+      S.chats = list.off ? null : list.chats; S.node = null;
+      if (list.off) drawChatsOff(list.off); else { drewGoals = goals(); drawChats(); }
     } else {
       // Back to the list draws it at once from the state the page already holds (a task screen keeps it current,
       // and a push renders again), since reading it again takes most of a second on a roadmap of many tasks.
@@ -1240,7 +1261,7 @@ function drawChatsOff(why) {
     + `<div class="actions top-actions"><button class="btn" data-act="all">Back to the tasks</button></div>`;
 }
 function drawChats() {
-  const goal = scope => scope === "project" ? "The project as a whole" : ((S.state.items.find(i => i.id === chatTask(scope)) || {}).goal || "");
+  const goal = scope => scope === "project" ? "The project as a whole" : (((S.state || {}).items || []).find(i => i.id === chatTask(scope)) || {}).goal || "";
   const who = { you: "You", agent: "Agent", error: "Not answered", note: "Note" };
   // A link cannot sit inside the row's button, so the id is drawn in a link laid over the button's id column (`.chatitem`) and the
   // button's own id cell is left empty; the project chat is about no item and has no link.
