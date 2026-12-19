@@ -505,7 +505,71 @@ def raised_on(t):
     return out
 
 
+_task_cache = {}
+TASK_CACHE_TTL = 60.0       # what the file stamps do not show (git: commits, when an artefact was made)
+TASK_CACHE_RACY = 0.05      # a file this young may be written again in the same clock tick: never trusted
+
+
+def _stat_stamp(path):
+    """(mtime, size) of a file or directory, None when it is not there."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _task_stamps(task):
+    """What `task_json` reads from disk, as stamps: every part of the task (its tree, archive, log and
+    history), the artefact directories, and what else the answer turns on (the branch, GitHub mode, the
+    item worktree). Stat only. None while any of it is too new to trust."""
+    tags = dfs_tree.part_tags(task)
+    paths = []
+    for g in tags:
+        paths += [dfs_tree.part_path(task, g), dfs_tree.archive_part(task, g),
+                  dfs_tree.log_part(task, g), dfs_tree.history_part(task, g)]
+    paths += [dfs_paths.artefacts()] + [s / "artefacts" for s in dfs_paths.worktree_states()]
+    stamps = [_stat_stamp(p) for p in paths]
+    return (tuple(tags), tuple(str(p) for p in paths), tuple(stamps), dfs_paths.branch_tag_or_none(),
+            dfs_paths.read_github(), str(dfs_paths.worktree(task))), stamps
+
+
+def _task_trusted(stamps):
+    """Whether no stamp is as new as the clock can tell apart: a write in the same tick as the one a
+    build saw keeps the mtime, and only the size would show it, which a rewrite may keep too."""
+    limit = time.time_ns() - int(TASK_CACHE_RACY * 1e9)
+    return all(s is None or s[0] < limit for s in stamps)
+
+
 def task_json(task, include_archived=False):
+    """One task for the page, from the last answer while the files it was made from are as they were
+    (`_task_stamps`; the chains `runs` are always read afresh). Building one is 0.1 to 0.4 s for a
+    large task, and a link to it waits on that. An answer is kept only when its files are older than
+    `TASK_CACHE_RACY` and for `TASK_CACHE_TTL`; the artefacts it names are checked by their own
+    stamps on each read. A task that is not live (an archived one) is not kept."""
+    if not dfs_tree.exists(task):       # the page asks with `archived=1`, which a live task ignores
+        return _task_build(task, include_archived)
+    key, stamps = _task_stamps(task)
+    hit = _task_cache.get(task)
+    if hit and hit["key"] == key and time.monotonic() - hit["at"] < TASK_CACHE_TTL \
+            and all(_stat_stamp(p) == st for p, st in hit["files"]):
+        return dict(hit["data"], runs=runs_for(task))
+    began = time.monotonic()
+    data = _task_build(task, False)
+    if _task_trusted(stamps) and _task_stamps(task)[0] == key:
+        roots = [dfs_paths.artefacts()] + [s / "artefacts" for s in dfs_paths.worktree_states()]
+        files = []
+        for a in data["artefacts"]:
+            for root in roots:
+                if (root / a["file"]).is_file():
+                    files.append((root / a["file"], _stat_stamp(root / a["file"])))
+                    break
+        if all(st is None or st[0] < time.time_ns() - int(TASK_CACHE_RACY * 1e9) for _p, st in files):
+            _task_cache[task] = dict(key=key, at=began, data=data, files=files)
+    return data
+
+
+def _task_build(task, include_archived=False):
     """One task for the page. A live task is read as ever. With `include_archived`, a task that
     is not live is looked for among the archived ones (read from `archived_dir()`), and the
     answer says `archived: true`; nothing the page posts reaches it, since `dfs_tree.exists` is

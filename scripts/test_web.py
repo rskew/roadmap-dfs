@@ -529,6 +529,53 @@ class Web(unittest.TestCase):
         self.assertIn("W1.7", json.dumps(data))
         self.assertIn(str(mine), [p for p, _ in dfs_web.roadmap_signature() if p == str(mine)])
 
+    def test_a_task_is_answered_from_the_last_read_until_a_file_it_came_from_changes(self):
+        """W248: a link to a task waited on a rebuild of its page data (0.1 to 0.4 s for a large task)
+        every time. It is kept by the stamps of the task's files and the artefact directories; the
+        chains are read afresh; a file written within the clock tick of the build is never trusted."""
+        item = self.root / ".dfs" / "items" / "W1.md"
+        log = self.root / ".dfs" / "items" / "W1.log.md"
+        old = time.time_ns() - 10**10
+        for p in (item, log, self.root / ".dfs" / "artefacts"):
+            if p.exists():
+                os.utime(p, ns=(old, old))
+        real = dfs_tree.load
+        with mock.patch.object(dfs_web.dfs_tree, "load", side_effect=real) as built:
+            first = self.call("GET", "/api/task/W1?archived=1")[1]        # as the page asks
+            self.call("GET", "/api/task/W1?archived=1")
+            self.assertEqual(built.call_count, 1)                       # the second read built nothing
+            with mock.patch.object(dfs_web, "runs_for", return_value=["a chain"]):
+                self.assertEqual(self.call("GET", "/api/task/W1")[1]["runs"], ["a chain"])
+            self.assertEqual(built.call_count, 1)                       # and the chains were read afresh
+            item.write_text(item.read_text().replace("Check under churn", "Check under load"))
+            os.utime(item, ns=(old, old))                               # the same mtime: the size shows it
+            self.assertEqual(item.stat().st_mtime_ns, old)
+            third = self.call("GET", "/api/task/W1")[1]
+            self.assertEqual(built.call_count, 2)
+            self.assertNotEqual(first["rows"], third["rows"])
+            self.assertIn("Check under load", json.dumps(third))
+            self.call("GET", "/api/task/W1")
+            self.assertEqual(built.call_count, 2)
+            with open(log, "a") as fh:                                   # a log entry is a write to the task too
+                fh.write("\n- 2026-09-25T09:10:00Z · note · W1.3\n  A word.\n")
+            os.utime(log, ns=(old, old))
+            self.call("GET", "/api/task/W1")
+            self.assertEqual(built.call_count, 3)
+            with mock.patch.object(dfs_web, "TASK_CACHE_TTL", 0.0):      # what the stamps do not show ages out
+                self.call("GET", "/api/task/W1")
+            self.assertEqual(built.call_count, 4)
+
+    def test_a_task_written_just_now_is_never_kept(self):
+        """A write in the same clock tick as the last keeps the mtime, and may keep the size: a file as
+        young as the tick is read again on every request."""
+        item = self.root / ".dfs" / "items" / "W1.md"
+        item.write_text(item.read_text())                               # as new as it can be
+        real = dfs_tree.load
+        with mock.patch.object(dfs_web.dfs_tree, "load", side_effect=real) as built:
+            self.call("GET", "/api/task/W1")
+            self.call("GET", "/api/task/W1")
+            self.assertEqual(built.call_count, 2)
+
     def test_a_node_row_carries_what_is_below_it_for_the_fold_chips(self):
         f = self.root / ".dfs" / "items" / "W1.md"
         f.write_text(f.read_text().replace(
