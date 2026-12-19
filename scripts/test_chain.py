@@ -76,6 +76,7 @@ Evidence:
 #              the way the node asks (keeping the branch's side of a conflict)
 #   codenew    add new.txt in the worktree, uncommitted (`confirm` commits it)
 #   termexit   as `sleeper`, but exits 143 the moment it is sent TERM (an agent that dies with the chain's group)
+#   killed130  as `killed`, but exit 130
 #   killed     change the code, then exit 143 as an agent killed alone does (the chain itself was not signalled)
 #   sleeper    record its own pid and wait a minute, to be interrupted
 #   hang       change app.txt, run the Stop hook it was given, then wait on a background child
@@ -133,6 +134,7 @@ case "$recipe" in
            python3 -c 'import json,subprocess,sys; subprocess.run(json.loads(sys.argv[1])["hooks"]["Stop"][0]["hooks"][0]["command"], shell=True, stdin=subprocess.DEVNULL)' "$(cat "$KINDS_FILE.settings")"
            sleep 300 & echo $! > "$KINDS_FILE.child"; wait $! || true ;;
   killed)  echo "change $n" >> app.txt; exit 143 ;;
+  killed130) echo "change $n" >> app.txt; exit 130 ;;
   termexit) trap 'exit 143' TERM; echo $$ > "$KINDS_FILE.pid"; sleep 60 > /dev/null 2>&1 & echo $! > "$KINDS_FILE.child"; wait $! || true ;;
   sleeper) echo $$ > "$KINDS_FILE.pid"; sleep 60 > /dev/null 2>&1 & echo $! > "$KINDS_FILE.child"; wait $! || true ;;
   noverdict) echo "a note" | $T log W1 raise W1.1 > /dev/null ;;
@@ -2843,6 +2845,11 @@ class Chain(unittest.TestCase):
         """W246.2: an agent that exits 143 (or 130) while nothing signalled the chain was killed by something
         else, and ending the chain as `interrupt` made the work stop everything; the chain stops `failed`."""
         rc, meta, out = self.run_chain("killed", cap=3)
+        self.assertEqual((rc, meta.get("stop")), (1, "failed"), out)
+        self.assertNotIn("interrupted", out)
+
+    def test_an_agent_that_exits_130_alone_is_a_failed_session_too(self):
+        rc, meta, out = self.run_chain("killed130", cap=3)
         self.assertEqual((rc, meta.get("stop")), (1, "failed"), out)
         self.assertNotIn("interrupted", out)
 
