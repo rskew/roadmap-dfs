@@ -453,7 +453,10 @@ def prime_made(paths):
     the commit adding that file (8 ms each; 12 artefacts were a third of a cold task read). The
     log lists every added file newest first, so the first time a name appears is the commit
     `git log -1` would give (`--no-renames`, so a moved file is an addition in both). A file the
-    log does not show is left for `made_at` to answer."""
+    log does not show is left for `made_at` to answer: one git process each, and an artefact git
+    does not know (untracked, or ignored) is never kept, so five or more of them in a folder start
+    this full-history log on every cold read and it finds nothing. `core.quotepath=false` keeps
+    a name with non-ASCII letters as written, so that it matches."""
     by_dir = {}
     for p in paths:
         try:
@@ -467,7 +470,7 @@ def prime_made(paths):
         if len(todo) < PRIME_MADE:
             continue
         try:
-            out = subprocess.run(["git", "log", "--diff-filter=A", "--no-renames", "--format=\x01%at",
+            out = subprocess.run(["git", "-c", "core.quotepath=false", "log", "--diff-filter=A", "--no-renames", "--format=\x01%at",
                                   "--name-only", "--relative", "--", "."],
                                  capture_output=True, text=True, cwd=folder, timeout=10).stdout
         except (OSError, subprocess.SubprocessError):

@@ -1,12 +1,14 @@
 // Time the web page's links in headless chromium: from a click to the destination drawn.
 //
-//   perf_nav.mjs <url> [--task W139] [--second W243] [--cpu 1] [--runs 3]
+//   perf_nav.mjs <url> [--task W139] [--second W243] [--cpu 1] [--runs 3] [--hover 0]
 //
 // <url> is a running `web.py`. Run it through `PERF_WORK=1 PERF_SCRIPT=perf_nav.mjs scripts/perf_page.sh`, which serves a copy of the roadmap
 // and finds playwright. For each step it clicks a link and waits until the destination is on
 // screen (its own element, with no "Loading…" left and the title naming it), then to the next
 // frame. It prints one JSON object: per step the median milliseconds over `--runs`, and the
 // `/api/` calls made in between with when each started and how long it took.
+//
+// `--hover MS` rests the pointer on a link to a task for MS ms before the click, as a reader does (0: click with no rest).
 //
 // A step is `cold` the first time the page goes there and `warm` on later visits in the same page.
 import { createRequire } from 'node:module';
@@ -19,7 +21,8 @@ const TASK = opt('--task', 'W139');
 const OTHER = opt('--second', 'W243');
 const CPU = Number(opt('--cpu', '1'));
 const RUNS = Number(opt('--runs', '3'));
-if (!url) { console.error('usage: perf_nav.mjs <url> [--task W139] [--second W243] [--cpu 1] [--runs 3]'); process.exit(2); }
+const HOVER = Number(opt('--hover', '0'));
+if (!url) { console.error('usage: perf_nav.mjs <url> [--task W139] [--second W243] [--cpu 1] [--runs 3] [--hover 0]'); process.exit(2); }
 
 // What the page shows on arrival, per view, read in the page. `title` is the header's text.
 const READY = {
@@ -65,6 +68,11 @@ async function once(browser) {
   await page.waitForTimeout(800);
   const out = [];
   const go = async (name, click, view, id) => {
+    if (HOVER > 0 && view === 'task') {      // a link that is not drawn visible (the side rail at this width) gets the event a pointer would send
+      if (await page.isVisible(click)) await page.hover(click);
+      else await page.dispatchEvent(click, 'pointerover', { bubbles: true, pointerType: 'mouse' });
+      await page.waitForTimeout(HOVER);
+    }
     const r = await page.evaluate(([c, v, i]) => window.__step(c, v, i), [click, view, id]);
     out.push({ name, ...r });
     await page.waitForTimeout(400);      // the push channel and the after-draw reads settle

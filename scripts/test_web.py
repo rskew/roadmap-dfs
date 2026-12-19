@@ -358,6 +358,18 @@ class Web(unittest.TestCase):
                 with mock.patch.object(dfs_web.subprocess, "run", wraps=real) as ran:
                     dfs_web.prime_made(arts[:2])
                     self.assertEqual(ran.call_count, 0, "a few artefacts are cheaper alone")
+                # A name with non-ASCII letters, which git quotes by default, is matched by the batch too.
+                (repo / "n").mkdir()
+                odd = [repo / "n" / ("é%d.html" % i) for i in range(6)]
+                for p in odd:
+                    p.write_text("<title>t</title>")
+                git("add", "-A")
+                git("commit", "-qm", "W1.9: odd names", "--date", "@1700009000")
+                dfs_web._made_cache.clear()
+                with mock.patch.object(dfs_web.subprocess, "run", wraps=real) as ran:
+                    dfs_web.prime_made(odd)
+                    self.assertEqual([dfs_web.made_at(p) for p in odd], [1700009000] * 6)
+                    self.assertEqual(ran.call_count, 1, "six non-ASCII names, one git log and none more")
 
     def test_it_listens_on_this_machine_only_unless_told_otherwise(self):
         old = os.environ.pop("DFS_WEB_HOST", None)
@@ -2105,7 +2117,7 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertRegex(page, r'<main id="view"[^>]*><p class="wait">Loading')
         for part in ('id="loading"', 'id="stripe"', "function loading(", "aria-busy", "prefers-reduced-motion"):
             self.assertIn(part, page)
-        self.assertIn("finally { loading(-1); }", page, "a failed request clears it too")
+        self.assertIn("finally { if (!quiet) loading(-1); }", page, "a failed request clears it too")
         self.assertIn('data-act="retry"', page, "a failed first load offers a retry")
 
     def test_it_is_installable_a_manifest_icons_and_a_worker(self):

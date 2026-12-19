@@ -262,6 +262,9 @@ class Flows(unittest.TestCase):
     def test_a_work_read_that_lands_after_the_task_drew_adds_the_chat_buttons_and_work_here(self):
         self.flow("nav_late_work")
 
+    def test_a_link_to_a_task_starts_its_read_when_the_pointer_rests_on_it_and_never_hides_a_change(self):
+        self.flow("nav_prefetch")
+
     def test_a_change_made_before_the_event_stream_connects_is_still_shown(self):
         self.flow("push_gap")
         self.flow("push_failed_load")

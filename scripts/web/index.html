@@ -599,9 +599,9 @@ async function reach(path, body) {
 /* `READ_AT` is the oldest number the server said it held when it began a read (`X-Roadmap-Version`). The page connects
    for pushes after its first reads and asks for what came after it, so a change made while it was loading is told. */
 let READ_AT = Infinity;
-async function api(path, body) {
+async function api(path, body, quiet) {
   if (body !== undefined) WROTE++;
-  loading(1);
+  if (!quiet) loading(1);
   try {
     const r = await reach(path, body);
     const at = body === undefined ? parseInt(r.headers.get("X-Roadmap-Version"), 10) : NaN;
@@ -610,7 +610,7 @@ async function api(path, body) {
     try { j = await r.json(); } catch (e) { /* not JSON */ }
     if (!r.ok) throw new Error(j.error || ("error " + r.status));
     return j;
-  } finally { loading(-1); }
+  } finally { if (!quiet) loading(-1); }
 }
 let toastT;
 function toast(msg, err) {
@@ -784,6 +784,42 @@ let lastView = "";
 let RENDERS = 0;
 let PUSHES = 0;      // counts the pushes heard
 const stale = new Map();      // task id (or "*": any) -> the push that changed it, until a read of it has been kept
+/* A link to a task waits for the task's read, so the read starts before the click: when the pointer rests on a link or row
+   that opens a task (a short pause, so a pointer or the arrow keys passing over rows start nothing), a key focuses it, or a
+   finger or button goes down on it, `prefetchTask` asks the server for the task and keeps the one answer. The render that
+   follows takes it with `readTask`. The copy is used only if no write of this page and no push has come since it was asked
+   for, and within `PRE_LIFE`, so it never hides a change: a change made elsewhere lands as a push and draws over it. */
+const PRE_LIFE = 5000, PRE_WAIT = 60;
+let PRE = null, preT = 0;
+const taskUrl = id => "api/task/" + encodeURIComponent(id) + "?archived=1";
+function prefetchTask(id) {
+  if (!id) return;
+  const r = route();
+  if (r.view === "task" && r.task === id) return;      // already open: a move inside it reads nothing
+  if (PRE && PRE.id === id && PRE.wrote === WROTE && PRE.pushes === PUSHES && Date.now() - PRE.at < PRE_LIFE) return;
+  const p = api(taskUrl(id), undefined, true);
+  const mine = PRE = { id, p, wrote: WROTE, pushes: PUSHES, at: Date.now() };
+  p.catch(() => { if (PRE === mine) PRE = null; });
+}
+function readTask(id) {
+  const x = PRE; PRE = null;
+  if (!x || x.id !== id || x.wrote !== WROTE || x.pushes !== PUSHES || Date.now() - x.at >= PRE_LIFE) return api(taskUrl(id));
+  loading(1);      // the wait for a read already begun shows as any other
+  return x.p.catch(() => api(taskUrl(id))).finally(() => loading(-1));
+}
+function linkedTask(el) {
+  const b = el && el.closest && el.closest("button[data-act=task][data-id], a[href^='#/t/'], a[href^='#/a/']");
+  if (!b) return null;
+  return b.dataset.id || route(b.getAttribute("href")).task || null;
+}
+function intent(e, now) {
+  const id = linkedTask(e.target);
+  clearTimeout(preT);
+  if (id) { if (now) prefetchTask(id); else preT = setTimeout(() => prefetchTask(id), PRE_WAIT); }
+}
+document.addEventListener("pointerover", e => { if (e.pointerType === "mouse") intent(e, false); });
+document.addEventListener("focusin", e => intent(e, false));
+document.addEventListener("pointerdown", e => intent(e, true), true);
 /* A draw replaces the controls: for a keyboard user in the pinned Work box, who goes there in the middle of a work, put focus back on the same
    control (by id, or its action and target, else its place among the focusable controls) when the draw left it on the page. */
 const FOCUSABLE = "button, a[href], summary, textarea, input:not([type=hidden]), select, [tabindex]:not([tabindex='-1'])";
@@ -901,7 +937,7 @@ async function renderDraw(force, changed, local) {
           const late = taskSig(S.task, r);
           if (late !== S.sig) { S.sig = late; drawTask(); focusRow(); }
         }).catch(() => { /* the work is decoration here: a failed read leaves the task as drawn */ });
-        t = await (same ? S.task : api("api/task/" + encodeURIComponent(r.task) + "?archived=1"));
+        t = await (same ? S.task : readTask(r.task));
       }
       if (mine !== RENDERS) return;
       if (!same) for (const k of [r.task, "*"]) if (stale.get(k) <= seen) stale.delete(k);      // a push that came in during the read stays
@@ -914,7 +950,7 @@ async function renderDraw(force, changed, local) {
       // which would drop the focus the first draw put on a row.
       if (sig !== S.sig || (force && !skipNeeds)) { S.sig = sig; drawTask(); }
     } else if (r.view === "artefact") {
-      const t = await api("api/task/" + encodeURIComponent(r.task) + "?archived=1");
+      const t = await readTask(r.task);
       if (mine !== RENDERS) return;
       S.task = t; S.taskId = r.task; S.node = null;
       drawArtefact(r);

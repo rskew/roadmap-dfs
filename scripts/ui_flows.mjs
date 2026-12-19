@@ -2532,6 +2532,52 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     catch (e) { assert(false, "Work here next did not appear when the work read landed after the task drew"); }
     await ctx.close();
   },
+  // A link to a task starts the task's read before the click: when the pointer rests on its row, the click finds the answer
+  // already held and the task draws at once. The read is held for 400 ms, so a click that waits for it cannot draw sooner.
+  // A change made between the rest and the click shows: a push drops the held answer.
+  async nav_prefetch(b) {
+    const ctx = await b.newContext({ ...DESKTOP });
+    const page = await ctx.newPage();
+    PAGES.push(page);
+    let delay = 400, asked = 0;
+    await page.route(u => new URL(u).pathname === "/api/task/W9", r => { asked++; setTimeout(() => r.continue().catch(() => {}), delay); });
+    await page.goto(URL_ + "#/");
+    const row = "#view button.item[data-act=task][data-id=W9]";
+    await page.waitForSelector(row);
+    await page.waitForTimeout(500);
+    // The click is made in the page (a Playwright click rests the pointer first, which is the thing under test).
+    const clickToDrawn = () => page.evaluate(() => new Promise((resolve, reject) => {
+      const t0 = performance.now(); document.querySelector("#view button.item[data-act=task][data-id=W9]").click();
+      const tick = () => document.querySelector("#view .row") && !document.querySelector("#view .wait") ? resolve(Math.round(performance.now() - t0))
+        : performance.now() - t0 > 8000 ? reject(new Error("the task never drew")) : requestAnimationFrame(tick);
+      tick();
+    }));
+    await page.hover(row);
+    await page.waitForTimeout(700);      // past the held read
+    const fast = await clickToDrawn();
+    assert(asked === 1, "the click read the task again instead of taking the read begun on the pointer's rest: " + asked + " reads");
+    assert(fast < 200, "a link to a task, rested on first, took " + fast + " ms to draw: it waited for the read");
+    // A read held for more than 5 s is not used: after the rest and 6 s, the click waits for its own read, so the 400 ms hold shows.
+    await page.evaluate(() => { location.hash = "#/"; }); await page.waitForSelector(row);
+    await page.hover(row); await page.waitForTimeout(700); await page.mouse.move(5, 5); await page.waitForTimeout(5600);
+    asked = 0;
+    const slow = await clickToDrawn();
+    assert(slow >= 350, "a read held for 6 s was used: the link drew in " + slow + " ms, under the 400 ms the read takes");
+    // A change made after the rest: its push drops the answer held, so the click reads the task again and shows it.
+    // (The pointer is moved off the row first: a list redrawn under it would rest on the new row and read again by itself.)
+    await page.evaluate(() => { location.hash = "#/"; }); await page.waitForSelector(row);
+    delay = 0; asked = 0;
+    await page.hover(row); await page.waitForTimeout(500);
+    assert(asked === 1, "the rest did not start a read: " + asked);
+    await page.mouse.move(5, 5);
+    const file = path.join(DIR, ".dfs", "items", "W9.md");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^(### W9\.1 · ).*$/m, "$1Changed after the rest"));
+    await page.waitForTimeout(3500);      // the watcher announces it and the page hears
+    await page.evaluate(() => document.querySelector("#view button.item[data-act=task][data-id=W9]").click());
+    try { await page.waitForFunction(() => document.body.textContent.includes("Changed after the rest"), null, { timeout: 5000 }); }
+    catch (e) { assert(false, "a change made after the pointer rested on the row was hidden by the read held from before it"); }
+    await ctx.close();
+  },
   // A page whose first reads failed shows "Could not load", then draws once its stream connects, with no Retry.
   // The task route reads /api/task/<id> and /api/work (not /api/state). Two cases: every read fails, so the page holds no
   // number to ask `?since=` from; and only the work fails, which the task does not wait on: it draws from its own read.
