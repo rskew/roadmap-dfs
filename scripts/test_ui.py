@@ -278,6 +278,9 @@ class Flows(unittest.TestCase):
     def test_each_screen_keeps_its_scroll_on_back_and_reload(self):
         self.flow("scroll_memory")
 
+    def test_back_and_reload_to_a_deep_place_in_a_long_list_show_the_same_rows(self):
+        self.flow("scroll_deep")
+
     def test_nothing_on_the_task_list_stops_the_browsers_own_pull_to_refresh(self):
         self.flow("native_pull")
 

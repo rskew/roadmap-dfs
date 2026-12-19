@@ -445,6 +445,45 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // A long list of mostly finished tasks is laid out only near the screen, and a row never drawn is a guess in height (contain-intrinsic-size),
+  // so the place Back restores (a pixel offset measured when the rows were real) must still show the same rows after the page has been
+  // rebuilt, and after a reload.
+  async scroll_deep(b) {
+    const { page, errors } = await open(b, { viewport: { width: 360, height: 640 }, hasTouch: true });
+    const items = path.join(DIR, ".dfs", "items");
+    const src = { done: fs.readFileSync(path.join(items, "W2.md"), "utf8"), open: fs.readFileSync(path.join(items, "W9.md"), "utf8") };
+    for (let n = 100; n < 260; n++) {
+      const t = n % 5 === 0 ? "open" : "done", from = t === "done" ? "W2" : "W9";
+      fs.writeFileSync(path.join(items, `W${n}.md`), src[t].replace(new RegExp(`\\b${from}\\b`, "g"), `W${n}`));
+    }
+    await page.reload(); await page.waitForFunction(() => document.querySelectorAll("#view button.item[data-act=task]").length > 150, null, { timeout: 8000 });
+    const settle = () => page.waitForTimeout(500);
+    // the row at the top of the window: its id and how far its top is from the window's top
+    const top = () => page.evaluate(() => {
+      const h = document.querySelector("#bar")?.getBoundingClientRect().bottom || 0;
+      const row = [...document.querySelectorAll("#view button.item[data-act=task]")].find(e => e.getBoundingClientRect().bottom > h + 4);
+      return { id: row.dataset.id, off: Math.round(row.getBoundingClientRect().top - h), y: Math.round(scrollY) };
+    });
+    // read down the list, a screen at a time, so the rows passed are measured as a reader would
+    for (let i = 0; i < 40; i++) { await page.evaluate(() => window.scrollBy(0, innerHeight * .8)); await page.waitForTimeout(30); }
+    const target = await page.evaluate(() => { const a = [...document.querySelectorAll("#view button.item[data-act=task]")]; return a[Math.floor(a.length * .8)].dataset.id; });
+    await page.evaluate(id => document.querySelector(`#view button.item[data-id="${id}"]`).scrollIntoView({ block: "start" }), target);
+    await settle();
+    const before = await top();
+    // a push redraws the list under the reader: the rows are new (and guesses in height again), and the one at the top stays at the top
+    await page.evaluate(() => drawTasks(true)); await settle();
+    const pushed = await top();
+    same([pushed.id, pushed.off], [before.id, before.off], "a redraw of the list keeps the rows at the top");
+    await page.evaluate(id => document.querySelector(`#view button.item[data-id="${id}"]`).click(), before.id);
+    await page.waitForSelector(".row"); await settle();
+    await page.goBack(); await page.waitForSelector(".item"); await settle();
+    const back = await top();
+    same([back.id, back.off], [before.id, before.off], "Back to a deep place in the list shows the same rows");
+    await page.reload(); await page.waitForSelector(".item"); await settle();
+    const again = await top();
+    same([again.id, again.off], [before.id, before.off], "a reload shows the same rows");
+    same(errors, [], "no page errors");
+  },
   // The installed page gets the browser's own pull-to-refresh, so on the task list nothing of the page's may stop it: no
   // overscroll-behavior or touch-action on the page, the body or the bar, and no touch on the bar cancelled. (The drag stays
   // short of the page's own pull, which reloads from 72px: pull_bar.)

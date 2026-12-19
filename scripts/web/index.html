@@ -665,27 +665,53 @@ let NAVS = 0;
 /* Each screen's page scroll is kept for the tab's session (so Back to the list, and a reload, land
    where the reader was). Scrolls are not recorded while a screen is changing: the short page that
    is there until the new one draws would overwrite the saved offset with 0. */
-const SCROLL = { at: {}, ready: false, t: null };
-try { SCROLL.at = JSON.parse(sessionStorage.getItem("scroll") || "{}") || {}; } catch (e) {}
+const SCROLL = { at: {}, row: {}, ready: false, t: null };
+try { SCROLL.at = JSON.parse(sessionStorage.getItem("scroll") || "{}") || {}; SCROLL.row = JSON.parse(sessionStorage.getItem("scrollRow") || "{}") || {}; } catch (e) {}
+function saveScroll() { try { sessionStorage.setItem("scroll", JSON.stringify(SCROLL.at)); sessionStorage.setItem("scrollRow", JSON.stringify(SCROLL.row)); } catch (e) {} }
+/* The task list's place is also kept as the row at the top of the window and where its top was. A pixel offset only means the same rows
+   while the rows above are the height they were measured at, and a row skipped by `content-visibility` is a guess until it has been drawn,
+   which a rebuilt list (Back, a reload, a push) has not done for any row. So a deep place is put back by row, not by pixels. */
+function listRows() { return document.querySelectorAll("#view button.item[data-act=task]"); }
+function listAnchor() {
+  const rows = listRows();
+  let lo = 0, hi = rows.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (rows[mid].getBoundingClientRect().bottom > 1) hi = mid; else lo = mid + 1; }     // the first row not wholly above the window
+  return lo < rows.length ? { id: rows[lo].dataset.id, off: Math.round(rows[lo].getBoundingClientRect().top) } : null;
+}
+// Put the row back where it was. The rows above it are guesses until the browser has drawn the ones near the window, and that
+// changes their height a frame later, so it is set again on the next few frames.
+function holdRow(a, frames = 4) {
+  const row = a && document.querySelector(`#view button.item[data-act=task][data-id="${CSS.escape(a.id)}"]`);
+  if (!row) return false;
+  const d = row.getBoundingClientRect().top - a.off;
+  if (Math.abs(d) >= 1) window.scrollBy(0, d);
+  if (frames > 0) requestAnimationFrame(() => holdRow(a, frames - 1));
+  return true;
+}
 function scrollBack(where) {
   midLayout();
   window.scrollTo(0, SCROLL.at[where] ?? MID.top);       // a screen not seen yet starts with its first control at the top, not in the middle
+  if (where === "tasks:" && SCROLL.row[where]) holdRow(SCROLL.row[where]);
   SCROLL.ready = true;
 }
 function keepScroll(key, y) {
-  if (y == null) delete SCROLL.at[key]; else SCROLL.at[key] = Math.round(y);
+  if (y == null) { delete SCROLL.at[key]; delete SCROLL.row[key]; }
+  else {
+    SCROLL.at[key] = Math.round(y);
+    if (key === "tasks:" && listRows().length && y > 0) SCROLL.row[key] = listAnchor(); else delete SCROLL.row[key];
+  }
   clearTimeout(SCROLL.t);
-  SCROLL.t = setTimeout(() => { try { sessionStorage.setItem("scroll", JSON.stringify(SCROLL.at)); } catch (e) {} }, 150);
+  SCROLL.t = setTimeout(saveScroll, 150);
 }
 /* The pull from the bar (PULL) reloads the page, and the drag has already brought the list to its top. It leaves, in
    sessionStorage for the one reload, where the list was and whether Reorder was on (Reorder is only in memory), and
    the page that loads takes both back and deletes the key. */
 try {
   const kept = JSON.parse(sessionStorage.getItem("pullKeep") || "null"); sessionStorage.removeItem("pullKeep");
-  if (kept && route().view === "tasks") { S.reorder = !!kept.reorder; SCROLL.at["tasks:"] = Math.max(0, Math.round(+kept.y) || 0); }
+  if (kept && route().view === "tasks") { S.reorder = !!kept.reorder; SCROLL.at["tasks:"] = Math.max(0, Math.round(+kept.y) || 0); delete SCROLL.row["tasks:"]; }
 } catch (e) {}
 addEventListener("scroll", () => { if (SCROLL.ready && lastView) keepScroll(lastView, window.scrollY); }, { passive: true });
-addEventListener("pagehide", () => { try { sessionStorage.setItem("scroll", JSON.stringify(SCROLL.at)); } catch (e) {} });
+addEventListener("pagehide", saveScroll);
 
 /* ── scrolling with a controller: the control in the middle of the screen is the one selected ───────────────────────────
    A pad's stick reaches the page as the wheel or the page keys. While one of those scrolls a list of tasks, or a tree of
@@ -1405,8 +1431,10 @@ function drawTasks(push) {
   if (!S.reorder) html += `<div class="fab-gap"></div><button class="btn primary fab" data-act="newtask" aria-label="Add task">+</button>`;
   $("#view").className = "col" + (table ? " tbl" : "");
   const on = document.activeElement && document.activeElement.matches("#view button.item[data-act=task]") ? document.activeElement.dataset.id : null;
+  const place = scrollY > 0 && SCROLL.ready ? listAnchor() : null;      // the new rows are guesses in height again: the row at the top of the window stays there
   if (held) { while (held.nextSibling) held.nextSibling.remove(); held.insertAdjacentHTML("afterend", html); }
   else $("#view").innerHTML = html;
+  if (place) holdRow(place);
   findLeave(had);
   if (boxKey && (!document.activeElement || document.activeElement === document.body)) { const el = (boxKey.sel && $(boxKey.sel)) || document.querySelectorAll(FOCUSABLE)[boxKey.at]; if (el) el.focus({ preventScroll: true }); }
   const kept = on && $(`#view button.item[data-id="${CSS.escape(on)}"]`); if (kept) kept.focus({ preventScroll: true });   // the keys' place survives a redraw
