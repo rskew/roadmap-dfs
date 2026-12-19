@@ -124,6 +124,11 @@ pre.runlog .r-err { color: var(--attention); }
 
 /* the task list: ruled, with ids in a column */
 .item { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: 0 var(--s3); width: 100%; padding: var(--s4) 0; padding-left: calc(var(--ind, 0px) + var(--gx, 0px)); border-bottom: var(--rule) solid var(--line); }
+/* A long list is laid out only for the rows near the screen: the browser skips the layout of the rest and still holds them, so the keys, the
+   find box and the browser's own find reach every row. `auto` keeps a row's measured height once it has been on screen, and the size
+   before that is a guess near a card row (the table's rows are shorter). Not the reorder rows, whose positions the drag reads. */
+#view > .item:not(.reorder), #view > .arow > .item { content-visibility: auto; contain-intrinsic-size: auto 5.5rem; }
+#view.tbl > .item, #view.tbl > .arow > .item { contain-intrinsic-size: auto var(--hit); }
 .item.tint { margin: 0 -10px; width: calc(100% + 20px); --gx: 10px; padding-right: 10px; }
 /* an assumption leaves the row unfilled so the page (and its picture) shows through; the stripe is its cue */
 .item.assumes { box-shadow: inset var(--rule-status) 0 0 var(--assumption-fill); }
@@ -594,9 +599,9 @@ async function reach(path, body) {
 /* `READ_AT` is the oldest number the server said it held when it began a read (`X-Roadmap-Version`). The page connects
    for pushes after its first reads and asks for what came after it, so a change made while it was loading is told. */
 let READ_AT = Infinity;
-async function api(path, body) {
+async function api(path, body, quiet) {
   if (body !== undefined) WROTE++;
-  loading(1);
+  if (!quiet) loading(1);
   try {
     const r = await reach(path, body);
     const at = body === undefined ? parseInt(r.headers.get("X-Roadmap-Version"), 10) : NaN;
@@ -605,7 +610,7 @@ async function api(path, body) {
     try { j = await r.json(); } catch (e) { /* not JSON */ }
     if (!r.ok) throw new Error(j.error || ("error " + r.status));
     return j;
-  } finally { loading(-1); }
+  } finally { if (!quiet) loading(-1); }
 }
 let toastT;
 function toast(msg, err) {
@@ -660,27 +665,56 @@ let NAVS = 0;
 /* Each screen's page scroll is kept for the tab's session (so Back to the list, and a reload, land
    where the reader was). Scrolls are not recorded while a screen is changing: the short page that
    is there until the new one draws would overwrite the saved offset with 0. */
-const SCROLL = { at: {}, ready: false, t: null };
-try { SCROLL.at = JSON.parse(sessionStorage.getItem("scroll") || "{}") || {}; } catch (e) {}
+const SCROLL = { at: {}, row: {}, ready: false, t: null };
+try { SCROLL.at = JSON.parse(sessionStorage.getItem("scroll") || "{}") || {}; SCROLL.row = JSON.parse(sessionStorage.getItem("scrollRow") || "{}") || {}; } catch (e) {}
+function saveScroll() { try { sessionStorage.setItem("scroll", JSON.stringify(SCROLL.at)); sessionStorage.setItem("scrollRow", JSON.stringify(SCROLL.row)); } catch (e) {} }
+/* The task list's place is also kept as the row at the top of the window and where its top was. A pixel offset only means the same rows
+   while the rows above are the height they were measured at, and a row skipped by `content-visibility` is a guess until it has been drawn,
+   which a rebuilt list (Back, a reload, a push) has not done for any row. So a deep place is put back by row, not by pixels. */
+function listRows() { return document.querySelectorAll("#view button.item[data-act=task]"); }
+function listAnchor() {
+  const rows = listRows();
+  let lo = 0, hi = rows.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (rows[mid].getBoundingClientRect().bottom > 1) hi = mid; else lo = mid + 1; }     // the first row not wholly above the window
+  return lo < rows.length ? { id: rows[lo].dataset.id, off: Math.round(rows[lo].getBoundingClientRect().top) } : null;
+}
+// Put the row back where it was. The rows above it are guesses until the browser has drawn the ones near the window, and that
+// changes their height a frame later, so it is set again on the next few frames.
+let USERMOVE = 0;       // counts the reader's own scrolling input, so a hold in progress can tell it from the page's own moves
+for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(ev, () => { USERMOVE++; }, { passive: true, capture: true });
+function holdRow(a, frames = 4, seen = USERMOVE) {
+  if (seen !== USERMOVE) return false;      // the reader moved the page since the hold began: leave it where they put it
+  const row = a && document.querySelector(`#view button.item[data-act=task][data-id="${CSS.escape(a.id)}"]`);
+  if (!row) return false;
+  const d = row.getBoundingClientRect().top - a.off;
+  if (Math.abs(d) >= 1) window.scrollBy(0, d);
+  if (frames > 0) requestAnimationFrame(() => holdRow(a, frames - 1, seen));
+  return true;
+}
 function scrollBack(where) {
   midLayout();
   window.scrollTo(0, SCROLL.at[where] ?? MID.top);       // a screen not seen yet starts with its first control at the top, not in the middle
+  if (where === "tasks:" && SCROLL.row[where]) holdRow(SCROLL.row[where]);
   SCROLL.ready = true;
 }
 function keepScroll(key, y) {
-  if (y == null) delete SCROLL.at[key]; else SCROLL.at[key] = Math.round(y);
+  if (y == null) { delete SCROLL.at[key]; delete SCROLL.row[key]; }
+  else {
+    SCROLL.at[key] = Math.round(y);
+    if (key === "tasks:" && listRows().length && y > 0) SCROLL.row[key] = listAnchor(); else delete SCROLL.row[key];
+  }
   clearTimeout(SCROLL.t);
-  SCROLL.t = setTimeout(() => { try { sessionStorage.setItem("scroll", JSON.stringify(SCROLL.at)); } catch (e) {} }, 150);
+  SCROLL.t = setTimeout(saveScroll, 150);
 }
 /* The pull from the bar (PULL) reloads the page, and the drag has already brought the list to its top. It leaves, in
    sessionStorage for the one reload, where the list was and whether Reorder was on (Reorder is only in memory), and
    the page that loads takes both back and deletes the key. */
 try {
   const kept = JSON.parse(sessionStorage.getItem("pullKeep") || "null"); sessionStorage.removeItem("pullKeep");
-  if (kept && route().view === "tasks") { S.reorder = !!kept.reorder; SCROLL.at["tasks:"] = Math.max(0, Math.round(+kept.y) || 0); }
+  if (kept && route().view === "tasks") { S.reorder = !!kept.reorder; SCROLL.at["tasks:"] = Math.max(0, Math.round(+kept.y) || 0); delete SCROLL.row["tasks:"]; }
 } catch (e) {}
 addEventListener("scroll", () => { if (SCROLL.ready && lastView) keepScroll(lastView, window.scrollY); }, { passive: true });
-addEventListener("pagehide", () => { try { sessionStorage.setItem("scroll", JSON.stringify(SCROLL.at)); } catch (e) {} });
+addEventListener("pagehide", saveScroll);
 
 /* ── scrolling with a controller: the control in the middle of the screen is the one selected ───────────────────────────
    A pad's stick reaches the page as the wheel or the page keys. While one of those scrolls a list of tasks, or a tree of
@@ -750,6 +784,42 @@ let lastView = "";
 let RENDERS = 0;
 let PUSHES = 0;      // counts the pushes heard
 const stale = new Map();      // task id (or "*": any) -> the push that changed it, until a read of it has been kept
+/* A link to a task waits for the task's read, so the read starts before the click: when the pointer rests on a link or row
+   that opens a task (a short pause, so a pointer or the arrow keys passing over rows start nothing), a key focuses it, or a
+   finger or button goes down on it, `prefetchTask` asks the server for the task and keeps the one answer. The render that
+   follows takes it with `readTask`. The copy is used only if no write of this page and no push has come since it was asked
+   for, and within `PRE_LIFE`, so it never hides a change: a change made elsewhere lands as a push and draws over it. */
+const PRE_LIFE = 5000, PRE_WAIT = 60;
+let PRE = null, preT = 0;
+const taskUrl = id => "api/task/" + encodeURIComponent(id) + "?archived=1";
+function prefetchTask(id) {
+  if (!id) return;
+  const r = route();
+  if (r.view === "task" && r.task === id) return;      // already open: a move inside it reads nothing
+  if (PRE && PRE.id === id && PRE.wrote === WROTE && PRE.pushes === PUSHES && Date.now() - PRE.at < PRE_LIFE) return;
+  const p = api(taskUrl(id), undefined, true);
+  const mine = PRE = { id, p, wrote: WROTE, pushes: PUSHES, at: Date.now() };
+  p.catch(() => { if (PRE === mine) PRE = null; });
+}
+function readTask(id) {
+  const x = PRE; PRE = null;
+  if (!x || x.id !== id || x.wrote !== WROTE || x.pushes !== PUSHES || Date.now() - x.at >= PRE_LIFE) return api(taskUrl(id));
+  loading(1);      // the wait for a read already begun shows as any other
+  return x.p.catch(() => api(taskUrl(id))).finally(() => loading(-1));
+}
+function linkedTask(el) {
+  const b = el && el.closest && el.closest("button[data-act=task][data-id], a[href^='#/t/'], a[href^='#/a/']");
+  if (!b) return null;
+  return b.dataset.id || route(b.getAttribute("href")).task || null;
+}
+function intent(e, now) {
+  const id = linkedTask(e.target);
+  clearTimeout(preT);
+  if (id) { if (now) prefetchTask(id); else preT = setTimeout(() => prefetchTask(id), PRE_WAIT); }
+}
+document.addEventListener("pointerover", e => { if (e.pointerType === "mouse") intent(e, false); });
+document.addEventListener("focusin", e => intent(e, false));
+document.addEventListener("pointerdown", e => intent(e, true), true);
 /* A draw replaces the controls: for a keyboard user in the pinned Work box, who goes there in the middle of a work, put focus back on the same
    control (by id, or its action and target, else its place among the focusable controls) when the draw left it on the page. */
 const FOCUSABLE = "button, a[href], summary, textarea, input:not([type=hidden]), select, [tabindex]:not([tabindex='-1'])";
@@ -830,6 +900,8 @@ async function render(force, changed, local) {
   } else if (MID.picked && lost) midSelect();      // the selected control was drawn over: the middle's is selected again
   if (mine === RENDERS) focusRow();      // a newer render draws over this one, and gives the focus back after it
 }
+// What the task screen draws from, as one string: a redraw is made only when it changes.
+const taskSig = (t, r) => JSON.stringify(t) + "|" + r.node + "|" + JSON.stringify([...(S.folded[r.task] || [])]) + "|" + (S.work && S.work.pinned) + "|" + workHere(r.task) + "|" + JSON.stringify(workOf(r.task)) + "|" + JSON.stringify([(S.work && S.work.task_models || {})[r.task], S.work && S.work.models, S.modelOther]);
 async function renderDraw(force, changed, local) {
   // A render is a fetch and then a draw, and a newer one can start before an older one
   // lands: an older list render finishing after the tap on a task drew the list over it.
@@ -844,7 +916,7 @@ async function renderDraw(force, changed, local) {
   try {
     if (r.view === "task") {
       if (S.taskId !== r.task) { S.task = null; S.taskId = r.task; }
-      let t; const at = WROTE, seen = PUSHES;
+      let t, drew = false; const at = WROTE, seen = PUSHES;
       // A push that names the tasks it changed, and not this one, leaves the task as it is: only the work is read again.
       // A change stays unread (`stale`) until a read of the task has landed and been kept, so a render that is replaced or
       // fails before that does not make the next push trust the old copy.
@@ -854,21 +926,36 @@ async function renderDraw(force, changed, local) {
       const same = (changed || local) && held;
       if (local && held && S.work) { t = S.task; skipNeeds = true; }
       else {
-        [t, S.work] = await Promise.all([same ? S.task : api("api/task/" + encodeURIComponent(r.task) + "?archived=1"), api("api/work").then(workSeen)]);
-        S.workAt = at;
+        // The work read only decorates the task (the "Work here next" button, the models, the running mark), so the task
+        // draws when its own read lands, with the work the page holds (none yet on a first load). The work read then
+        // lands and redraws the task only if something it draws from the work changed.
+        api("api/work").then(workSeen).then(w => {
+          if (mine !== RENDERS) return;      // a newer render reads its own
+          S.work = w; S.workAt = at;
+          if (!drew) return;      // the task has not drawn yet: its draw reads this
+          drawBar(r);      // the bar's Chat buttons and Chats tab depend on `S.work.enabled`, which the task's own draw did not have
+          const late = taskSig(S.task, r);
+          if (late !== S.sig) { S.sig = late; drawTask(); focusRow(); }
+        }).catch(() => { /* the work is decoration here: a failed read leaves the task as drawn */ });
+        // The task's own read takes the server's time, which a link cannot control, so a link to a task shows its header at
+        // once from what the page holds (the goal, why and status, from the list or from a copy of the task read before), and
+        // the whole task draws over it when the read lands. `S.sig` stays empty, so that draw is made, folding and `unfoldTo`
+        // included. A failed read replaces this with its error (`.wait`), as it does the plain "Loading…".
+        if (arrived) { const it = headOf(r.task); if (it) { drawTaskHead(it); chrome(r); } }
+        t = await (same ? S.task : readTask(r.task));
       }
       if (mine !== RENDERS) return;
       if (!same) for (const k of [r.task, "*"]) if (stale.get(k) <= seen) stale.delete(k);      // a push that came in during the read stays
       S.node = r.node;
       foldByDefault(t, r.node);
       if (arrived) unfoldTo(t, r.node);      // coming to a node by a link: the way to it is open
-      const sig = JSON.stringify(t) + "|" + r.node + "|" + JSON.stringify([...(S.folded[r.task] || [])]) + "|" + (S.work && S.work.pinned) + "|" + workHere(r.task) + "|" + JSON.stringify(workOf(r.task)) + "|" + JSON.stringify([(S.work && S.work.task_models || {})[r.task], S.work && S.work.models, S.modelOther]);
-      S.task = t;
+      const sig = taskSig(t, r);
+      S.task = t; drew = true;
       // A move inside the open task that changes nothing drawn (two keys pressed before the first draw) does not redraw the rows,
       // which would drop the focus the first draw put on a row.
       if (sig !== S.sig || (force && !skipNeeds)) { S.sig = sig; drawTask(); }
     } else if (r.view === "artefact") {
-      const t = await api("api/task/" + encodeURIComponent(r.task) + "?archived=1");
+      const t = await readTask(r.task);
       if (mine !== RENDERS) return;
       S.task = t; S.taskId = r.task; S.node = null;
       drawArtefact(r);
@@ -877,10 +964,20 @@ async function renderDraw(force, changed, local) {
       await drawRun(r, mine);
     } else if (r.view === "chats") {
       // A server started with --no-work answers api/chats with 403 "chat is off": say so, and not leave the last screen up.
-      const [list, state] = await Promise.all([api("api/chats").catch(e => /^chat is off/.test(e.message) ? { off: e.message } : Promise.reject(e)), api("api/state")]);
+      // The state only supplies each task's goal beside its chat, so the list draws from api/chats and the state the page
+      // holds (none yet on a first load); the goals fill in when the state lands, if they differ from what was drawn.
+      const sa = WROTE;
+      const goals = () => JSON.stringify(((S.state || {}).items || []).map(i => [i.id, i.goal]));
+      let drewGoals = null;
+      api("api/state").then(state => {
+        if (mine !== RENDERS) return;
+        S.state = state; S.stateAt = sa; syncColour(state);
+        if (drewGoals !== null && goals() !== drewGoals) { drewGoals = goals(); drawChats(); }
+      }).catch(() => { /* the goals are decoration here */ });
+      const list = await api("api/chats").catch(e => /^chat is off/.test(e.message) ? { off: e.message } : Promise.reject(e));
       if (mine !== RENDERS) return;
-      S.chats = list.off ? null : list.chats; S.state = state; syncColour(state); S.node = null;
-      if (list.off) drawChatsOff(list.off); else drawChats();
+      S.chats = list.off ? null : list.chats; S.node = null;
+      if (list.off) drawChatsOff(list.off); else { drewGoals = goals(); drawChats(); }
     } else {
       // Back to the list draws it at once from the state the page already holds (a task screen keeps it current,
       // and a push renders again), since reading it again takes most of a second on a roadmap of many tasks.
@@ -963,6 +1060,7 @@ function chrome(r) {
   $("#back").hidden = r.view === "tasks" || r.view === "chats";
   const t = $("#title");
   if (r.view === "task" && S.task) t.innerHTML = `${esc(S.task.id)}<small>${esc(S.task.status)}${S.task.accepted ? ", accepted" : ""}</small>`;
+  else if (r.view === "task" && headOf(r.task)) t.innerHTML = `${esc(r.task)}<small>${esc(headOf(r.task).status)}</small>`;      // before the task's read lands
   else if (r.view === "artefact") { const a = artefactOf(r); t.innerHTML = `${esc(a ? a.title : r.name)}<small>${esc(r.task)}, artefact${a && a.made ? ", made " + esc(new Date(a.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })) : ""}</small>`; }
   else if (r.view === "run") t.innerHTML = `${esc(RUNLOG.info ? RUNLOG.info.progress : "Run")}<small>${esc(r.task)}, run log</small>`;
   else if (r.view === "chats") t.innerHTML = `Chats<small>${S.chats ? S.chats.filter(c => !c.ended).length + " going, any of them yours to pick up" : "off"}</small>`;
@@ -1240,7 +1338,7 @@ function drawChatsOff(why) {
     + `<div class="actions top-actions"><button class="btn" data-act="all">Back to the tasks</button></div>`;
 }
 function drawChats() {
-  const goal = scope => scope === "project" ? "The project as a whole" : ((S.state.items.find(i => i.id === chatTask(scope)) || {}).goal || "");
+  const goal = scope => scope === "project" ? "The project as a whole" : (((S.state || {}).items || []).find(i => i.id === chatTask(scope)) || {}).goal || "";
   const who = { you: "You", agent: "Agent", error: "Not answered", note: "Note" };
   // A link cannot sit inside the row's button, so the id is drawn in a link laid over the button's id column (`.chatitem`) and the
   // button's own id cell is left empty; the project chat is about no item and has no link.
@@ -1379,8 +1477,10 @@ function drawTasks(push) {
   if (!S.reorder) html += `<div class="fab-gap"></div><button class="btn primary fab" data-act="newtask" aria-label="Add task">+</button>`;
   $("#view").className = "col" + (table ? " tbl" : "");
   const on = document.activeElement && document.activeElement.matches("#view button.item[data-act=task]") ? document.activeElement.dataset.id : null;
+  const place = scrollY > 0 && SCROLL.ready ? listAnchor() : null;      // the new rows are guesses in height again: the row at the top of the window stays there
   if (held) { while (held.nextSibling) held.nextSibling.remove(); held.insertAdjacentHTML("afterend", html); }
   else $("#view").innerHTML = html;
+  if (place) holdRow(place);
   findLeave(had);
   if (boxKey && (!document.activeElement || document.activeElement === document.body)) { const el = (boxKey.sel && $(boxKey.sel)) || document.querySelectorAll(FOCUSABLE)[boxKey.at]; if (el) el.focus({ preventScroll: true }); }
   const kept = on && $(`#view button.item[data-id="${CSS.escape(on)}"]`); if (kept) kept.focus({ preventScroll: true });   // the keys' place survives a redraw
@@ -1581,6 +1681,16 @@ function taskModels(t) {
   const w = S.work;
   if (!w || !w.enabled || t.status === "done" || !(w.model_choices || []).length) return "";
   return `<details class="taskmodels"${(w.task_models || {})[t.id] || (S.modelOther || {})[t.id + ":plan"] || (S.modelOther || {})[t.id + ":implement"] ? " open" : ""}><summary>Models for ${esc(t.id)}</summary>${modelFields(w, t.id)}<p class="hint">Plan: the first session, the critic and the review. Implement: the rest. A task's choice replaces the instance default for its chains.</p></details>`;
+}
+/* A task being opened is drawn from what the page holds, its row in the state or a copy of the task read before: goal, why
+   and status. It has no `.row`, and its `.wait` line is the loading mark (and where a failed read says why), so nothing that
+   waits for the task's own rows takes it for the task. */
+const headOf = id => ((S.state || {}).items || []).find(i => i.id === id) || (S.task && S.task.id === id ? S.task : null);
+function drawTaskHead(it) {
+  const had = findEnter();
+  $("#view").className = "";
+  $("#view").innerHTML = `<div class="head"><h2>${inline(it.goal)}</h2><p class="muted">${esc(it.why)}.</p></div><p class="wait">Loading…</p>`;
+  findLeave(had);
 }
 function drawTask() {
   const had = findEnter();

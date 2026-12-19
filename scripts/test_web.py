@@ -129,6 +129,14 @@ class Web(unittest.TestCase):
         self.assertTrue(dfs_web.accepts_gzip("*"))
         self.assertFalse(dfs_web.accepts_gzip("br, *;q=0"))
 
+    def settle(self):
+        """Wait out the rebuild a read started behind itself."""
+        for _ in range(400):
+            if not dfs_web._FULL["bg"] and not dfs_web._FULL_LOCK.locked():
+                return
+            time.sleep(0.025)
+        self.fail("the rebuild behind a read never finished")
+
     def test_the_list_and_the_work_share_one_state_build_until_a_file_changes(self):
         real = dfs_web.dfs_state.full
         with mock.patch.object(dfs_web.dfs_state, "full", side_effect=real) as built:
@@ -136,36 +144,232 @@ class Web(unittest.TestCase):
             self.call("GET", "/api/work")
             self.call("GET", "/api/state")
             self.assertEqual(built.call_count, 1)                       # a render's two reads cost one build
-            path = self.root / ".dfs" / "items" / "W1.md"
-            path.write_text(path.read_text().replace("Bound the limiter", "Bound the table"))
-            os.utime(path, ns=(1, 2 * 10**18))                           # a write the cache must see at once
-            _, state, _ = self.call("GET", "/api/state")
-            self.assertEqual(built.call_count, 2)
-            self.assertEqual(state["items"][0]["goal"], "Bound the table")
-            with mock.patch.object(dfs_web, "FULL_TTL", 0.0):             # what the files do not show ages out
-                self.call("GET", "/api/state")
-            self.assertEqual(built.call_count, 3)
+            with mock.patch.object(dfs_web, "FULL_LOOK", 0.0):
+                self.call("GET", "/api/state")                           # a look at unchanged files rebuilds nothing
+                self.settle()
+                self.assertEqual(built.call_count, 1)
+                path = self.root / ".dfs" / "items" / "W1.md"
+                path.write_text(path.read_text().replace("Bound the limiter", "Bound the table"))
+                os.utime(path, ns=(1, 2 * 10**18))
+                self.call("GET", "/api/state")                           # starts the rebuild behind it
+                self.settle()
+                self.assertEqual(built.call_count, 2)
+                self.assertEqual(self.call("GET", "/api/state")[1]["items"][0]["goal"], "Bound the table")
+                with mock.patch.object(dfs_web, "FULL_TTL", 0.0):         # what the files do not show ages out
+                    self.call("GET", "/api/state")
+                    self.settle()
+                self.assertEqual(built.call_count, 3)
+
+    def test_a_read_does_not_wait_for_a_rebuild_and_the_watcher_builds_before_it_tells(self):
+        """W248: the list and the work are answered from the last build while a newer one is made, so a link
+        followed in the page never waits on the whole-state build; `watch` builds first and then notifies."""
+        self.call("GET", "/api/state")
+        path = self.root / ".dfs" / "items" / "W1.md"
+        path.write_text(path.read_text().replace("Bound the limiter", "Bound the table"))
+        os.utime(path, ns=(1, 2 * 10**18))
+        started, release = threading.Event(), threading.Event()
+        real = dfs_web.dfs_state.full
+
+        def slow():
+            started.set()
+            release.wait(10)
+            return real()
+        try:
+            with mock.patch.object(dfs_web.dfs_state, "full", side_effect=slow), mock.patch.object(dfs_web, "FULL_LOOK", 0.0):
+                t0 = time.monotonic()
+                _, old, _ = self.call("GET", "/api/state")
+                self.assertLess(time.monotonic() - t0, 2.0, "the read waited for the build")
+                self.assertEqual(old["items"][0]["goal"], "Bound the limiter", "answered from the held build")
+                self.assertTrue(started.wait(5), "the rebuild began behind the read")
+                release.set()
+                self.settle()
+                self.assertEqual(self.call("GET", "/api/state")[1]["items"][0]["goal"], "Bound the table")
+        finally:
+            release.set()
+        # The watcher: it sees the signature move, builds, and only then tells the pages.
+        path.write_text(path.read_text().replace("Bound the table", "Bound the chair"))
+        os.utime(path, ns=(1, 3 * 10**18))
+        order = []
+        with mock.patch.object(dfs_web.HUB, "notify", side_effect=lambda tasks=None: order.append(("notify", tasks))), \
+                mock.patch.object(dfs_web.dfs_state, "full", side_effect=lambda: order.append(("build",)) or real()):
+            stop = threading.Event()
+            threading.Thread(target=dfs_web.watch, args=(stop, 0.05), daemon=True).start()
+            dfs_web._FULL.update(at=time.monotonic())       # the build is young; the signature alone must move it
+            path.write_text(path.read_text().replace("Bound the chair", "Bound the lamp"))
+            os.utime(path, ns=(1, 4 * 10**18))
+            for _ in range(200):
+                if any(o[0] == "notify" for o in order):
+                    break
+                time.sleep(0.025)
+            stop.set()
+        kinds = [o[0] for o in order]
+        self.assertIn("notify", kinds)
+        self.assertLess(kinds.index("build"), kinds.index("notify"), "the build is made before the pages are told")
+        self.assertEqual(dfs_web.full_cached()["items"][0]["goal"], "Bound the lamp")
 
     def test_a_git_only_change_shows_after_the_ttl_and_every_page_action_shows_at_once(self):
         """The shared build may be up to `FULL_TTL` old for what the files do not show. Committing
         the task file moves only git (`uncommitted`), so it lags; a page action writes a task file, so
-        the signature moves and the next read rebuilds."""
+        the next read waits for a fresh build and sees it."""
         def row():
             return self.call("GET", "/api/state")[1]["items"][0]
         path = self.root / ".dfs" / "items" / "W1.md"
         path.write_text(path.read_text().replace("Bound the limiter", "Bound the table"))
         os.utime(path, ns=(1, 2 * 10**18))
+        dfs_web._FULL.update(sig=None)
         self.assertTrue(row()["uncommitted"], "an edit not yet committed")
         subprocess.run("git add -A && git -c user.name=t -c user.email=t@t commit -qm y",
                        shell=True, cwd=self.root, check=True)
         dfs_web.dfs_tree._uncommitted_seen.clear()                    # tree.py keeps git's answer 5 s of its own
-        with mock.patch.object(dfs_web, "FULL_TTL", 3600.0):              # inside the ttl, however slow the machine
+        with mock.patch.object(dfs_web, "FULL_TTL", 3600.0), mock.patch.object(dfs_web, "FULL_LOOK", 0.0):      # inside the ttl, however slow the machine
             self.assertTrue(row()["uncommitted"], "git moved, no watched file did: the build is reused")
-        with mock.patch.object(dfs_web, "FULL_TTL", 0.0):
+            self.settle()
+            self.assertTrue(row()["uncommitted"])
+        with mock.patch.object(dfs_web, "FULL_TTL", 0.0), mock.patch.object(dfs_web, "FULL_LOOK", 0.0):
+            row()                                                     # still the held build, and starts a fresh one
+            self.settle()
             self.assertFalse(row()["uncommitted"], "after the ttl the build is fresh")
         self.assertFalse(row()["draft"])
         self.assertEqual(self.call("POST", "/api/draft", dict(task="W1", draft=True))[0], 200)
         self.assertTrue(row()["draft"], "a page action is seen by the very next read, inside the ttl")
+
+    def test_a_change_from_outside_is_pushed_after_it_is_built_even_when_a_read_began_the_build(self):
+        """W248.7: a read made just after an edit from outside (the terminal, a work session) is answered from
+        the old build; that is accepted. What must hold is that the page is then told, and that what it reads
+        on being told is the new state, also when the read itself started the rebuild and `watch` finds
+        nothing left to build."""
+        self.call("GET", "/api/state")
+        path = self.root / ".dfs" / "items" / "W1.md"
+        told, stop = threading.Event(), threading.Event()
+        seen = []
+
+        def notify(tasks=None):
+            seen.append(self.call("GET", "/api/state")[1]["items"][0]["goal"])     # what a page reads when it is told
+            told.set()
+        try:
+            with mock.patch.object(dfs_web.HUB, "notify", side_effect=notify), mock.patch.object(dfs_web, "FULL_LOOK", 0.0):
+                threading.Thread(target=dfs_web.watch, args=(stop, 0.3), daemon=True).start()
+                time.sleep(0.1)
+                path.write_text(path.read_text().replace("Bound the limiter", "Bound the table"))
+                os.utime(path, ns=(1, 2 * 10**18))
+                self.assertEqual(self.call("GET", "/api/state")[1]["items"][0]["goal"], "Bound the limiter",
+                                 "a read before the watcher fires is answered from the old build")
+                self.settle()                                  # that read's own rebuild is done before `watch` looks
+                self.assertEqual(dfs_web.full_cached()["items"][0]["goal"], "Bound the table")
+                self.assertTrue(told.wait(5), "the page was never told of the change")
+        finally:
+            stop.set()
+        self.assertEqual(seen[0], "Bound the table", "on being told, the page reads the new state")
+
+    def test_a_page_write_leaves_no_stale_list_and_a_chat_write_has_nothing_to_leave_stale(self):
+        """W248.7: every write the page makes except a chat's empties the held build, so the next read waits
+        for a fresh one. A chat's does not, and the state it leaves is the same as a fresh build's."""
+        def list_now():
+            return [(i["id"], i["goal"], i["status"], i["needs_you"]) for i in self.call("GET", "/api/state")[1]["items"]]
+        self.call("GET", "/api/state")
+        self.assertEqual(self.call("POST", "/api/new", dict(name="W2", goal="Count the lamps"))[0], 200)
+        self.assertIn("W2", [i[0] for i in list_now()], "a task made from the page is in the very next read")
+        order_before = [i[0] for i in list_now()]
+        self.assertEqual(self.call("POST", "/api/order", dict(item="W2", move="down"))[0], 200)
+        self.assertNotEqual([i[0] for i in list_now()], order_before, "a move made from the page is in the very next read")
+        saved = dfs_web.CHAT["chats"]
+        dfs_web.CHAT["chats"] = None
+        try:
+            held_before = (list_now(), self.call("GET", "/api/work")[1]["live"])
+            gen = dfs_web._FULL["gen"]
+            for name, body in (("new", dict(task="W1")), ("title", dict(scope="W1_2", title="the second"))):
+                self.assertEqual(self.call("POST", "/api/chat/" + name, body)[0], 200, name)
+            self.assertEqual(dfs_web._FULL["gen"], gen, "a chat write does not throw the held build away")
+            dfs_web.refresh_full(force=True)
+            self.assertEqual((list_now(), self.call("GET", "/api/work")[1]["live"]), held_before,
+                             "a fresh build shows nothing the held one lacked")
+        finally:
+            dfs_web.CHAT["chats"] = saved
+
+    def test_the_artefact_names_in_prose_are_those_the_one_regex_finds_and_the_archive_is_parsed_once(self):
+        """W248.10: `art_names` looks only at the words with a file extension, and a task page reads an archive once
+        for all its nodes. Both are for speed, so each must give what the plain way does."""
+        prose = ("see .hidden.html and foo_bar.png, a.b-c.html x.y.htmlx q-.svg ok.md. 9.json, a.html_x b.html é.png.é "
+                 "a.html.png-x.md -.md .md a-.md\nUPPER.PNG (a.csv) [l](.dfs/artefacts/w.pdf)")
+        plain = re.findall(dfs_web.ART_NAMED, prose, re.I)
+        self.assertEqual(dfs_web.art_names(prose), plain)
+        self.assertIn("w.pdf", plain)
+        self.assertNotIn("x.y.htmlx", plain)
+        for text in ("", "no names here", "x.html", "a.html.png"):
+            self.assertEqual(dfs_web.art_names(text), re.findall(dfs_web.ART_NAMED, text, re.I), text)
+        arc = "**W1.1 Approach**: shelved words\n\n**W1.1 Evidence**:\n- one\n  wrapped\n- two\n"
+        first = dfs_web.dfs_tui.archived_fields(arc, "W1.1")
+        self.assertEqual(first["Approach"], "shelved words")
+        self.assertEqual(first["Evidence"], ["one wrapped", "two"])
+        first["Evidence"].append("scribble")                        # a caller's edit is not kept for the next
+        self.assertEqual(dfs_web.dfs_tui.archived_fields(arc, "W1.1")["Evidence"], ["one wrapped", "two"])
+        self.assertEqual(dfs_web.dfs_tui.archived_fields(arc, "W9"), {})
+        with mock.patch.object(dfs_web.dfs_tree, "archived_fields", wraps=dfs_web.dfs_tree.archived_fields) as parsed:
+            other = arc + "**W1.2 Approach**: more\n"
+            for _ in range(5):
+                dfs_web.dfs_tui.archived_fields(other, "W1.2")
+            self.assertEqual(parsed.call_count, 1, "five nodes of one archive, one parse")
+
+    def test_a_cold_task_read_asks_git_once_for_its_commits_and_once_for_its_artefacts(self):
+        """W248.13: the first read of a task started one git process per commit and per artefact (60 to 80 of
+        them, most of the time of a big task). The batch must give what the single ask gives, in one process."""
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo,
+                                            capture_output=True, text=True, check=True).stdout.strip()
+            git("init", "-q")
+            shas, arts = [], []
+            for i in range(6):
+                (repo / ("f%d.py" % i)).write_text("x")
+                (repo / "a").mkdir(exist_ok=True)
+                (repo / "a" / ("%d.html" % i)).write_text("<title>t</title>")
+                git("add", "-A")
+                git("commit", "-qm", "W1.%d: step" % i, "--date", "@%d" % (1700000000 + i * 100))
+                shas.append(git("rev-parse", "HEAD"))
+                arts.append(repo / "a" / ("%d.html" % i))
+            tui, real = dfs_web.dfs_tui, subprocess.run
+            with mock.patch.object(tui, "ROOT", repo), mock.patch.object(tui, "_COMMIT_PATHS", {}):
+                with mock.patch.object(tui.subprocess, "run", wraps=real) as ran:
+                    tui.prime_commit_paths(shas + [shas[0], shas[1][:12]])
+                    self.assertEqual(ran.call_count, 1, "six commits, one git process")
+                    got = [tui.commit_paths(s) for s in shas] + [tui.commit_paths(shas[1][:12])]
+                    self.assertEqual(ran.call_count, 1, "and none more to read them")
+                self.assertEqual(got[2], ["a/2.html", "f2.py"])
+                single = {}
+                for s in shas:
+                    tui._COMMIT_PATHS.clear()
+                    single[s] = tui.commit_paths(s)
+                self.assertEqual(got[:6], [single[s] for s in shas])
+                with mock.patch.object(tui.subprocess, "run", wraps=real) as ran:
+                    tui._COMMIT_PATHS.clear()
+                    tui.prime_commit_paths(shas[:3] + ["0" * 40])
+                    self.assertEqual(ran.call_count, 1)
+                    self.assertEqual(tui._COMMIT_PATHS, {}, "one sha git cannot show keeps nothing: each is asked alone")
+            with mock.patch.object(dfs_web, "_made_cache", {}):
+                with mock.patch.object(dfs_web.subprocess, "run", wraps=real) as ran:
+                    dfs_web.prime_made(arts)
+                    self.assertEqual(ran.call_count, 1, "six artefacts, one git log")
+                    batch = [dfs_web.made_at(p) for p in arts]
+                    self.assertEqual(ran.call_count, 1, "and none more to read them")
+                dfs_web._made_cache.clear()
+                self.assertEqual(batch, [dfs_web.made_at(p) for p in arts])
+                self.assertEqual(batch, [1700000000 + i * 100 for i in range(6)])
+                dfs_web._made_cache.clear()
+                with mock.patch.object(dfs_web.subprocess, "run", wraps=real) as ran:
+                    dfs_web.prime_made(arts[:2])
+                    self.assertEqual(ran.call_count, 0, "a few artefacts are cheaper alone")
+                # A name with non-ASCII letters, which git quotes by default, is matched by the batch too.
+                (repo / "n").mkdir()
+                odd = [repo / "n" / ("é%d.html" % i) for i in range(6)]
+                for p in odd:
+                    p.write_text("<title>t</title>")
+                git("add", "-A")
+                git("commit", "-qm", "W1.9: odd names", "--date", "@1700009000")
+                dfs_web._made_cache.clear()
+                with mock.patch.object(dfs_web.subprocess, "run", wraps=real) as ran:
+                    dfs_web.prime_made(odd)
+                    self.assertEqual([dfs_web.made_at(p) for p in odd], [1700009000] * 6)
+                    self.assertEqual(ran.call_count, 1, "six non-ASCII names, one git log and none more")
 
     def test_it_listens_on_this_machine_only_unless_told_otherwise(self):
         old = os.environ.pop("DFS_WEB_HOST", None)
@@ -462,6 +666,53 @@ class Web(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("W1.7", json.dumps(data))
         self.assertIn(str(mine), [p for p, _ in dfs_web.roadmap_signature() if p == str(mine)])
+
+    def test_a_task_is_answered_from_the_last_read_until_a_file_it_came_from_changes(self):
+        """W248: a link to a task waited on a rebuild of its page data (0.1 to 0.4 s for a large task)
+        every time. It is kept by the stamps of the task's files and the artefact directories; the
+        chains are read afresh; a file written within the clock tick of the build is never trusted."""
+        item = self.root / ".dfs" / "items" / "W1.md"
+        log = self.root / ".dfs" / "items" / "W1.log.md"
+        old = time.time_ns() - 10**10
+        for p in (item, log, self.root / ".dfs" / "artefacts"):
+            if p.exists():
+                os.utime(p, ns=(old, old))
+        real = dfs_tree.load
+        with mock.patch.object(dfs_web.dfs_tree, "load", side_effect=real) as built:
+            first = self.call("GET", "/api/task/W1?archived=1")[1]        # as the page asks
+            self.call("GET", "/api/task/W1?archived=1")
+            self.assertEqual(built.call_count, 1)                       # the second read built nothing
+            with mock.patch.object(dfs_web, "runs_for", return_value=["a chain"]):
+                self.assertEqual(self.call("GET", "/api/task/W1")[1]["runs"], ["a chain"])
+            self.assertEqual(built.call_count, 1)                       # and the chains were read afresh
+            item.write_text(item.read_text().replace("Check under churn", "Check under load"))
+            os.utime(item, ns=(old, old))                               # the same mtime: the size shows it
+            self.assertEqual(item.stat().st_mtime_ns, old)
+            third = self.call("GET", "/api/task/W1")[1]
+            self.assertEqual(built.call_count, 2)
+            self.assertNotEqual(first["rows"], third["rows"])
+            self.assertIn("Check under load", json.dumps(third))
+            self.call("GET", "/api/task/W1")
+            self.assertEqual(built.call_count, 2)
+            with open(log, "a") as fh:                                   # a log entry is a write to the task too
+                fh.write("\n- 2026-09-25T09:10:00Z · note · W1.3\n  A word.\n")
+            os.utime(log, ns=(old, old))
+            self.call("GET", "/api/task/W1")
+            self.assertEqual(built.call_count, 3)
+            with mock.patch.object(dfs_web, "TASK_CACHE_TTL", 0.0):      # what the stamps do not show ages out
+                self.call("GET", "/api/task/W1")
+            self.assertEqual(built.call_count, 4)
+
+    def test_a_task_written_just_now_is_never_kept(self):
+        """A write in the same clock tick as the last keeps the mtime, and may keep the size: a file as
+        young as the tick is read again on every request."""
+        item = self.root / ".dfs" / "items" / "W1.md"
+        item.write_text(item.read_text())                               # as new as it can be
+        real = dfs_tree.load
+        with mock.patch.object(dfs_web.dfs_tree, "load", side_effect=real) as built:
+            self.call("GET", "/api/task/W1")
+            self.call("GET", "/api/task/W1")
+            self.assertEqual(built.call_count, 2)
 
     def test_a_node_row_carries_what_is_below_it_for_the_fold_chips(self):
         f = self.root / ".dfs" / "items" / "W1.md"
@@ -1866,7 +2117,7 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertRegex(page, r'<main id="view"[^>]*><p class="wait">Loading')
         for part in ('id="loading"', 'id="stripe"', "function loading(", "aria-busy", "prefers-reduced-motion"):
             self.assertIn(part, page)
-        self.assertIn("finally { loading(-1); }", page, "a failed request clears it too")
+        self.assertIn("finally { if (!quiet) loading(-1); }", page, "a failed request clears it too")
         self.assertIn('data-act="retry"', page, "a failed first load offers a retry")
 
     def test_it_is_installable_a_manifest_icons_and_a_worker(self):

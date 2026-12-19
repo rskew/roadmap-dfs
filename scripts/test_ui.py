@@ -256,12 +256,27 @@ class Flows(unittest.TestCase):
     def test_a_change_to_the_open_task_survives_a_replaced_or_failed_read(self):
         self.flow("push_stale")
 
+    def test_a_followed_link_draws_without_waiting_on_the_work_or_state_reads(self):
+        self.flow("nav_no_wait")
+
+    def test_a_work_read_that_lands_after_the_task_drew_adds_the_chat_buttons_and_work_here(self):
+        self.flow("nav_late_work")
+
+    def test_a_link_to_a_task_starts_its_read_when_the_pointer_rests_on_it_and_never_hides_a_change(self):
+        self.flow("nav_prefetch")
+
+    def test_a_link_to_a_task_draws_its_header_at_once_from_the_list_and_the_nodes_when_the_read_lands(self):
+        self.flow("nav_head_first")
+
     def test_a_change_made_before_the_event_stream_connects_is_still_shown(self):
         self.flow("push_gap")
         self.flow("push_failed_load")
 
     def test_going_back_to_the_list_draws_it_without_waiting_on_its_reads(self):
         self.flow("backinstant")
+
+    def test_a_long_list_lays_out_only_the_rows_near_the_screen_and_keeps_every_row_reachable(self):
+        self.flow("listlazy")
 
     def test_a_task_opens_with_its_branches_folded(self):
         self.flow("folded_by_default")
@@ -271,6 +286,9 @@ class Flows(unittest.TestCase):
 
     def test_each_screen_keeps_its_scroll_on_back_and_reload(self):
         self.flow("scroll_memory")
+
+    def test_back_and_reload_to_a_deep_place_in_a_long_list_show_the_same_rows(self):
+        self.flow("scroll_deep")
 
     def test_nothing_on_the_task_list_stops_the_browsers_own_pull_to_refresh(self):
         self.flow("native_pull")

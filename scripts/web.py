@@ -204,28 +204,59 @@ def archived_json():
     return dict(items=rows, archived_count=len(rows))
 
 
-_FULL = dict(sig=None, at=0.0, data=None)
+_FULL = dict(sig=None, at=0.0, data=None, checked=0.0, bg=False, gen=0)
 _FULL_LOCK = threading.Lock()
 FULL_TTL = 2.0
+FULL_LOOK = 0.25      # a build this young is served as it is, with no look at the files
+_WRITING = threading.local()
+
+
+def refresh_full(force=False):
+    """Make the held build current: look at the files (`roadmap_signature`) and rebuild when
+    they moved, or the build is older than `FULL_TTL`. Whoever calls waits for a build in
+    progress and then finds it done. Returns whether it built."""
+    sig = roadmap_signature()
+    with _FULL_LOCK:
+        gen = _FULL["gen"]
+        now = time.monotonic()
+        _FULL["checked"] = now
+        if not force and _FULL["data"] is not None and _FULL["sig"] == sig and now - _FULL["at"] < FULL_TTL:
+            return False
+        data = dfs_state.full()
+        # A write of the page's own that came in during the build may not be in it: keep it, but as out of date.
+        _FULL.update(sig=sig if gen == _FULL["gen"] else None, at=time.monotonic(), data=data)
+        return True
+
+
+def _refresh_behind():
+    try:
+        refresh_full()
+    except Exception:
+        pass            # the next read tries again
+    finally:
+        _FULL["bg"] = False
 
 
 def full_cached():
     """`state.full()` for the page's reads. Every render asks for the list and the work, and
-    each builds the whole state (about half a second on a hundred tasks), so two threads
-    built it at once and slowed each other. One build serves every read while the files the
-    pages watch (`roadmap_signature`) are unchanged, for at most `FULL_TTL` seconds, which
-    bounds how stale what the files do not show (git, a clock) can get: the list's ahead,
-    uncommitted and pr fields can lag by that much after a write that moved only git. A caller that waits
-    on a build in progress gets it. The result is read, never edited. Writes read
+    each builds the whole state (about half a second on a hundred tasks, two seconds on a
+    thousand), so a read must not wait on one. It is answered from the last build; once that
+    is `FULL_LOOK` old, one rebuild starts behind the read when the files the pages watch
+    (`roadmap_signature`) moved or `FULL_TTL` has passed (what the files do not show: git, a
+    clock; the list's ahead, uncommitted and pr fields lag by that much). A change made to the
+    files from outside is told to the pages by `watch`, which rebuilds before it does, so the
+    page's next read finds it. Only a read with nothing held, a read after a write of the
+    page's own (`handle_any` empties `sig`), and a read made while a write is handled (the
+    work's answer to a click) wait for a build. The result is read, never edited. Writes read
     `state.full()` afresh."""
-    sig = roadmap_signature()
-    with _FULL_LOCK:
-        now = time.monotonic()
-        if _FULL["sig"] == sig and now - _FULL["at"] < FULL_TTL:
-            return _FULL["data"]
-        data = dfs_state.full()
-        _FULL.update(sig=sig, at=now, data=data)
-        return data
+    held = _FULL["data"]
+    if held is None or _FULL["sig"] is None or getattr(_WRITING, "on", False):
+        refresh_full()
+        return _FULL["data"]
+    if time.monotonic() - _FULL["checked"] >= FULL_LOOK and not _FULL["bg"]:
+        _FULL["bg"] = True
+        threading.Thread(target=_refresh_behind, daemon=True).start()
+    return held
 
 
 def state_json():
@@ -413,7 +444,69 @@ def made_at(path):
     return mtime // 10**9
 
 
+PRIME_MADE = 5      # uncached artefacts in one folder before one `git log` of the folder is used
+
+
+def prime_made(paths):
+    """Fill `made_at`'s cache for `paths` with ONE `git log` of their folder when five or more
+    are not kept yet: each `made_at` on its own starts a git process that walks the history to
+    the commit adding that file (8 ms each; 12 artefacts were a third of a cold task read). The
+    log lists every added file newest first, so the first time a name appears is the commit
+    `git log -1` would give (`--no-renames`, so a moved file is an addition in both). A file the
+    log does not show is left for `made_at` to answer: one git process each, and an artefact git
+    does not know (untracked, or ignored) is never kept, so five or more of them in a folder start
+    this full-history log on every cold read and it finds nothing. `core.quotepath=false` keeps
+    a name with non-ASCII letters as written, so that it matches."""
+    by_dir = {}
+    for p in paths:
+        try:
+            mtime = p.stat().st_mtime_ns
+        except OSError:
+            continue
+        hit = _made_cache.get(p)
+        if not (hit and hit[0] == mtime):
+            by_dir.setdefault(p.parent, []).append((p, mtime))
+    for folder, todo in by_dir.items():
+        if len(todo) < PRIME_MADE:
+            continue
+        try:
+            out = subprocess.run(["git", "-c", "core.quotepath=false", "log", "--diff-filter=A", "--no-renames", "--format=\x01%at",
+                                  "--name-only", "--relative", "--", "."],
+                                 capture_output=True, text=True, cwd=folder, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        first, at = {}, None
+        for line in out.splitlines():
+            if line.startswith("\x01"):
+                at = line[1:]
+            elif line and at is not None and "/" not in line:
+                first.setdefault(line, at)
+        for p, mtime in todo:
+            if first.get(p.name, "").isdigit():
+                _made_cache[p] = (mtime, int(first[p.name]))
+
+
 ART_NAMED = r"(%s\.(?:html|png|jpe?g|gif|webp|svg|pdf|txt|md|csv|json|log))\b" % ART_NAME
+_ART_EXT = re.compile(r"\.(?:html|png|jpe?g|gif|webp|svg|pdf|txt|md|csv|json|log)", re.I)
+_ART_CLASS = frozenset("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._-")
+_ART_RUN = re.compile(r"[0-9A-Za-z._-]*")
+
+
+def art_names(text):
+    """`re.findall(ART_NAMED, text, re.I)`, found by looking only at the words that hold a file
+    extension. The one regex tried every letter of a megabyte of prose as the start of a name (137 ms
+    for a large task); this scans for the extensions first and runs it on the word around each, which
+    gives the same names in the same order."""
+    out, end = [], 0
+    for m in _ART_EXT.finditer(text):
+        if m.start() < end:
+            continue            # in the word already read
+        start = m.start()
+        while start and text[start - 1] in _ART_CLASS:
+            start -= 1
+        end = _ART_RUN.match(text, m.start()).end()
+        out += re.findall(ART_NAMED, text[start:end + 1], re.I)       # one more letter, for the `\b` after an extension
+    return out
 
 
 def artefacts_for(text, nodes=()):
@@ -433,12 +526,12 @@ def artefacts_for(text, nodes=()):
         except OSError:
             pass
     named = []
-    for name in re.findall(ART_NAMED, text, re.I):
+    for name in art_names(text):
         if name in on_disk and name not in named:
             named.append(name)
     made = {}
     for nid, prose in nodes:
-        for name in re.findall(ART_NAMED, prose, re.I):
+        for name in art_names(prose):
             made.setdefault(name, nid)
 
     def label(n):   # what the author called an attachment: the text of `[label](.dfs/artefacts/<n>)`
@@ -451,6 +544,7 @@ def artefacts_for(text, nodes=()):
         return dict(file=n, title=(artefact_title(on_disk[n]) if page else label(n) if suffix in FILE_TYPES else "") or n,
                     kind="page" if page else "file" if suffix in FILE_TYPES else "image", node=made.get(n, ""),
                     made=made_at(on_disk[n]))
+    prime_made([on_disk[n] for n in named])
     return [entry(n) for n in sorted(named, key=lambda n: made_at(on_disk[n]), reverse=True)]
 
 
@@ -474,7 +568,72 @@ def raised_on(t):
     return out
 
 
+_task_cache = {}
+TASK_CACHE_TTL = 60.0       # what the file stamps do not show (git: commits, when an artefact was made)
+TASK_CACHE_RACY = 0.05      # a file this young may be written again in the same clock tick: never trusted
+
+
+def _stat_stamp(path):
+    """(mtime, size) of a file or directory, None when it is not there."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _task_stamps(task):
+    """What `task_json` reads from disk, as stamps: every part of the task (its tree, archive, log and
+    history), the artefact directories, and what else the answer turns on (the branch, GitHub mode, the
+    item worktree). Stat only. None while any of it is too new to trust."""
+    tags = dfs_tree.part_tags(task)
+    paths = []
+    for g in tags:
+        paths += [dfs_tree.part_path(task, g), dfs_tree.archive_part(task, g),
+                  dfs_tree.log_part(task, g), dfs_tree.history_part(task, g)]
+    paths += [dfs_paths.artefacts()] + [s / "artefacts" for s in dfs_paths.worktree_states()]
+    stamps = [_stat_stamp(p) for p in paths]
+    return (tuple(tags), tuple(str(p) for p in paths), tuple(stamps), dfs_paths.branch_tag_or_none(),
+            dfs_paths.read_github(), str(dfs_paths.worktree(task))), stamps
+
+
+def _task_trusted(stamps):
+    """Whether no stamp is as new as the clock can tell apart: a write in the same tick as the one a
+    build saw keeps the mtime, and only the size would show it, which a rewrite may keep too."""
+    limit = time.time_ns() - int(TASK_CACHE_RACY * 1e9)
+    return all(s is None or s[0] < limit for s in stamps)
+
+
 def task_json(task, include_archived=False):
+    """One task for the page, from the last answer while the files it was made from are as they were
+    (`_task_stamps`; the chains `runs` are always read afresh). Building one is 0.1 to 0.4 s for a
+    large task, and a link to it waits on that. An answer is kept only when its files are older than
+    `TASK_CACHE_RACY` and for `TASK_CACHE_TTL`; the artefacts it names are checked by their own
+    stamps on each read. A task that is not live (an archived one) is not kept."""
+    if not dfs_tree.exists(task):       # the page asks with `archived=1`, which a live task ignores
+        _task_cache.pop(task, None)     # a deleted or archived task keeps no entry
+        return _task_build(task, include_archived)
+    key, stamps = _task_stamps(task)
+    hit = _task_cache.get(task)
+    if hit and hit["key"] == key and time.monotonic() - hit["at"] < TASK_CACHE_TTL \
+            and all(_stat_stamp(p) == st for p, st in hit["files"]):
+        return dict(hit["data"], runs=runs_for(task))
+    began = time.monotonic()
+    data = _task_build(task, False)
+    if _task_trusted(stamps) and _task_stamps(task)[0] == key:
+        roots = [dfs_paths.artefacts()] + [s / "artefacts" for s in dfs_paths.worktree_states()]
+        files = []
+        for a in data["artefacts"]:
+            for root in roots:
+                if (root / a["file"]).is_file():
+                    files.append((root / a["file"], _stat_stamp(root / a["file"])))
+                    break
+        if all(st is None or st[0] < time.time_ns() - int(TASK_CACHE_RACY * 1e9) for _p, st in files):
+            _task_cache[task] = dict(key=key, at=began, data=data, files=files)
+    return data
+
+
+def _task_build(task, include_archived=False):
     """One task for the page. A live task is read as ever. With `include_archived`, a task that
     is not live is looked for among the archived ones (read from `archived_dir()`), and the
     answer says `archived: true`; nothing the page posts reaches it, since `dfs_tree.exists` is
@@ -491,6 +650,7 @@ def task_json(task, include_archived=False):
         raise Refused("no task %s" % task, 404)
     status, why = dfs_tree.status_of(t)
     accepted = dfs_tree.accepted(t)
+    dfs_tui.prime_commit_paths([c[0] for cs in commits.values() for c in cs[:dfs_tui.READ_COMMITS]])
     rows = []
     for row in dfs_tui.tree_entries(t):
         if row["kind"] == "section":
@@ -1358,6 +1518,10 @@ def watch(stop, interval=1.0):
         now = roadmap_signature()
         if now != last:
             tasks, last = changed_tasks(last, now), now
+            try:
+                refresh_full()      # build before telling the pages, so what they read next is not the old state
+            except Exception:
+                pass
             HUB.notify(tasks)
 
 
@@ -1662,10 +1826,17 @@ class Handler(BaseHTTPRequestHandler):
             pass            # the page went away (navigated, closed): nobody to tell
 
     def do_POST(self):
+        # The page reads again at once after a write of its own, and must see it: the held build is out of date
+        # from here, and a read made while the write is handled (the work's answer) waits for a fresh one.
+        _WRITING.on = True
         try:
             self.handle_any("POST")
         except (BrokenPipeError, ConnectionResetError):
             pass
+        finally:
+            _WRITING.on = False
+            if not urlparse(self.path).path.startswith("/api/chat/"):      # a chat message moves no file the list shows
+                _FULL.update(sig=None, gen=_FULL["gen"] + 1)
 
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
@@ -1812,6 +1983,7 @@ def serve(host, port, worker=None, work_enabled=True, tries=1, cert=None, key=No
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
     stop = threading.Event()
     threading.Thread(target=watch, args=(stop,), daemon=True).start()
+    threading.Thread(target=_refresh_behind, daemon=True).start()      # the first page load finds a build held
     if work_enabled:
         threading.Thread(target=_the_worker().loop, args=(stop,), daemon=True).start()
     thread = threading.Thread(target=server.serve_forever, daemon=True)

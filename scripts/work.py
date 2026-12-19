@@ -1246,7 +1246,8 @@ class HeadlessWork(WorkMixin):
     def reload(self, data=None):
         """`data` is a `state.full()` the caller already holds, used instead of a second
         build (each takes a third of a second on a hundred tasks). The page passes
-        `web.full_cached()`, which can be `web.FULL_TTL` seconds old."""
+        `web.full_cached()`, which is served as held while a rebuild runs, so it can be `web.FULL_TTL`
+        seconds old, or older by `web.FULL_LOOK` past its last check."""
         self.data = dfs_state.full() if data is None else data
 
     def refresh_chains(self):
@@ -1307,7 +1308,8 @@ class HeadlessWork(WorkMixin):
 
     def snapshot(self, data=None):
         """The work as the page shows it. `data` is a state the caller already holds (the page's
-        shared build, up to `web.FULL_TTL` old), kept as `self.data`; the worker's own actions
+        shared build: served as held while a rebuild runs, so up to `web.FULL_TTL` old, or older by
+        `web.FULL_LOOK` past its last check), kept as `self.data`; the worker's own actions
         reload before they act, so none of them acts on it."""
         with self.lock:
             self.refresh_chains()

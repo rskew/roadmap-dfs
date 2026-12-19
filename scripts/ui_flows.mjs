@@ -445,6 +445,47 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // A long list of mostly finished tasks is laid out only near the screen, and a row never drawn is a guess in height (contain-intrinsic-size),
+  // so the place Back restores (a pixel offset measured when the rows were real) must still show the same rows after the page has been
+  // rebuilt, and after a reload.
+  async scroll_deep(b) {
+    const { page, errors } = await open(b, { viewport: { width: 360, height: 640 }, hasTouch: true });
+    const items = path.join(DIR, ".dfs", "items");
+    const src = { done: fs.readFileSync(path.join(items, "W2.md"), "utf8"), open: fs.readFileSync(path.join(items, "W9.md"), "utf8") };
+    for (let n = 100; n < 260; n++) {
+      const t = n % 5 === 0 ? "open" : "done", from = t === "done" ? "W2" : "W9";
+      fs.writeFileSync(path.join(items, `W${n}.md`), src[t].replace(new RegExp(`\\b${from}\\b`, "g"), `W${n}`));
+    }
+    await page.reload(); await page.waitForFunction(() => document.querySelectorAll("#view button.item[data-act=task]").length > 150, null, { timeout: 8000 });
+    const settle = () => page.waitForTimeout(500);
+    // the row at the top of the window: its id and how far its top is from the window's top
+    const top = () => page.evaluate(() => {
+      const h = document.querySelector("#bar")?.getBoundingClientRect().bottom || 0;
+      const row = [...document.querySelectorAll("#view button.item[data-act=task]")].find(e => e.getBoundingClientRect().bottom > h + 4);
+      return { id: row.dataset.id, off: Math.round(row.getBoundingClientRect().top - h), y: Math.round(scrollY) };
+    });
+    // the same row, to within 2px of where it was: a font's fractional row heights round to a pixel more or less
+    const sameRow = (a, b, msg) => same([a.id, Math.abs(a.off - b.off) <= 2], [b.id, true], msg + " " + JSON.stringify([a.id, a.off, b.id, b.off]));
+    // read down the list, a screen at a time, so the rows passed are measured as a reader would
+    for (let i = 0; i < 40; i++) { await page.evaluate(() => window.scrollBy(0, innerHeight * .8)); await page.waitForTimeout(30); }
+    const target = await page.evaluate(() => { const a = [...document.querySelectorAll("#view button.item[data-act=task]")]; return a[Math.floor(a.length * .8)].dataset.id; });
+    await page.evaluate(id => document.querySelector(`#view button.item[data-id="${id}"]`).scrollIntoView({ block: "start" }), target);
+    await settle();
+    const before = await top();
+    // a push redraws the list under the reader: the rows are new (and guesses in height again), and the one at the top stays at the top
+    await page.evaluate(() => drawTasks(true)); await settle();
+    const pushed = await top();
+    sameRow(pushed, before, "a redraw of the list keeps the rows at the top");
+    await page.evaluate(id => document.querySelector(`#view button.item[data-id="${id}"]`).click(), before.id);
+    await page.waitForSelector(".row"); await settle();
+    await page.goBack(); await page.waitForSelector(".item"); await settle();
+    const back = await top();
+    sameRow(back, before, "Back to a deep place in the list shows the same rows");
+    await page.reload(); await page.waitForSelector(".item"); await settle();
+    const again = await top();
+    sameRow(again, before, "a reload shows the same rows");
+    same(errors, [], "no page errors");
+  },
   // The installed page gets the browser's own pull-to-refresh, so on the task list nothing of the page's may stop it: no
   // overscroll-behavior or touch-action on the page, the body or the bar, and no touch on the bar cancelled. (The drag stays
   // short of the page's own pull, which reloads from 72px: pull_bar.)
@@ -2449,10 +2490,138 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     assert(connected === 1, "the page connected " + connected + " times");
     assert(reads.slice(0, before).filter(u => u === "/api/state").length <= 2 && reads.slice(0, before).filter(u => u === "/api/task/W9").length === 1, "the first load made more than one set of reads: " + JSON.stringify(reads.slice(0, before)));
   },
+  // A followed link draws from its own data: the task does not wait on /api/work, nor the chat list on /api/state.
+  // Both reads are held until the screen is drawn, then let go, and the late work still reaches the task.
+  async nav_no_wait(b) {
+    const ctx = await b.newContext({ ...PHONE });
+    const page = await ctx.newPage();
+    PAGES.push(page);
+    let hold = true; const held = [];
+    await page.route(u => /\/api\/(work|state)$/.test(new URL(u).pathname), r => hold ? held.push(r) : r.continue());
+    await page.goto(URL_ + "#/t/W9");
+    try { await page.waitForSelector("#view .row", { timeout: 8000 }); }
+    catch (e) { assert(false, "the task did not draw while /api/work was held"); }
+    await page.evaluate(() => { location.hash = "#/chats"; });
+    try { await page.waitForSelector("#view .crow, #view .hint", { timeout: 8000 }); }
+    catch (e) { assert(false, "the chats did not draw while /api/state and /api/work were held"); }
+    hold = false; for (const r of held) r.continue();
+    await page.evaluate(() => { location.hash = "#/t/W9"; });
+    await page.waitForSelector("#view .row", { timeout: 8000 });
+    await ctx.close();
+  },
+  // The work read lands after the task has drawn: the bar's Chat buttons and the task's "Work here next" button both
+  // come from it, so both appear when it lands. The reply is patched so the task is a candidate whatever the fixture holds.
+  async nav_late_work(b) {
+    const ctx = await b.newContext({ ...PHONE });
+    const page = await ctx.newPage();
+    PAGES.push(page);
+    const held = [];
+    await page.route(u => new URL(u).pathname === "/api/work", r => held.push(r));
+    await page.goto(URL_ + "#/t/W9");
+    try { await page.waitForSelector("#view .row", { timeout: 8000 }); }
+    catch (e) { assert(false, "the task did not draw while /api/work was held"); }
+    assert(!(await page.$("#tabs [data-act=chat]")) && !(await page.$("[data-act=workhere]")), "the task showed Chat or Work here next before the work read landed, so the case did not happen");
+    for (const r of held) {
+      const res = await r.fetch(); const w = await res.json();
+      w.enabled = true; w.candidates = (w.candidates || []).filter(c => c.id !== "W9").concat([{ id: "W9", goal: "x" }]); w.pinned = null;
+      await r.fulfill({ response: res, contentType: "application/json", body: JSON.stringify(w) });
+    }
+    try { await page.waitForSelector("#tabs [data-act=chat]", { timeout: 8000 }); }
+    catch (e) { assert(false, "the Chat button did not appear when the work read landed after the task drew"); }
+    try { await page.waitForSelector("[data-act=workhere]", { timeout: 8000 }); }
+    catch (e) { assert(false, "Work here next did not appear when the work read landed after the task drew"); }
+    await ctx.close();
+  },
+  // A link to a task starts the task's read before the click: when the pointer rests on its row, the click finds the answer
+  // already held and the task draws at once. The read is held for 400 ms, so a click that waits for it cannot draw sooner.
+  // A change made between the rest and the click shows: a push drops the held answer.
+  async nav_prefetch(b) {
+    const ctx = await b.newContext({ ...DESKTOP });
+    const page = await ctx.newPage();
+    PAGES.push(page);
+    let delay = 400, asked = 0;
+    await page.route(u => new URL(u).pathname === "/api/task/W9", r => { asked++; setTimeout(() => r.continue().catch(() => {}), delay); });
+    await page.goto(URL_ + "#/");
+    const row = "#view button.item[data-act=task][data-id=W9]";
+    await page.waitForSelector(row);
+    await page.waitForTimeout(500);
+    // The click is made in the page (a Playwright click rests the pointer first, which is the thing under test).
+    const clickToDrawn = () => page.evaluate(() => new Promise((resolve, reject) => {
+      const t0 = performance.now(); document.querySelector("#view button.item[data-act=task][data-id=W9]").click();
+      const tick = () => document.querySelector("#view .row") && !document.querySelector("#view .wait") ? resolve(Math.round(performance.now() - t0))
+        : performance.now() - t0 > 8000 ? reject(new Error("the task never drew")) : requestAnimationFrame(tick);
+      tick();
+    }));
+    await page.hover(row);
+    await page.waitForTimeout(700);      // past the held read
+    const fast = await clickToDrawn();
+    assert(asked === 1, "the click read the task again instead of taking the read begun on the pointer's rest: " + asked + " reads");
+    assert(fast < 200, "a link to a task, rested on first, took " + fast + " ms to draw: it waited for the read");
+    // A read held for more than 5 s is not used: after the rest and 6 s, the click waits for its own read, so the 400 ms hold shows.
+    await page.evaluate(() => { location.hash = "#/"; }); await page.waitForSelector(row);
+    await page.hover(row); await page.waitForTimeout(700); await page.mouse.move(5, 5); await page.waitForTimeout(5600);
+    asked = 0;
+    const slow = await clickToDrawn();
+    assert(slow >= 350, "a read held for 6 s was used: the link drew in " + slow + " ms, under the 400 ms the read takes");
+    // A change made after the rest: its push drops the answer held, so the click reads the task again and shows it.
+    // (The pointer is moved off the row first: a list redrawn under it would rest on the new row and read again by itself.)
+    await page.evaluate(() => { location.hash = "#/"; }); await page.waitForSelector(row);
+    delay = 0; asked = 0;
+    await page.hover(row); await page.waitForTimeout(500);
+    assert(asked === 1, "the rest did not start a read: " + asked);
+    await page.mouse.move(5, 5);
+    const file = path.join(DIR, ".dfs", "items", "W9.md");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^(### W9\.1 · ).*$/m, "$1Changed after the rest"));
+    await page.waitForTimeout(3500);      // the watcher announces it and the page hears
+    await page.evaluate(() => document.querySelector("#view button.item[data-act=task][data-id=W9]").click());
+    try { await page.waitForFunction(() => document.body.textContent.includes("Changed after the rest"), null, { timeout: 5000 }); }
+    catch (e) { assert(false, "a change made after the pointer rested on the row was hidden by the read held from before it"); }
+    await ctx.close();
+  },
+  // A link to a task does not wait for the task's read to show the task: the header (goal, why, status) is drawn at once from the
+  // list the page holds, and the nodes draw over it when the read lands. The read is held for 400 ms and the click has no rest,
+  // so only a header drawn from held state can be on screen within a frame or two.
+  async nav_head_first(b) {
+    const ctx = await b.newContext({ ...DESKTOP });
+    const page = await ctx.newPage();
+    PAGES.push(page);
+    let fail = false;
+    await page.route(u => new URL(u).pathname === "/api/task/W9", r => fail
+      ? r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) })
+      : setTimeout(() => r.continue().catch(() => {}), 400));
+    await page.goto(URL_ + "#/");
+    const row = "#view button.item[data-act=task][data-id=W9]";
+    await page.waitForSelector(row);
+    await page.waitForTimeout(500);
+    const goal = await page.$eval(row + " .goal", e => e.textContent.trim());
+    const seen = await page.evaluate(() => new Promise((resolve, reject) => {
+      const t0 = performance.now(); document.querySelector("#view button.item[data-act=task][data-id=W9]").click();
+      const tick = () => {
+        const h = document.querySelector("#view .head h2");
+        if (h && !document.querySelector("#view .row")) return resolve({ ms: Math.round(performance.now() - t0), goal: h.textContent.trim(), wait: !!document.querySelector("#view .wait"), title: document.querySelector("#title").textContent });
+        if (performance.now() - t0 > 8000) return reject(new Error("no header before the nodes"));
+        requestAnimationFrame(tick);
+      };
+      tick();
+    })).catch(e => assert(false, e.message));
+    assert(seen.ms < 200, "the header took " + seen.ms + " ms to draw: it waited for the task's read");
+    assert(seen.wait, "the header was drawn without a loading mark, so it reads as the whole task");
+    assert(seen.title.startsWith("W9"), "the title did not name the task before its read landed: " + seen.title);
+    assert(goal && seen.goal.includes(goal.slice(0, 20)), "the header showed a different goal: " + seen.goal);
+    // The whole task then draws over it, with its nodes and no loading mark.
+    await page.waitForFunction(() => document.querySelector("#view .row") && !document.querySelector("#view .wait"), null, { timeout: 8000 });
+    // A read that fails leaves the error where the header was, not the header alone.
+    await page.evaluate(() => { location.hash = "#/"; });
+    await page.waitForSelector(row);
+    fail = true;
+    await page.evaluate(() => document.querySelector("#view button.item[data-act=task][data-id=W9]").click());
+    try { await page.waitForSelector("#view .wait[role=alert]", { timeout: 8000 }); }
+    catch (e) { assert(false, "a failed task read left the header with no error"); }
+    await ctx.close();
+  },
   // A page whose first reads failed shows "Could not load", then draws once its stream connects, with no Retry.
   // The task route reads /api/task/<id> and /api/work (not /api/state). Two cases: every read fails, so the page holds no
-  // number to ask `?since=` from; and only the work fails, where the task read may land (its number is then the live one,
-  // which a `?since=` of that number would be told nothing about) or may not have landed when the stream connects.
+  // number to ask `?since=` from; and only the work fails, which the task does not wait on: it draws from its own read.
   async push_failed_load(b) {
     for (const [name, broken] of [["every read", /\/api\/(task|work|state)/], ["the work only", /\/api\/work/]]) {
       const ctx = await b.newContext({ ...PHONE });
@@ -2468,6 +2637,11 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
       await page.goto(URL_ + "#/t/W9");
       try { await page.waitForSelector("#view .row", { timeout: 8000 }); }
       catch (e) { assert(false, name + ": the page stayed on Could not load after its stream connected (since " + JSON.stringify(since) + ")"); }
+      if (name === "the work only") {
+        // The work read only decorates a task, so its failure leaves the task drawn and says nothing.
+        assert(!(await page.evaluate(() => window.__alert)), name + ": a failed work read stopped the task from drawing");
+        await ctx.close(); continue;
+      }
       assert(await page.evaluate(() => window.__alert), name + ": the page never showed Could not load, so the case did not happen");
       assert(since.includes("0"), name + ": the stream of a page that failed to load never asked since=0 (" + JSON.stringify(since) + ")");
       await ctx.close();
@@ -3110,6 +3284,23 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
       same(await y(), 120, how + ": and keeps its place");
       same(errors, [], how + ": no page errors");
     }
+  },
+  // A long list is laid out only near the screen (content-visibility: auto on its rows), and every row is still on the page: the keys
+  // reach the last one and bring it into view, and the reorder rows, whose places the drag reads, are laid out whole.
+  async listlazy(b) {
+    const { page, errors } = await open(b, { viewport: { width: 360, height: 260 }, hasTouch: true });
+    const cv = sel => page.$$eval(sel, a => a.map(e => getComputedStyle(e).contentVisibility));
+    const cards = await cv("#view button.item[data-act=task]");
+    assert(cards.length > 3 && cards.every(v => v === "auto"), "every task row skips its layout off screen: " + cards);
+    const last = await page.$$eval("#view button.item[data-act=task]", a => a[a.length - 1].dataset.id);
+    await page.evaluate(id => document.querySelector(`#view button.item[data-id="${id}"]`).focus(), last);
+    await page.waitForFunction(id => { const r = document.activeElement.getBoundingClientRect(); return document.activeElement.dataset.id === id && r.bottom > 0 && r.top < innerHeight; }, last, { timeout: 3000 });
+    await page.keyboard.press("k");
+    assert(await page.evaluate(id => document.activeElement.dataset.id !== id, last), "k steps up from the last row");
+    await page.click("[data-act=reorder]"); await page.waitForSelector(".moves");
+    const moved = await cv("#view .item");
+    assert(moved.length > 3 && moved.every(v => v === "visible"), "the reorder rows are laid out whole: " + moved);
+    same(errors, [], "no page errors");
   },
   async loading(b) {
     const ctx = await b.newContext({ ...PHONE });
