@@ -162,7 +162,9 @@ def transcript_messages(sid, agent="claude"):
     own turns) is not offered `AskUserQuestion` (claude 2.1.346 and 2.1.347, whatever `--tools` or `--allowedTools`
     say), so a real model asks in plain text, which shows as it is; a model that calls the tool anyway gets an
     error result, and the card shows the question, whose tap or typed answer resumes the chat as the next message.
-    Only a screen chat's claude (a terminal) is offered the tool. codex and opencode in a headless turn were not run."""
+    A screen chat's claude is started without the tool too (`run.sh --chat`), and its codex and opencode are asked in the
+    opening prompt to put a question in words; a question tool they call anyway is read here as a card. codex and opencode
+    in a headless turn were not run."""
     out, agent_at = [], {}
     for role, text, key, *ask in turns(sid, agent):
         text = text.strip()
