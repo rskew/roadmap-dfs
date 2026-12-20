@@ -697,6 +697,7 @@ def _task_build(task, include_archived=False):
                             body="\n\n".join(b for _ts, _v, b in g["notes"]))
                        for g in dfs_tree.note_sessions(t)],
                 sessions=dfs_tree.sessions_since_author(t), draft=dfs_tree.is_draft(t),
+                ux=dfs_tree.is_ux(t),
                 pr=dfs_tree.pr_url(t), pr_ready=dfs_tree.pr_ready(t), archived=archived)
 
 
@@ -1026,10 +1027,13 @@ def new_task(body):
     draft = body.get("draft", False)
     if not isinstance(draft, bool):
         raise Refused("draft is true or false")
+    ux = body.get("ux", False)
+    if not isinstance(ux, bool):
+        raise Refused("ux is true or false")
     with LOCK:
         try:
             task = dfs_tree.create_task(name, goal, task=body.get("id") or None,
-                                        draft=draft)
+                                        draft=draft, ux=ux)
         except (ValueError, dfs_paths.NoBranch) as e:
             raise Refused(str(e), 409)
     HUB.notify()
@@ -1247,6 +1251,16 @@ def act(name, body):
                 # a work chain already on it would work it to the end
                 if want and WORK["worker"] is not None:
                     WORK["worker"].draft_marked(task)
+        elif name == "ux":
+            # the UI/UX review option: a log entry the final review's brief reads; asking for the state it is in writes nothing
+            want = body.get("ux")
+            if not isinstance(want, bool):
+                raise Refused("ux is true or false")
+            if want != dfs_tree.is_ux(t):
+                try:
+                    dfs_tree.append_log(task, "ux" if want else "noux")
+                except (ValueError, dfs_paths.NoBranch) as e:
+                    raise Refused(str(e), 409)
         elif name == "delete_task":
             try:
                 dfs_tree.delete_task(task)

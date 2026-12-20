@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE))
 import context as dfs_context   # noqa: E402
 import paths as dfs_paths       # noqa: E402
 import state as dfs_state       # noqa: E402
+import tree as dfs_tree         # noqa: E402
 
 TASK = """# W1 · sample
 
@@ -142,6 +143,19 @@ class CriticOk(unittest.TestCase):
         self.assertIn("refused", b)
         self.assertEqual(b.count("review ok <<"), 1)
         self.assertEqual(b.count("review issues <<"), 1)
+
+    def test_the_review_brief_has_the_ux_step_only_while_the_option_is_on(self):
+        self.log("ok")
+        self.assertNotIn("Is the UI/UX right?", dfs_state.review_brief("W1"))
+        dfs_tree.append_log("W1", "ux")
+        b = dfs_state.review_brief("W1")
+        self.assertIn("7. **Is the UI/UX right?**", b)
+        self.assertLess(b.index("6. **Are the task's resources removed?**"), b.index("7. **Is the UI/UX"))
+        self.assertLess(b.index("7. **Is the UI/UX"), b.index("### The task's commits"))
+        self.assertEqual(dfs_state.state_for("W1")["ux"], 1)
+        dfs_tree.append_log("W1", "noux")
+        self.assertNotIn("Is the UI/UX right?", dfs_state.review_brief("W1"))
+        self.assertEqual(dfs_state.state_for("W1")["ux"], 0)
 
     def test_the_critic_brief_asks_for_one_verdict_too(self):
         self.log("ok")

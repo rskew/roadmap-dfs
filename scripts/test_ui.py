@@ -247,6 +247,10 @@ class Flows(unittest.TestCase):
     def test_the_list_the_filter_and_the_project_name(self):
         self.flow("list")
 
+    def test_the_ux_review_switch_on_a_task_turns_on(self):
+        self.flow("ux_option")
+        self.assertEqual([e["kind"] for e in self.log("W9") if e["kind"] in ("ux", "noux")], ["ux"])
+
     def test_going_back_from_a_task_draws_the_list_once_and_stays(self):
         self.flow("backflash")
 

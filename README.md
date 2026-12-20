@@ -13,6 +13,10 @@ nix run github:rskew/roadmap-dfs                         # the tui
 nix run github:rskew/roadmap-dfs#sandbox exec dfs-tui    # the tui in a sandbox
 ```
 
+## UI/UX review option
+
+A task can ask for a UI/UX review. On the web page the task's "Add UI/UX review" button (or the checkbox when adding a task) turns it on and off; in the terminal the key is `X`. It writes a `ux` or `noux` entry to the task's log. While it is on, the final review's brief gains one step: judge what a person sees and does, using the screenshots the nodes name. Findings come back as open nodes, as in any review. Off by default.
+
 ## Runs on the web page
 
 **Runs**: a task's page lists the chains that worked it. A run opens as its console log (the runner's own lines, followed live) with a tab for each session it captured. A session tab reads as a chat: what the agent said and what you sent it are messages, a thought is a muted note, and each run of commands is one closed "Ran N commands" fold that opens to show them. The terminal screen's log pane still draws a session as lines.
