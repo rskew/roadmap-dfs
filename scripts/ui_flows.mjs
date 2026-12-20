@@ -360,6 +360,19 @@ const FLOWS = {
   },
 
   // A task: its tree, folds, and the blocked and tinted rows.
+  // The UI/UX review switch on a task: it says what it will do, writes one entry, and reads back.
+  async ux_option(b) {
+    const { page, errors } = await open(b, PHONE);
+    await task(page, "W9");
+    same((await page.textContent("[data-act=ux]")).trim(), "Add UI/UX review", "off: the button offers it");
+    await page.click("[data-act=ux]");
+    await page.waitForFunction(() => document.querySelector("[data-act=ux]")?.textContent.includes("on"), null, { timeout: 4000 })
+      .catch(() => { throw new Error("the switch did not turn on"); });
+    same(await page.getAttribute("[data-act=ux]", "aria-pressed"), "true", "on: the button is pressed");
+    if (process.env.DFS_UI_SHOT) await page.screenshot({ path: process.env.DFS_UI_SHOT });
+    same(errors, [], "no page errors");
+  },
+
   async task_tree(b) {
     const { page, errors } = await open(b, PHONE);
     assert((await page.getAttribute(".item[data-id=W9]", "class")).includes("blocks"), "a blocked task is tinted");

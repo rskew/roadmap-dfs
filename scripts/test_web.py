@@ -2873,6 +2873,17 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual(self.call("POST", "/api/draft", dict(task=task))[0], 400)
         self.assertEqual(self.call("POST", "/api/draft", dict(task="W99", draft=True))[0], 404)
 
+    def test_a_task_gets_a_ux_review_and_loses_it_again(self):
+        task = self.call("POST", "/api/new", dict(name="Screens"))[1]["added"]
+        self.assertIs(self.call("GET", "/api/task/" + task)[1]["ux"], False)
+        status, data, _ = self.call("POST", "/api/ux", dict(task=task, ux=True))
+        self.assertEqual((status, data["task"]["ux"]), (200, True))
+        self.call("POST", "/api/ux", dict(task=task, ux=True))           # already on: nothing more is written
+        self.assertEqual([e["kind"] for e in dfs_tree.load(task)["log"] if e["kind"] in ("ux", "noux")], ["ux"])
+        self.assertIs(self.call("POST", "/api/ux", dict(task=task, ux=False))[1]["task"]["ux"], False)
+        self.assertEqual(self.call("POST", "/api/ux", dict(task=task))[0], 400)
+        self.assertEqual(self.call("POST", "/api/ux", dict(task="W99", ux=True))[0], 404)
+
     def test_a_row_says_whether_its_branch_is_unmerged(self):
         # W241: the page shows `unmerged` instead of `done` for a finished task whose branch is held.
         task = self.call("POST", "/api/new", dict(name="Held"))[1]["added"]
