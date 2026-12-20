@@ -360,6 +360,9 @@ if [ "$MODE" = chat ]; then
   # So the dialog is not offered: claude is started without its AskUserQuestion tool (the flag the headless turns need no counterpart
   # of, since claude -p is never offered it), and codex and opencode, whose tool cannot be switched off from the command line, are
   # asked in the opening prompt to put a question in words. Either way the question is a message and its answer is the next one.
+  # The sentence is part of the DEFAULT opening prompt only: a caller-set CHAT_PROMPT replaces it whole and gets no sentence. The
+  # page's own headless turns (--chat-turn, below) are not asked either: their first turn is not shown in a terminal and a question
+  # tool call in one is read as a card (chat.py `transcript_messages`), which the author answers by sending the next message.
   chat_noask=()
   ask_plain=""
   if [ "$AGENT" = claude ]; then
