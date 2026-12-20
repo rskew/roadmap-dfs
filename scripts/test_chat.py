@@ -628,7 +628,11 @@ class Chat(unittest.TestCase):
             r = subprocess.run([str(HERE / "run.sh"), "--chat", "W1"], cwd=self.root, text=True, capture_output=True,
                                env=dict(os.environ, CHAT_SID="00000000-0000-4000-8000-000000000005", **env))
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("--disallowedTools AskUserQuestion", self.calls()[0], "claude is started without its question tool")
+            call = self.calls()[0]
+            self.assertIn("--disallowedTools=AskUserQuestion", call, "claude is started without its question tool")
+            self.assertNotIn("--disallowedTools AskUserQuestion", call, "the flag is one word: as two, claude reads the next argument as a tool too")
+            if not env:   # a new chat has an opening prompt, and it must still follow the flag as a prompt
+                self.assertRegex(call, r"--disallowedTools=AskUserQuestion Read \S+ and .*Discuss task W1\b", "the opening prompt is still sent, after the flag")
         # codex: its opening turn is asked to put a question in words
         self.use_codex()
         self.log.unlink(missing_ok=True)

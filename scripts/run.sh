@@ -363,7 +363,9 @@ if [ "$MODE" = chat ]; then
   chat_noask=()
   ask_plain=""
   if [ "$AGENT" = claude ]; then
-    chat_noask=(--disallowedTools AskUserQuestion)
+    # ⚠ ONE WORD, WITH `=`: --disallowedTools takes a list, so written as two words it would also take the opening prompt that
+    # follows as a second tool name, and the chat would open with no prompt (anthropics/claude-code issue 108029).
+    chat_noask=(--disallowedTools=AskUserQuestion)
   elif [ "$AGENT" = codex ] || [ "$AGENT" = opencode ]; then
     ask_plain=" When you need the author to choose or tell you something, ask in plain words in your reply and stop, not through a question tool: the author answers from a web page that can only send words."
   fi
