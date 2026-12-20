@@ -1129,11 +1129,11 @@ def next_task_id():
     return "W%d%s" % (max(nums, default=0) + 1, "@" + tag if tag else "")
 
 
-def create_task(name, goal="", task=None, draft=False):
+def create_task(name, goal="", task=None, draft=False, ux=False):
     """Write a new task file: the author's words unchanged and an empty tree (the author adds
     nodes for explicit steps, and the sessions plan, branch and back up from there). `task`
     is an id the author chose (letters then a number, tagged here), else the next one. `draft` logs it a draft, which the work passes
-    over until a `ready` entry (`is_draft`). Returns the id; ValueError says what is wrong."""
+    over until a `ready` entry (`is_draft`). `ux` logs it a UI/UX review (`is_ux`). Returns the id; ValueError says what is wrong."""
     tag = dfs_paths.branch_tag()
     suffix = "@" + tag if tag else ""
     name = " ".join((name or "").split())
@@ -1154,6 +1154,8 @@ def create_task(name, goal="", task=None, draft=False):
     dfs_paths.write_atomically(path, "\n".join(body).rstrip() + "\n")
     if draft:
         append_log(task, "draft")
+    if ux:
+        append_log(task, "ux")
     return task
 
 
