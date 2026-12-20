@@ -145,7 +145,7 @@ DETERMINED = ("confirmed", "refuted")
 # Who writes each kind is a convention the checker enforces only by shape; the
 # runner, the agent, the critic and the author's passes each append their own.
 KINDS = ("session", "end", "raise", "answer", "critic", "review", "correct", "backtrack",
-         "accept", "delete", "draft", "ready", "pr", "settled", "held")
+         "accept", "delete", "draft", "ready", "pr", "settled", "held", "ux", "noux")
 FIELDS = ("Parent", "Status", "Approach", "Hypothesis", "Evidence", "Determination",
           "Ask", "Corrects", "Prunes")
 # Old names still read, as the field they became: determined nodes are history, so
@@ -1743,6 +1743,14 @@ def is_draft(t):
     own choice passes it over (`dfs_state.next_item`, `continue_last`)."""
     marks = [e for e in t["log"] if e["kind"] in ("draft", "ready")]
     return bool(marks) and marks[-1]["kind"] == "draft"
+
+
+def is_ux(t):
+    """Whether the author has asked for a UI/UX review of the task: its later `ux` or
+    `noux` entry says, and neither means off. It adds one step to the final review's brief
+    (`dfs_state.review_brief`) and changes nothing else."""
+    marks = [e for e in t["log"] if e["kind"] in ("ux", "noux")]
+    return bool(marks) and marks[-1]["kind"] == "ux"
 
 
 def pr_url(t):

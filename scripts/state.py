@@ -171,6 +171,8 @@ def state_for(task: str):
         review_rounds=dfs_tree.review_rounds_unsettled(t),
         # Marked a draft: the work never picks it, but a pin or a run by hand works it.
         draft=int(dfs_tree.is_draft(t)),
+        # The author asked for a UI/UX review: the final review's brief has one more step.
+        ux=int(dfs_tree.is_ux(t)),
         # GitHub mode: the pull request's url once opened ("" before), and whether the
         # Open PR mark applies now (a finished task held for it).
         pr=dfs_tree.pr_url(t), pr_ready=int(dfs_tree.pr_ready(t)),
@@ -1106,6 +1108,19 @@ def _round_note(t):
                 n + 1, n, "" if n == 1 else "s", last), ""]
 
 
+# The step the author's UI/UX option adds to the review's list (`dfs_tree.is_ux`).
+UX_STEP = ("7. **Is the UI/UX right?** The author asked for a UI/UX review of this task, so "
+           "judge what a person sees and does, not only the code. Open every screenshot "
+           "(`.dfs/artefacts/<uuid>.png`) the nodes name, and run the changed web page or "
+           "terminal screen yourself where you can. Look for: a state with no feedback "
+           "(empty, loading, failed), a label or message that does not say what happens, "
+           "an action that is hard to find or cannot be undone, text that does not fit a "
+           "360px phone, and anything that differs from the page's neighbours. Add an open "
+           "node for each finding that shows the Goal is not met; a lesser one rides in a "
+           "node beside it or in your `ok`. A task that changes nothing a person sees says "
+           "so in your `ok`.")
+
+
 def review_brief(task: str) -> str:
     """What the implementation review is handed, once a task's tree is complete: the
     goal, the tree, and every commit the task made — the code, judged against the
@@ -1155,7 +1170,10 @@ def review_brief(task: str) -> str:
            "ok until every line is `removed` or says why it has to stay. If you find issues "
            "instead, remove nothing, since the task will be worked again.",
            "",
-          ] + _round_note(t) + _record_block(task, "review") + [
+          ]
+    if dfs_tree.is_ux(t):
+        out[-1:-1] = [UX_STEP]
+    out += _round_note(t) + _record_block(task, "review") + [
            "### The task's commits, oldest first", ""]
     for nd in sorted(t["nodes"], key=lambda n: n["n"]):
         for sha, subj, _at in reversed(commits.get(nd["id"], [])):
