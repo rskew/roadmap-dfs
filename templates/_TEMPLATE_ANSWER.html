@@ -189,7 +189,7 @@
       var status = $('dfs-rule-status'), button = $('dfs-correct'), text = said();
       if (!text) { status.textContent = 'Say what the work should do instead, above first.'; $('dfs-note').scrollIntoView({ block: 'center' }); return; }
       button.disabled = true;
-      call('POST', { state: mine(), directive: text }).then(function () {
+      call('POST', { state: mine(), directive: text, by: 'author' }).then(function () {
         done(status, 'Recorded: the node is corrected.');
       }).catch(function (e) {
         button.disabled = false;
@@ -201,7 +201,7 @@
       var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
       if (!text) { status.textContent = 'Choose an option, or write your answer, above first.'; $('dfs-note').scrollIntoView({ block: 'center' }); return; }
       send.disabled = true;
-      call('POST', { state: mine(), answer: text }).then(function () {
+      call('POST', { state: mine(), answer: text, by: 'author' }).then(function () {
         done(status, 'Recorded as your answer.');
       }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
     });

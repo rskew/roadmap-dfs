@@ -74,5 +74,15 @@ start `Agent extrapolation:`. So the author can tell what they asked for from wh
 session guessed, and strike what they did not mean. A Goal the author types themselves
 (`run.sh --open`, the web form) needs no marks.
 
+L3 · A text an agent writes for the author says it is the agent's. When an agent writes a
+Goal, Background, answer, correction or accept for the author, it passes `--by agent:<session>`
+(`tree.py log`; `by` and `session` over the web API or the hub). The author's exact words
+inside it go as quotes, each a block of `> ` lines then `-- <source>` (a chat turn, a transcript
+line, a log entry); a paraphrase or summary is the agent's, however faithful. The author's
+approval of an agent's text is logged (`approve`) and the text stays the agent's; only the
+author's own typing, or their `own`, makes it theirs. A text with no mark is unknown and weighs
+as an agent's. Only a raise may overrule the author's quoted words; an agent's text may be
+questioned, and a choice resting on it is a Hypothesis. The format is in `docs/author-marks.md`.
+
 <Add a rule here when the author settles one that every session must follow: one
-numbered paragraph each, L2 onwards, saying the rule and why.>
+numbered paragraph each, L4 onwards, saying the rule and why.>

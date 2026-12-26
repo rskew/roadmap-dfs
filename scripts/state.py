@@ -645,6 +645,63 @@ def _author_since_last_ok(t):
     return [e for e in t["log"] if e["kind"] in ("answer", "correct", "delete") and e["ts"] > last_ok]
 
 
+WEIGH_NOTE = (
+    "Only a raise can override the author's words: the author's own text, and the exact words "
+    "an agent's text quotes with their source. An agent's text and an unknown one (written "
+    "before marks existed) may be questioned: it is a reading of the author, and approval "
+    "does not make it theirs. A choice that rests on such a text is a Hypothesis, with its page; "
+    "a choice that rests on the author's words cites them. An answer, correction or accept an "
+    "agent wrote for the author is still the author's pass and counts as one: only how its "
+    "words weigh differs.")
+
+# What the critic and the reviewer check on the same marks; %s is what a finding becomes.
+CITE_CHECK = (
+    "**Does each node that rests on what the author wants cite the author's words?** A node "
+    "whose Approach, Hypothesis or Determination says what the author wants must cite an author "
+    "quote (the words and their source, as listed above) or state it as a Hypothesis. An agent's "
+    "or unknown text presented as the author's will, as a fact and not as a reading, is a fault: "
+    "%s")
+WORDS_CAP = 10     # author passes listed; earlier ones are in the log file
+WORDS_CHARS = 200  # how much of an entry's text is shown beside its label
+
+
+def _quote_lines(v, indent="  "):
+    """The author's exact words an agent's text quotes, set apart with their source."""
+    out = []
+    for q in v["quotes"]:
+        out += [indent + "The author's words, from %s:" % q["source"]]
+        out += [indent + "> " + ln for ln in q["text"].splitlines()]
+    return out
+
+
+def author_words_block(t):
+    """The briefing section that says whose words each author text is: the Goal and Background,
+    and every answer, correction and accept, each with the label `dfs_tree.voice_label` gives and
+    its quotes set apart with their source, under the fixed note on how to weigh them. ⚠️ The
+    one place a briefing names a mark, so a work, critic and review session read the same
+    labels."""
+    out = ["### The author's words, and whose they are", "", WEIGH_NOTE, ""]
+    for name in dfs_tree.WRITTEN_SECTIONS:
+        if not (t["sections"].get(name) or "").strip():
+            continue
+        v = dfs_tree.voice_of_section(t, name)
+        out += ["- **%s**: %s" % (name, dfs_tree.voice_label(v))] + _quote_lines(v)
+    passes = [e for e in t["log"] if e["kind"] in ("answer", "correct", "accept")]
+    if len(passes) > WORDS_CAP:
+        out += ["- (%d earlier passes are in the log file)" % (len(passes) - WORDS_CAP)]
+    for e in passes[-WORDS_CAP:]:
+        v = dfs_tree.voice(t, e)
+        on = (" on " + e["args"][0]) if e["kind"] == "correct" and e["args"] else ""
+        out += ["- %s · %s%s: %s" % (e["ts"], e["kind"], on, dfs_tree.voice_label(v))]
+        own = [ln for ln in (e.get("body") or "").splitlines()
+               if not (v["quotes"] and ln.startswith(("> ", ">", "-- ")))]
+        flat = " ".join(" ".join(own).split())
+        if flat and v["who"] != "author":
+            out += ["  " + flat[:WORDS_CHARS] + ("…" if len(flat) > WORDS_CHARS else "")]
+        out += _quote_lines(v)
+    return out + [""]
+
+
 def _files_of(t, task):
     """The task's files a critic or reviewer reads: each part, and its history file when the
     task is in the history format (the status file alone holds no node's evidence)."""
@@ -755,8 +812,9 @@ def brief(task: str) -> str:
         for e in said:
             if e["kind"] == "answer":
                 raise_e = next((r for r in t["log"] if r["ts"] == e["args"][0]), None)
-                out += ["- **Answer** to the raise of %s%s:" % (
-                    e["args"][0], (" on " + raise_e["args"][0]) if raise_e and raise_e["args"] else "")]
+                out += ["- **Answer** to the raise of %s%s (%s):" % (
+                    e["args"][0], (" on " + raise_e["args"][0]) if raise_e and raise_e["args"] else "",
+                    dfs_tree.voice_label(dfs_tree.voice(t, e)))]
                 if raise_e:
                     out += ["  > " + ln for ln in raise_e["body"].splitlines()]
                 out += ["  " + ln for ln in e["body"].splitlines()]
@@ -794,6 +852,9 @@ def brief(task: str) -> str:
                         "in your node and cut it, or just cut it. Say in your node's "
                         "Determination what you did with %s and what was under it, and why." % (
                             n, n, c["ts"], n, n, n, n, n, n)]
+            e = next((x for x in t["log"] if x["ts"] == c["ts"] and x["kind"] == "correct"), None)
+            if e:
+                out += ["  Whose words: %s." % dfs_tree.voice_label(dfs_tree.voice(t, e))]
             out += ["  " + ln for ln in c["body"].splitlines()]
         out += [""]
     raises = dfs_tree.open_raises(t)
@@ -872,6 +933,7 @@ def brief(task: str) -> str:
         out += ["- %s %s %s\n\n      %s\n" % (nid, sha[:10], subj, dfs_tree.revert_recipe(sha[:10]))
                 for nid, sha, subj in stale]
         out += [""]
+    out += author_words_block(t)
     if st["outline"]:
         out += ["### The task, as a digest", "",
                 "The Goal, every live open node whole, and every other node as one line with "
@@ -1079,7 +1141,11 @@ def critic_brief(task: str) -> str:
            "does not answer that. Look at which paths the nodes' commits touch. Where it "
            "has drifted, raise, naming the first node that left the Goal: whether that "
            "work stays, moves to another task or stops is the author's call.",
-          ] + _decision_question(t, task) + [""] + _record_block(task, "critic") + [
+          ] + _decision_question(t, task) + [""] + [
+           "### Whose words", "", CITE_CHECK % (
+               "BACKTRACK to the first node that does it, and name the text and where the node "
+               "presents it. A node that cites a quote needs nothing more."), ""
+          ] + author_words_block(t) + _record_block(task, "critic") + [
            "### Nodes to judge (%s)" % ("determined since the critic last ran at " + last
                                         if last else "all of them — the critic has not run yet"), ""]
     judged = []
@@ -1176,7 +1242,12 @@ def review_brief(task: str) -> str:
            "",
           ]
     out[-1:-1] = [UX_STEP + (UX_ASKED if dfs_tree.is_ux(t) else "")]
-    out += _round_note(t) + _record_block(task, "review") + [
+    out += _round_note(t) + [
+           "### Whose words", "", CITE_CHECK % (
+               "add a `Fix:` node for it when the Goal is not met by it (the node's Approach "
+               "names the text and where it is presented as the author's will), or a "
+               "`Hypothesis:` node when the node only left an assumption unmarked."), ""
+           ] + author_words_block(t) + _record_block(task, "review") + [
            "### The task's commits, oldest first", ""]
     for nd in sorted(t["nodes"], key=lambda n: n["n"]):
         for sha, subj, _at in reversed(commits.get(nd["id"], [])):

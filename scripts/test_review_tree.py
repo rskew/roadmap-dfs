@@ -435,9 +435,9 @@ class Pane(unittest.TestCase):
         TUI.curses.color_pair = lambda n: 0
         self.addCleanup(setattr, TUI.curses, "color_pair", real)
         real_log = dfs_tree.append_log
-        self.logged = []
-        dfs_tree.append_log = lambda task, kind, args=(), body="": (
-            self.logged.append((task, kind, list(args), body)))
+        self.logged, self.marked = [], []
+        dfs_tree.append_log = lambda task, kind, args=(), body="", by=None: (
+            self.logged.append((task, kind, list(args), body)), self.marked.append(by))
         self.addCleanup(setattr, dfs_tree, "append_log", real_log)
 
         ui = object.__new__(TUI.UI)
@@ -587,6 +587,7 @@ class Pane(unittest.TestCase):
         ui.scr.get_wch = lambda keys=list("y\n"): keys.pop(0)
         ui.act(ord("A"))
         self.assertEqual([(task, kind) for task, kind, *_ in self.logged], [("W1", "accept")])
+        self.assertEqual(self.marked, ["author"])   # the terminal is the author at the keys
 
     def test_H_typed_after_other_text_or_with_nothing_to_list_is_just_an_answer(self):
         self.assertEqual(self.drive_accept(["x", "H", "\n"]), [])

@@ -989,6 +989,25 @@ class ARaiseWithAnAnswerPage(unittest.TestCase):
         self.assertEqual((ui.opened, len(ui.edited)), ([], 1))
 
 
+class TheTerminalAnswersAsTheAuthor(unittest.TestCase):
+    """What the author types in the terminal is logged `by=author`."""
+
+    def test_answer_correct_and_accept_calls_pass_by_author(self):
+        src = (HERE / "tui.py").read_text()
+        for call in ('"answer", [r["ts"]], body', '"correct", [nid], body', '"accept"'):
+            i = src.index("dfs_tree.append_log(item, %s" % call)
+            self.assertIn('by="author")', src[i:src.index("\n", i)], call)
+
+    def test_an_answer_typed_in_the_editor_writes_the_authors_mark(self):
+        ui = ARaiseWithAnAnswerPage().screen("Answer in words.")
+        ui.compose = lambda frame: "go ahead"
+        ui.reload = lambda: None
+        ui.event = lambda *a: ""
+        with mock.patch.object(TUI.dfs_tree, "append_log") as log:
+            ui.tree_answer("W1")
+        log.assert_called_once_with("W1", "answer", ["2026-01-01T00:00:00Z"], "go ahead", by="author")
+
+
 class AddingABreakAsks(unittest.TestCase):
     def screen(self, had, answers):
         ui = a_screen([dict(item("W2"), depth=0)], answers=list(answers))
@@ -1420,6 +1439,104 @@ class ANodeSaysHowFarItIs(unittest.TestCase):
             self.assertRegex(heads[k], r"%s %s " % (k.replace(".", r"\."), mark), heads[k])
         self.assertEqual(dict(TUI.node_card(t, rows["W1.4"])[1:2])["meta"],
                          "◇ confirmed by you, not built · under W1.1")
+
+
+class TheScreenShowsWhoseWordsATextIs(unittest.TestCase):
+    """The author's words, an agent's text and one of unknown origin are drawn differently: in words and a
+    glyph (so a terminal with no colour tells them apart) and in a colour of their own. A quote of the
+    author's inside an agent's text is drawn as theirs with its source."""
+
+    TEXT = ("# W1 · the thing\n\n## Goal\n\nMake it fast.\n\n> keep it small\n-- chat turn 4\n\n## Tree\n\n"
+            "### W1.1 · step\nStatus: confirmed\nDetermination: ok.\n\n## Log\n\n"
+            "- 2026-10-01T00:00:01Z · wrote · Goal · %(h)s · by=agent:talk-3\n\n"
+            "- 2026-10-01T00:00:02Z · correct · W1.1 · by=agent:app-1\n  Do it the other way.\n\n"
+            "- 2026-10-01T00:00:03Z · correct · W1.1 · by=author\n  Mine.\n\n"
+            "- 2026-10-01T00:00:04Z · correct · W1.1\n  Old.\n")
+
+    def setUp(self):
+        self.saved = curses.color_pair, TUI.look
+        curses.color_pair, TUI.look = (lambda n: n << 8), (lambda name: 99 << 8)
+        h = TUI.dfs_tree.section_hash("Make it fast.\n\n> keep it small\n-- chat turn 4")
+        self.t = TUI.dfs_tree.parse(self.TEXT % dict(h=h), "W1")
+
+    def tearDown(self):
+        curses.color_pair, TUI.look = self.saved
+
+    def screen(self):
+        ui = a_screen([item("W1")], pane="item", focus="tree", tree_open=set())
+        ui.tree_of = lambda task: (self.t, "", {})
+        ui.status_attr = lambda status: 0
+        ui._tree_cache = {}
+        ui.tree_item = "W1"
+        return ui
+
+    def test_the_goal_is_marked_and_its_quote_is_drawn_as_the_authors_with_its_source(self):
+        goal = next(r for r in TUI.tree_entries(self.t) if r["kind"] == "section" and r["name"] == "Goal")
+        self.assertEqual(goal["voice"]["who"], "agent")
+        self.assertIn("agent text", goal["mark"])
+        self.assertEqual([p[0] for p in goal["parts"]], ["agent", "quote", "source"])
+        lines = {l[0].strip(): l[1] for l in self.screen().lines_tree(100)}
+        mark = next(k for k in lines if k.startswith("◇ agent text"))
+        self.assertIn("talk-3", mark)
+        self.assertEqual(lines["keep it small"], curses.color_pair(3) | curses.A_BOLD)
+        self.assertEqual(lines["Make it fast."], 0)
+        self.assertEqual(lines["the author's words, from chat turn 4"], 99 << 8)
+
+    def test_a_node_card_marks_each_correction_by_who_composed_it(self):
+        row = next(r for r in TUI.tree_entries(self.t) if r["kind"] == "node")
+        card = TUI.node_card(self.t, row)
+        marks = [(b[0], b[1]) for b in card if b[0].startswith("mark_")]
+        self.assertEqual([m[0] for m in marks], ["mark_agent", "mark_author", "mark_unknown"])
+        self.assertTrue(marks[0][1].startswith("◇ agent text"))
+        self.assertTrue(marks[1][1].startswith("◆ author's words"))
+        self.assertTrue(marks[2][1].startswith("? unknown origin"))
+        self.assertEqual([b[0] for b in card if b[0] in ("agent", "author", "unknown")], ["agent", "author", "unknown"])
+        labels = [b[1] for b in card if b[0] == "label" and "orrected" in b[1]]
+        self.assertEqual(len(labels), 3, labels)       # only the author's own correction says "You"
+        self.assertEqual([l.startswith("You corrected") for l in labels], [False, True, False], labels)
+        ui = self.screen()
+        attrs = {l[0].strip(): l[1] for l in ui.card_lines(60, card)}
+        self.assertEqual(attrs["Mine."], curses.color_pair(3))
+        self.assertEqual(attrs["Old."], 99 << 8)
+        self.assertEqual(attrs["Do it the other way."], 0)
+
+    def test_an_accept_an_agent_wrote_still_counts_and_the_screen_says_who_wrote_it(self):
+        text = self.TEXT % dict(h="x") + "\n- 2026-10-01T00:00:05Z · accept · by=agent:app-1\n"
+        self.t = TUI.dfs_tree.parse(text, "W1")
+        self.assertIn("2026-10-01T00:00:05Z", [e["ts"] for e in TUI.dfs_tree.author_marks(self.t)])
+        self.assertTrue(TUI.dfs_tree.accepted(self.t))
+        shown = [l[0] for l in self.screen().lines_tree(100)]
+        self.assertTrue(any(l.startswith("accepted · ◇ agent text") for l in shown), shown)
+
+    def test_y_approves_and_capital_y_confirms_as_the_authors_own(self):
+        ui = self.screen()
+        ui.reload = lambda: None
+        ui.event = lambda kind, text: text
+        asked, wrote = [], []
+        ui.prompt = lambda label, **kw: asked.append(label) or "y"
+        real = TUI.dfs_tree.append_log
+        TUI.dfs_tree.append_log = lambda task, kind, args=(), body="", **kw: wrote.append((kind, list(args), kw))
+        try:
+            ui.tree_sel = next(i for i, r in enumerate(ui.tree_rows()) if r["kind"] == "node")
+            ui.tree_vouch("W1", "approve")
+            ui.tree_vouch("W1", "own")
+        finally:
+            TUI.dfs_tree.append_log = real
+        # the newest text an agent or an unknown writer left: the unknown one at :04
+        self.assertEqual(wrote, [("approve", ["2026-10-01T00:00:04Z"], dict(by="author")),
+                                 ("own", ["2026-10-01T00:00:04Z"], dict(by="author"))])
+        self.assertIn("still the agent's text", asked[0].replace("It stays the", "still the"))
+        self.assertIn("your own words", asked[1])
+
+    def test_y_with_nothing_an_agent_wrote_or_unknown_says_there_is_nothing_to_do(self):
+        text = self.TEXT % dict(h="x") + "\n- 2026-10-01T00:00:09Z · own · 2026-10-01T00:00:04Z · by=author\n" \
+            "- 2026-10-01T00:00:10Z · own · 2026-10-01T00:00:02Z · by=author\n"
+        self.t = TUI.dfs_tree.parse(text, "W1")
+        ui = self.screen()
+        ui.prompt = lambda *a, **k: self.fail("nothing to ask about")
+        ui.tree_sel = next(i for i, r in enumerate(ui.tree_rows()) if r["kind"] == "node")
+        ui.tree_vouch("W1", "approve")
+        self.assertIn("nothing here to approve", ui.msg)
 
 
 class AFreshScreenOpensAtTheTopOfTheList(unittest.TestCase):

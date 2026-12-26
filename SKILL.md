@@ -443,6 +443,20 @@ start, say so in the Determination instead of leaving the claim unseen.
 
 Then stop. A raise blocks the task until it is answered.
 
+## Whose words a text is
+
+The Goal, Background and each answer, correction and accept in your briefing carry a mark
+(law L3, `docs/author-marks.md`): the author's words, agent text, approved agent text or
+unknown. Only the author's words and the sourced quotes inside agent text (`> ` lines, then
+`-- <source>`) are theirs. Everything else, an approved text and an unmarked one included,
+is an agent's reading: question it, and a node that rests on it states a Hypothesis. A
+node that rests on what the author wants cites a quote or says it is a Hypothesis. Only a
+raise overrules a quote. When you write a text for the author (one the author asked you to
+put into words), pass `--by agent:<session>` and set their exact words apart as quotes with
+their source; a paraphrase is yours. A Goal or Background you wrote into the task file by
+hand is marked after the text is there, with `tree.py log <task> wrote Goal|Background --by
+agent:<session>` (it adds the text's hash itself; a later edit voids the mark).
+
 ## The budget
 
 Run `python3 <scripts>/context.py` after each node: it reports your peak

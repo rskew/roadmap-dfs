@@ -326,16 +326,25 @@ def humanize(text):
 def plain(card):
     """The card without the terminal's glyphs: the page says `confirmed`, not a tick."""
     out = []
-    for role, text in card:
+    for block in card:
+        role, text = block[0], block[1]
         if role == "meta":
             text = text.split(" ", 1)[1] if " " in text else text
         elif role == "label":
             text = text.replace("⚑ ", "")
-        out.append([role, text])
+        out.append([role, text] + list(block[2:]))      # a mark block carries who, approved and owned
     return out
 
 
 evidence_lines = dfs_tui.evidence_lines     # the Accept dialog and the terminal's assumptions view share it
+
+
+def voice_json(v, target):
+    """Who composed a text, for the page: `who` (author, agent or unknown), its `session`, whether the author
+    `approved` it or confirmed it as `owned`, the `label` in words, and the `target` the page posts to approve or
+    own it (a log entry's timestamp, or Goal or Background)."""
+    return dict(who=v["who"], session=v["session"], approved=v["approved"], owned=v["owned"],
+                label=dfs_tree.voice_mark(v), target=target)
 
 
 def raise_json(r):
@@ -604,6 +613,13 @@ def _task_trusted(stamps):
     return all(s is None or s[0] < limit for s in stamps)
 
 
+def accept_voice(t):
+    """The voice of the author's last accept, for the page's header line: an accept an agent wrote for them
+    still unblocks and counts as theirs, and this says who composed it."""
+    last = [e for e in t["log"] if e["kind"] == "accept"]
+    return voice_json(dfs_tree.voice(t, last[-1]), last[-1]["ts"]) if last else None
+
+
 def task_json(task, include_archived=False):
     """One task for the page, from the last answer while the files it was made from are as they were
     (`_task_stamps`; the chains `runs` are always read afresh). Building one is 0.1 to 0.4 s for a
@@ -655,7 +671,9 @@ def _task_build(task, include_archived=False):
     for row in dfs_tui.tree_entries(t):
         if row["kind"] == "section":
             rows.append(dict(kind="section", key=row["key"], name=row["name"],
-                             text=row["text"], open=row["open_default"]))
+                             text=row["text"], open=row["open_default"],
+                             voice=voice_json(row["voice"], row["name"]) if row.get("voice") else None,
+                             parts=[list(p) for p in row.get("parts") or []]))
         elif row["kind"] == "raise":
             rows.append(dict(kind="raise", key=row["key"], **raise_json(row["raise_"])))
         else:
@@ -698,6 +716,7 @@ def _task_build(task, include_archived=False):
                        for g in dfs_tree.note_sessions(t)],
                 sessions=dfs_tree.sessions_since_author(t), draft=dfs_tree.is_draft(t),
                 ux=dfs_tree.is_ux(t),
+                accept_voice=accept_voice(t) if accepted else None,
                 pr=dfs_tree.pr_url(t), pr_ready=dfs_tree.pr_ready(t), archived=archived)
 
 
@@ -894,6 +913,36 @@ def assumptions_json():
 
 # ── what the author writes (the same log entries tui.py writes) ──────────────
 
+def read_mark(body):
+    """Who composed the text a request posts: `by` is `author`, or `agent` with the `session` that
+    wrote it, and `quotes` is [{text, source}], the author's exact words inside an agent's text.
+    Returns (by, quotes) as `dfs_tree.append_log` takes them; a request with no `by` has no mark, which
+    reads unknown and weighs as an agent's text. A malformed one is a 400."""
+    by, quotes = body.get("by"), body.get("quotes")
+    if by is None:
+        if quotes or body.get("session"):
+            raise Refused("`by` says who composed the text: author, or agent with a session")
+        return None, None
+    if by == "author":
+        mark = "author"
+    elif by == "agent":
+        session = body.get("session")
+        if not isinstance(session, str) or not session.strip():
+            raise Refused("an agent's text names its `session`")
+        mark = "agent:" + session.strip()
+    else:
+        raise Refused("`by` is author or agent, not %r" % (by,))
+    if quotes is not None and (not isinstance(quotes, list) or not all(
+            isinstance(q, dict) and isinstance(q.get("text"), str) and isinstance(q.get("source"), str)
+            for q in quotes)):
+        raise Refused("`quotes` is a list of {text, source}")
+    try:
+        dfs_tree.check_mark(mark)
+    except ValueError as e:
+        raise Refused(str(e))
+    return mark, quotes or None
+
+
 def need(body, key, what):
     v = body.get(key)
     if not isinstance(v, str) or not v.strip():
@@ -1027,10 +1076,11 @@ def new_task(body):
     draft = body.get("draft", False)
     if not isinstance(draft, bool):
         raise Refused("draft is true or false")
+    by, quotes = read_mark(body)
     with LOCK:
         try:
             task = dfs_tree.create_task(name, goal, task=body.get("id") or None,
-                                        draft=draft)
+                                        draft=draft, by=by, quotes=quotes)
         except (ValueError, dfs_paths.NoBranch) as e:
             raise Refused(str(e), 409)
     HUB.notify()
@@ -1110,7 +1160,7 @@ def answering_raise(page):
     return None
 
 
-def record_correction(task, nid, why):
+def record_correction(task, nid, why, by=None, quotes=None):
     """The author's correction of a node, as the web form and an assumption's page both give it:
     `correct <node>` with the directive as its body. It always overrules the model's decision, and
     cuts nothing: the session that carries it out decides what is kept."""
@@ -1119,7 +1169,10 @@ def record_correction(task, nid, why):
         raise Refused("a node is needed")
     if not isinstance(why, str) or not why.strip():
         raise Refused("a directive is needed")
-    dfs_tree.append_log(task, "correct", [nid], why.strip())
+    try:
+        dfs_tree.append_log(task, "correct", [nid], why.strip(), by=by, quotes=quotes)
+    except ValueError as e:
+        raise Refused(str(e))
 
 
 def older_verdict(verdict):
@@ -1144,6 +1197,7 @@ def artefact_state(page, body=None):
     f = dfs_paths.artefact_state() / (page + ".json")
     answered = None
     if body is not None:
+        by, quotes = read_mark(body)
         with LOCK:
             found = ruling = None
             if "directive" in body or "verdict" in body:
@@ -1168,10 +1222,13 @@ def artefact_state(page, body=None):
                 tmp.replace(f)
             if found:
                 task, r = found
-                dfs_tree.append_log(task, "answer", [r["ts"]], text.strip())
+                try:
+                    dfs_tree.append_log(task, "answer", [r["ts"]], text.strip(), by=by, quotes=quotes)
+                except ValueError as e:
+                    raise Refused(str(e))
                 answered = dict(task=task, ts=r["ts"])
             if ruling:
-                record_correction(*ruling, directive)
+                record_correction(*ruling, directive, by, quotes)
                 answered = dict(task=ruling[0], node=ruling[1])
         if answered:
             HUB.notify()
@@ -1208,23 +1265,42 @@ def act(name, body):
             raise Refused(str(e), 409)
         HUB.notify()
         return dict(task=task_json(task))
+    by, quotes = read_mark(body)
     with LOCK:
         if name == "answer":
             ts = need(body, "ts", "the raise")
             if ts not in {r["ts"] for r in dfs_tree.open_raises(t)}:
                 raise Refused("that raise is not open (already answered?)", 409)
-            dfs_tree.append_log(task, "answer", [ts], need(body, "body", "an answer"))
+            try:
+                dfs_tree.append_log(task, "answer", [ts], need(body, "body", "an answer"), by=by, quotes=quotes)
+            except ValueError as e:
+                raise Refused(str(e))
         elif name == "correct":
             nid = need(body, "node", "the node")
             older_verdict(body.get("verdict"))
-            record_correction(task, nid, need(body, "body", "a directive"))
+            record_correction(task, nid, need(body, "body", "a directive"), by, quotes)
         elif name == "accept":
             if not dfs_tree.acceptable(t):
                 raise Refused("%s is not a finished tree waiting to be accepted" % task, 409)
-            dfs_tree.append_log(task, "accept")
+            try:
+                dfs_tree.append_log(task, "accept", by=by, quotes=quotes)
+            except ValueError as e:
+                raise Refused(str(e))
+        elif name in ("approve", "own"):
+            # The author approves an agent's text (it stays the agent's) or confirms an older one as
+            # their own words: `target` is the timestamp of an answer, correction or accept, or Goal or Background.
+            # Only `by: "author"` counts (the page's buttons send it); an agent's or no mark is a 400.
+            if by != "author":
+                raise Refused("`%s` is the author's: send `by: \"author\"`. An agent cannot approve a text "
+                              "or confirm it as the author's own words" % name)
+            try:
+                dfs_tree.append_log(task, name, [need(body, "target", "the text")], by=by)
+            except ValueError as e:
+                raise Refused(str(e), 409)
         elif name == "edit_task":
             try:
-                dfs_tree.edit_task(task, need(body, "name", "a name"), need(body, "goal", "a goal"))
+                dfs_tree.edit_task(task, need(body, "name", "a name"), need(body, "goal", "a goal"),
+                                   by=by, quotes=quotes)
             except (ValueError, dfs_paths.NoBranch) as e:
                 raise Refused(str(e), 409)
         elif name == "edit_node":

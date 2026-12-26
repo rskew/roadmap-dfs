@@ -2251,6 +2251,293 @@ class Check(InARepo):
         self.assertIn("log only grows", " ".join(dfs_check.check_history("W1", gone, head)))
 
 
+class Voice(unittest.TestCase):
+    """Who composed a text: the `by=` mark on a log entry and the `wrote` entry for a section."""
+
+    def load(self, log, goal="Make it work.", extra=""):
+        text = ("# W1 · sample\n\n## Goal\n\n%s\n\n%s## Tree\n\n%s\n## Log\n\n%s"
+                % (goal, extra, node(1), log))
+        return dfs_tree.parse(text, "W1")
+
+    def entry(self, t, kind):
+        return next(e for e in t["log"] if e["kind"] == kind)
+
+    def test_a_marked_author_entry_reads_author_and_its_args_are_unchanged(self):
+        t = self.load("- 2026-09-25T09:00:00Z · raise · W1.1\n  q?\n\n"
+                      "- 2026-09-25T09:01:00Z · answer · 2026-09-25T09:00:00Z · by=author\n  yes\n")
+        e = self.entry(t, "answer")
+        self.assertEqual(e["args"], ["2026-09-25T09:00:00Z"])
+        self.assertEqual(dfs_tree.voice(t, e), dict(who="author", session="", quotes=[], approved=False, owned=False))
+
+    def test_a_marked_agent_entry_reads_agent_with_its_session_and_the_sourced_quotes_only(self):
+        body = ("  Use the web form.\n  > keep the log readable\n  > by old tools\n  -- chat turn 4\n"
+                "  > no source here\n  and a plain line\n")
+        t = self.load("- 2026-09-25T09:00:00Z · correct · W1.1 · refuted · by=agent:chat-7\n" + body)
+        e = self.entry(t, "correct")
+        self.assertEqual(e["args"], ["W1.1", "refuted"])
+        v = dfs_tree.voice(t, e)
+        self.assertEqual((v["who"], v["session"]), ("agent", "chat-7"))
+        self.assertEqual(v["quotes"], [dict(text="keep the log readable\nby old tools", source="chat turn 4")])
+
+    def test_an_entry_with_no_mark_or_a_malformed_one_reads_unknown_and_still_counts_as_the_authors_pass(self):
+        t = self.load("- 2026-09-25T09:00:00Z · accept\n\n"
+                      "- 2026-09-25T09:01:00Z · accept · by=agent:\n\n"
+                      "- 2026-09-25T09:02:00Z · accept · by=robot\n")
+        self.assertEqual([dfs_tree.voice(t, e)["who"] for e in t["log"]], ["unknown"] * 3)
+        self.assertEqual(len(dfs_tree.author_marks(t)), 3)
+
+    def test_the_old_head_forms_parse_as_before(self):
+        t = self.load("- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n\n"
+                      "- 2026-09-25T09:01:00Z · end · work · ok · by=x\n")
+        self.assertEqual(t["log"][0]["args"], ["W1.1", "confirmed"])
+        self.assertEqual(t["log"][1]["args"], ["work", "ok", "by=x"])   # only the author-side kinds carry it
+
+    def test_a_section_reads_by_its_last_wrote_entry_while_its_text_is_unchanged(self):
+        h = dfs_tree.section_hash("Make it work.")
+        t = self.load("- 2026-09-25T09:00:00Z · wrote · Goal · by=agent:talk-2 · %s\n" % h)
+        v = dfs_tree.voice_of_section(t, "Goal")
+        self.assertEqual((v["who"], v["session"]), ("agent", "talk-2"))
+        t = self.load("- 2026-09-25T09:00:00Z · wrote · Goal · by=agent:talk-2 · %s\n\n"
+                      "- 2026-09-25T09:01:00Z · wrote · Goal · by=author · %s\n" % (h, h))
+        self.assertEqual(dfs_tree.voice_of_section(t, "Goal")["who"], "author")
+
+    def test_a_goal_agent_text_carries_the_authors_quotes_from_its_own_text(self):
+        goal = "Agent extrapolation: log it.\n\n> make the log readable\n-- chat turn 1"
+        h = dfs_tree.section_hash(goal)
+        t = self.load("- 2026-09-25T09:00:00Z · wrote · Goal · by=agent:s · %s\n" % h, goal=goal)
+        self.assertEqual(dfs_tree.voice_of_section(t, "Goal")["quotes"],
+                         [dict(text="make the log readable", source="chat turn 1")])
+
+    def test_a_section_edited_after_its_wrote_entry_reads_unknown(self):
+        h = dfs_tree.section_hash("Make it work.")
+        t = self.load("- 2026-09-25T09:00:00Z · wrote · Goal · by=author · %s\n" % h, goal="Make it work well.")
+        self.assertEqual(dfs_tree.voice_of_section(t, "Goal")["who"], "unknown")
+
+    def test_a_section_with_no_entry_or_no_text_reads_unknown(self):
+        t = self.load("- 2026-09-25T09:00:00Z · session · work\n")
+        self.assertEqual(dfs_tree.voice_of_section(t, "Goal")["who"], "unknown")
+        self.assertEqual(dfs_tree.voice_of_section(t, "Background")["who"], "unknown")
+
+    def test_background_is_read_on_its_own_wrote_entry(self):
+        h = dfs_tree.section_hash("Why.")
+        t = self.load("- 2026-09-25T09:00:00Z · wrote · Background · by=author · %s\n" % h,
+                      extra="## Background\n\nWhy.\n\n")
+        self.assertEqual(dfs_tree.voice_of_section(t, "Background")["who"], "author")
+        self.assertEqual(dfs_tree.voice_of_section(t, "Goal")["who"], "unknown")
+
+
+class WritingTheMark(InARepo):
+    """The write path: `append_log`, `create_task`, `edit_task` and the `log` command take who composed the text."""
+
+    def read(self):
+        return dfs_tree.load("W1")
+
+    def test_an_answer_correction_and_accept_logged_by_author_read_back_as_the_authors(self):
+        self.write(task(node(1)))
+        r = dfs_tree.append_log("W1", "raise", ["W1.1"], "q")
+        dfs_tree.append_log("W1", "answer", [r], "yes", by="author")
+        dfs_tree.append_log("W1", "correct", ["W1.1", "refuted"], "no", by="author")
+        t = self.read()
+        a, c = [e for e in t["log"] if e["kind"] in ("answer", "correct")]
+        self.assertEqual((a["args"], c["args"]), ([r], ["W1.1", "refuted"]))
+        self.assertEqual([dfs_tree.voice(t, e)["who"] for e in (a, c)], ["author", "author"])
+        self.assertIn("· by=author", a["head"])
+
+    def test_an_agent_entry_keeps_its_session_and_the_quotes_given_it_with_their_sources(self):
+        self.write(task(node(1)))
+        r = dfs_tree.append_log("W1", "raise", ["W1.1"], "q")
+        dfs_tree.append_log("W1", "answer", [r], "Use the form.", by="agent:chat-3",
+                            quotes=[dict(text="the form is fine", source="chat turn 2")])
+        t = self.read()
+        v = dfs_tree.voice(t, [e for e in t["log"] if e["kind"] == "answer"][0])
+        self.assertEqual((v["who"], v["session"]), ("agent", "chat-3"))
+        self.assertEqual(v["quotes"], [dict(text="the form is fine", source="chat turn 2")])
+        self.assertEqual(dfs_tree.open_raises(t), [])        # an agent-written answer still answers
+
+    def test_an_agent_mark_with_no_session_a_quote_with_no_source_or_a_bad_mark_is_refused_and_writes_nothing(self):
+        self.write(task(node(1)))
+        r = dfs_tree.append_log("W1", "raise", ["W1.1"], "q")
+        before = (self.root / ".dfs" / "items" / "W1.log.md").read_text()
+        for kw in (dict(by="agent:"), dict(by="agent"), dict(by="robot"),
+                   dict(by="agent:s", quotes=[dict(text="x", source="")]),
+                   dict(by="agent:s", body="> loose words\nno source"),
+                   dict(by="author", quotes=[dict(text="x", source="s")]),
+                   dict(quotes=[dict(text="x", source="s")])):
+            body = kw.pop("body", "a")
+            with self.assertRaises(ValueError, msg=str(kw)):
+                dfs_tree.append_log("W1", "answer", [r], body, **kw)
+        with self.assertRaises(ValueError):
+            dfs_tree.append_log("W1", "session", ["work"], by="author")      # not a kind that is marked
+        with self.assertRaises(ValueError):
+            dfs_tree.append_log("W1", "wrote", ["Goal", "abc"])               # a wrote entry needs `by`
+        self.assertEqual((self.root / ".dfs" / "items" / "W1.log.md").read_text(), before)
+
+    def test_create_task_and_edit_task_log_who_composed_the_goal_and_an_unmarked_call_logs_none(self):
+        (self.root / ".dfs" / "items" / "W1.md").unlink(missing_ok=True)
+        tid = dfs_tree.create_task("sample", "Do it.", task="W1", by="agent:talk-1",
+                                   quotes=[dict(text="do it", source="chat turn 1")])
+        t = self.read()
+        v = dfs_tree.voice_of_section(t, "Goal")
+        self.assertEqual((tid, v["who"], v["session"]), ("W1", "agent", "talk-1"))
+        self.assertEqual(v["quotes"], [dict(text="do it", source="chat turn 1")])
+        dfs_tree.edit_task("W1", "sample", "Do it well.", by="author")
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Goal")["who"], "author")
+        dfs_tree.edit_task("W1", "sample", "Do it best.")
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Goal")["who"], "unknown")
+
+    def test_a_refused_mark_leaves_the_task_file_as_it_was(self):
+        self.write(task(node(1)))
+        before = (self.root / ".dfs" / "items" / "W1.md").read_text()
+        with self.assertRaises(ValueError):
+            dfs_tree.edit_task("W1", "sample", "New goal.", by="agent:")
+        with self.assertRaises(ValueError):
+            dfs_tree.create_task("other", "Goal", task="W2", by="agent:s", quotes=[dict(text="x", source="")])
+        self.assertEqual((self.root / ".dfs" / "items" / "W1.md").read_text(), before)
+        self.assertFalse((self.root / ".dfs" / "items" / "W2.md").exists())
+
+    def test_the_log_command_takes_by_and_reads_the_quotes_from_the_body(self):
+        self.write(task(node(1)))
+        r = dfs_tree.append_log("W1", "raise", ["W1.1"], "q")
+        body = "Go.\n> take the first\n-- chat turn 5\n"
+        with mock.patch.object(dfs_tree, "read_body", return_value=body):
+            self.assertEqual(dfs_tree.main(["tree.py", "log", "W1", "answer", r, "--by", "agent:chat-9"]), 0)
+        t = self.read()
+        v = dfs_tree.voice(t, [e for e in t["log"] if e["kind"] == "answer"][0])
+        self.assertEqual((v["who"], v["session"], v["quotes"]),
+                         ("agent", "chat-9", [dict(text="take the first", source="chat turn 5")]))
+        with mock.patch.object(dfs_tree, "read_body", return_value="> loose\n"), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(dfs_tree.main(["tree.py", "log", "W1", "answer", r, "--by=agent:x"]), 2)
+
+    def test_wrote_with_no_hash_marks_the_background_in_the_file_and_a_later_edit_voids_it(self):
+        self.write(task(node(1)).replace("## Tree", "## Background\n\nWhy it is so.\n\n## Tree"))
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Background")["who"], "unknown")
+        with mock.patch.object(dfs_tree, "read_body", return_value=""):
+            self.assertEqual(dfs_tree.main(["tree.py", "log", "W1", "wrote", "Background", "--by", "agent:s"]), 0)
+        v = dfs_tree.voice_of_section(self.read(), "Background")
+        self.assertEqual((v["who"], v["session"]), ("agent", "s"))
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Goal")["who"], "unknown")
+        p = self.root / ".dfs" / "items" / "W1.md"
+        p.write_text(p.read_text().replace("Why it is so.", "Why it is not so."))
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Background")["who"], "unknown")
+
+    def test_wrote_with_a_hash_still_works_and_without_by_or_with_no_text_is_refused(self):
+        self.write(task(node(1)).replace("## Tree", "## Background\n\nWhy it is so.\n\n## Tree"))
+        before = (self.root / ".dfs" / "items" / "W1.log.md")
+        with self.assertRaises(ValueError):
+            dfs_tree.append_log("W1", "wrote", ["Background"])                  # no `by`
+        with self.assertRaises(ValueError):
+            dfs_tree.append_log("W1", "wrote", ["Goal", "Background", "x"])    # too many args
+        self.assertFalse(before.exists())
+        with self.assertRaises(ValueError) as cm:
+            dfs_tree.append_log("W1", "wrote", ["Notes"], by="agent:s")
+        self.assertIn("Goal, Background", str(cm.exception))
+        dfs_tree.append_log("W1", "wrote", ["Background", dfs_tree.section_hash("Why it is so.")], by="agent:s")
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Background")["who"], "agent")
+        self.write(task(node(1)))                                                # no Background section now
+        n = before.read_text()
+        with self.assertRaises(ValueError) as cm:
+            dfs_tree.append_log("W1", "wrote", ["Background"], by="agent:s")
+        self.assertIn("no Background", str(cm.exception))
+        self.assertEqual(before.read_text(), n)
+
+
+class ApprovalAndOwn(InARepo):
+    """Approval is recorded and stays agent text; unknown weighs as agent; `own` makes a text the author's."""
+
+    def setUp(self):
+        super().setUp()
+        self.write(task(node(1)))
+        self.raise_ts = dfs_tree.append_log("W1", "raise", ["W1.1"], "q")
+
+    def t(self):
+        return dfs_tree.load("W1")
+
+    def entry(self, ts):
+        return next(e for e in self.t()["log"] if e["ts"] == ts)
+
+    def test_an_approved_agent_text_is_still_the_agents_and_says_it_was_approved(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "Use A.", by="agent:chat-1")
+        dfs_tree.append_log("W1", "approve", [a], by="author")
+        v = dfs_tree.voice(self.t(), self.entry(a))
+        self.assertEqual((v["who"], v["session"], v["approved"], v["owned"]), ("agent", "chat-1", True, False))
+
+    def test_an_unapproved_text_says_so_and_approving_a_section_follows_its_text(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "Use A.", by="agent:chat-1")
+        self.assertFalse(dfs_tree.voice(self.t(), self.entry(a))["approved"])
+        dfs_tree.edit_task("W1", "sample", "Goal one.", by="agent:talk-1")
+        dfs_tree.append_log("W1", "approve", ["Goal"], by="author")
+        v = dfs_tree.voice_of_section(self.t(), "Goal")
+        self.assertEqual((v["who"], v["approved"]), ("agent", True))
+        dfs_tree.edit_task("W1", "sample", "Goal two.", by="agent:talk-1")
+        self.assertFalse(dfs_tree.voice_of_section(self.t(), "Goal")["approved"])
+
+    def test_an_own_entry_makes_an_unmarked_text_the_authors_and_an_edit_after_it_makes_it_unknown_again(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "old words")      # no mark: unknown
+        self.assertEqual(dfs_tree.voice(self.t(), self.entry(a))["who"], "unknown")
+        dfs_tree.append_log("W1", "own", [a], by="author")
+        self.assertEqual(dfs_tree.voice(self.t(), self.entry(a)), dict(
+            who="author", session="", quotes=[], approved=False, owned=True))
+        dfs_tree.edit_task("W1", "sample", "Older goal.")                           # section, no mark
+        self.assertEqual(dfs_tree.voice_of_section(self.t(), "Goal")["who"], "unknown")
+        dfs_tree.append_log("W1", "own", ["Goal"], by="author")
+        self.assertEqual(dfs_tree.voice_of_section(self.t(), "Goal")["who"], "author")
+        dfs_tree.edit_task("W1", "sample", "Older goal, changed.")
+        self.assertEqual(dfs_tree.voice_of_section(self.t(), "Goal")["who"], "unknown")
+
+    def test_an_own_or_approve_marked_by_an_agent_or_unmarked_is_refused_and_one_in_a_log_is_ignored(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "Use A.", by="agent:chat-1")
+        log = self.root / ".dfs" / "items" / "W1.log.md"
+        before = log.read_text()
+        for kind in ("own", "approve"):
+            for by in ("agent:chat-2", "agent:chat-1", None, ""):
+                with self.assertRaises(ValueError, msg=(kind, by)):
+                    dfs_tree.append_log("W1", kind, [a], by=by)
+            with self.assertRaises(ValueError):
+                dfs_tree.append_log("W1", kind, ["Goal"], by="agent:chat-2")
+        self.assertEqual(log.read_text(), before)
+        # a hand-written or older entry in the log that has no `by=author` counts for nothing
+        for kind, mark in (("own", ""), ("own", " · by=agent:chat-2"), ("approve", ""), ("approve", " · by=agent:chat-2")):
+            with log.open("a") as f:
+                f.write("\n- 2099-01-0%dT00:00:00Z · %s · %s%s\n" % (1 + len(mark) % 7, kind, a, mark))
+        v = dfs_tree.voice(self.t(), self.entry(a))
+        self.assertEqual((v["who"], v["session"], v["owned"], v["approved"]), ("agent", "chat-1", False, False))
+        u = dfs_tree.append_log("W1", "answer", [self.raise_ts], "old words")         # unknown
+        with log.open("a") as f:
+            f.write("\n- 2099-02-01T00:00:00Z · own · %s\n" % u)
+        self.assertEqual(dfs_tree.voice(self.t(), self.entry(u))["who"], "unknown")
+        dfs_tree.append_log("W1", "own", [u], by="author")                           # the author's own does
+        self.assertEqual(dfs_tree.voice(self.t(), self.entry(u))["who"], "author")
+
+    def test_an_agent_answer_correct_and_accept_count_as_the_authors_pass_as_before(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "go", by="agent:chat-1")
+        t = self.t()
+        self.assertEqual(dfs_tree.open_raises(t), [])
+        self.assertEqual(dfs_tree.sessions_since_author(t), 0)
+        dfs_tree.append_log("W1", "session", ["work", "r/1"])
+        self.assertEqual(dfs_tree.sessions_since_author(self.t()), 1)
+        dfs_tree.append_log("W1", "approve", [a], by="author")
+        dfs_tree.append_log("W1", "own", [a], by="author")
+        self.assertEqual(dfs_tree.sessions_since_author(self.t()), 1)       # approve and own are not a new pass
+        self.assertEqual(len(dfs_tree.author_marks(self.t())), 1)
+        dfs_tree.append_log("W1", "accept", by="agent:hub-2")
+        self.assertEqual(dfs_tree.sessions_since_author(self.t()), 0)
+
+    def test_the_accept_that_merges_a_tree_approves_none_of_its_texts(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "go", by="agent:chat-1")
+        with mock.patch("branch.merge", return_value="none"):
+            dfs_tree.append_log("W1", "accept", by="author")
+        self.assertFalse(dfs_tree.voice(self.t(), self.entry(a))["approved"])
+
+    def test_a_target_that_is_not_there_is_refused_and_writes_nothing(self):
+        before = (self.root / ".dfs" / "items" / "W1.log.md").read_text()
+        for kind, args in (("approve", ["2020-01-01T00:00:00Z"]), ("own", [self.raise_ts]),
+                           ("own", ["Background"]), ("approve", []), ("own", ["Goal", "x"])):
+            with self.assertRaises(ValueError, msg=str((kind, args))):
+                dfs_tree.append_log("W1", kind, args, by="author")
+        self.assertEqual((self.root / ".dfs" / "items" / "W1.log.md").read_text(), before)
+
+
 class ReviewPromptWording(unittest.TestCase):
     def test_the_run_sh_review_line_says_a_correction_prunes_nothing_below_the_node(self):
         """Read from run.sh's source: the line `--review` prints after a correction must not say everything below the
