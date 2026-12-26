@@ -315,6 +315,9 @@ opencode_turn() {
   trap - EXIT TERM INT HUP
 }
 
+# Law L2: a Goal an agent drafts shows whose words each line is. The project chat is where a new task is drafted.
+GOAL_MARK_RULE="When you draft a task's Goal, start each line that stays almost verbatim from the author's words with \"Author's words:\" (optional), and every other line, whatever you inferred or added, with \"Agent extrapolation:\" (required; law L2)"
+
 # What an item's chat opens with, here and on the web page (--chat-turn's opening): short, in
 # this order, then the question. Concise on purpose: the author is often reading it on a phone.
 TREE_SUMMARY_ASK="Start with a concise summary, in short lines and no more than you need: (1) the tree, where the work is and what was refuted and why; (2) each assumption it rests on, in plain words, and what would make it wrong; (3) each open raise, what it asks of the author and the options with your recommendation. Say plainly if there are no assumptions or no raises. Then ask what the author wants to talk about."
@@ -346,7 +349,7 @@ if [ "$MODE" = chat ]; then
     # work when that is where the talk goes. `new` is the old name, from when this was
     # only for scoping a new task. Scoping still stops where --open takes over, so a
     # task file is written from the author's words, in front of them.
-    default_chat_prompt="Read $DFS_ROADMAP_REL. Discuss the project with the author: its direction, the tasks on the roadmap and how they stand, what to do next, or new work they have in mind. Do not perform work or edit files unless the author explicitly asks. If the talk turns to a NEW task, ask what done looks like and why it is worth doing, then propose the name and the Goal paragraph, and no steps (the author adds those as nodes later). Ask the author before writing the task file; if they say yes, create it with an empty tree (the author can also write it with $DFS_SCRIPTS_REL/run.sh --open). Start by summarising the roadmap in a few lines and asking what the author wants to talk about."
+    default_chat_prompt="Read $DFS_ROADMAP_REL. Discuss the project with the author: its direction, the tasks on the roadmap and how they stand, what to do next, or new work they have in mind. Do not perform work or edit files unless the author explicitly asks. If the talk turns to a NEW task, ask what done looks like and why it is worth doing, then propose the name and the Goal paragraph, and no steps (the author adds those as nodes later). $GOAL_MARK_RULE. Ask the author before writing the task file; if they say yes, create it with an empty tree (the author can also write it with $DFS_SCRIPTS_REL/run.sh --open). Start by summarising the roadmap in a few lines and asking what the author wants to talk about."
     chat_subject="the project"
   elif [ -n "$ITEM" ]; then
     default_chat_prompt="Read $DFS_ROADMAP_REL and task $ITEM's parts, $TASK_ITEMS_REL/$ITEM.md and every file in $TASK_ITEMS_REL/$ITEM/, and its log, $TASK_ITEMS_REL/$ITEM.log.md (the raises, answers and corrections are only there), whichever exist. $WORKTREE_RULE Discuss task $ITEM with the author. Do not perform the work, edit files or append to the task's log unless the author explicitly changes the task. $TREE_SUMMARY_ASK"
@@ -452,7 +455,7 @@ if [ "$MODE" = chatturn ]; then
     [ "$AGENT" = kiro ] && session_flag=(--resume-id "$CHAT_SID")
   else
     if [ "$ITEM" = project ]; then
-      about="the project as a whole: read $DFS_ROADMAP_REL for how it stands"
+      about="the project as a whole: read $DFS_ROADMAP_REL for how it stands. $GOAL_MARK_RULE"
     else
       about="task $ITEM: read $DFS_ROADMAP_REL, then $TASK_ITEMS_REL/$ITEM.md and every file in $TASK_ITEMS_REL/$ITEM/, and its log, $TASK_ITEMS_REL/$ITEM.log.md (the raises, answers and corrections are only there), whichever exist. $WORKTREE_RULE"
     fi

@@ -58,5 +58,13 @@ L1 · The session checkpoint is whatever `<scripts>/dfs_context.py` reports (the
 scripts directory, which the briefing names), never a number carried in a session's
 head, and never restated beside it.
 
+L2 · A Goal that a session drafts says whose words each line is. When an agent or
+session drafts a task's Goal (a new task file, or a Goal it writes or rewrites), a line
+that stays almost verbatim from the author's words may start `Author's words:`. Every
+other line (anything the session inferred, added, narrowed or reworded beyond that) must
+start `Agent extrapolation:`. So the author can tell what they asked for from what a
+session guessed, and strike what they did not mean. A Goal the author types themselves
+(`run.sh --open`, the web form) needs no marks.
+
 <Add a rule here when the author settles one that every session must follow: one
 numbered paragraph each, L2 onwards, saying the rule and why.>
