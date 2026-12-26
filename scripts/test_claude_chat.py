@@ -188,6 +188,145 @@ class QuestionDialog(FirstMessage):
         self.assertIsNone(self.asked({"questions": [COLOUR, size]}, "Blue", wait=8))
 
 
+SIZE = {"question": "Which size?", "header": "Size", "multiSelect": False,
+        "options": [{"label": "Small", "description": "s"}, {"label": "Large", "description": "l"}]}
+FRUIT = {"question": "Which fruits?", "header": "Fruit", "multiSelect": True,
+         "options": [{"label": "Apple", "description": "a"}, {"label": "Pear", "description": "p"}, {"label": "Plum", "description": "u"}]}
+
+
+@unittest.skipUnless(CLAUDE, "no claude here")
+class QuestionDialogKeys(FirstMessage):
+    """What the page's form assumes of a screen chat's claude: the keys of `ptyrelay.claude_answer_keys` answer any question
+    dialog (several questions, multiple choice, "something else"), checked on the newest claude in /nix/store against the fake model
+    (by hand on the real model with 2.1.357: see the comment above `ptyrelay.DOWN`). The answers are read from the tool result
+    claude sends the model next."""
+
+    def keyed(self, ask, answers, wait=40):
+        self.start(ask=ask)
+        self.relay.send("ask me")
+        self.assertTrue(until(lambda: len(self.model.requests) == 1, 30), "claude was not asked: %s" % self.logged)
+        time.sleep(4)                               # the dialog is drawn
+        qs = [{"multi": q["multiSelect"], "options": q["options"]} for q in ask["questions"]]
+        self.assertTrue(self.relay.answer(ptyrelay.claude_answer_keys(qs, answers)))
+        if not until(lambda: len(self.model.requests) >= 2, wait):
+            self.fail("claude sent no answer: %s" % self.logged)
+        return json.dumps(json.loads(self.model.requests[1])["messages"][-1])
+
+    def test_a_pick_one_question_alone_is_answered_by_its_keys(self):
+        got = self.keyed({"questions": [COLOUR]}, [{"pick": [2]}])
+        self.assertIn('=\\"Blue\\"', got)
+
+    def test_a_multiple_choice_question_alone_is_answered_by_its_keys(self):
+        got = self.keyed({"questions": [FRUIT]}, [{"pick": [0, 2]}])
+        self.assertIn('Apple, Plum', got)
+        self.assertNotIn('Pear', got)
+
+    def test_two_questions_are_answered_one_each_pick_one_then_multiple_choice(self):
+        got = self.keyed({"questions": [COLOUR, FRUIT]}, [{"pick": [1]}, {"pick": [1, 2]}])
+        self.assertIn('=\\"Green\\"', got)
+        self.assertIn('Pear, Plum', got)
+
+    def test_two_questions_are_answered_multiple_choice_then_pick_one(self):
+        got = self.keyed({"questions": [FRUIT, SIZE]}, [{"pick": [2]}, {"pick": [1]}])
+        self.assertIn('=\\"Plum\\"', got)
+        self.assertIn('=\\"Large\\"', got)
+
+    def test_words_of_the_authors_own_answer_a_pick_one_question(self):
+        got = self.keyed({"questions": [COLOUR, SIZE]}, [{"other": "Teal, a bit dark"}, {"pick": [0]}])
+        self.assertIn("Teal, a bit dark", got)
+        self.assertIn('=\\"Small\\"', got)
+
+    def test_words_beside_the_picks_of_a_multiple_choice_question_are_its_type_something_else_row(self):
+        """W250.15: a real claude's multiple-choice dialog has a "Type something else" row that takes words and adds them to the ticked options."""
+        got = self.keyed({"questions": [FRUIT]}, [{"pick": [0, 2], "other": "Kiwi, a ripe one"}])
+        self.assertIn('Apple, Plum, \\"Kiwi, a ripe one\\"', got)
+        self.assertNotIn("Pear", got)
+
+    def test_the_longest_words_the_page_sends_reach_claude_whole_in_both_dialogs(self):
+        """W250.13: 500 characters (the form's limit) with accents, written in one go after the key gap, are not cut."""
+        words = " ".join("wörd%03d" % i for i in range(72))[:500].rstrip()
+        got = self.keyed({"questions": [COLOUR, FRUIT]}, [{"other": words}, {"pick": [1], "other": words}])
+        said = json.loads(got)["content"][0]["content"]           # the JSON text escapes the accents
+        self.assertGreater(len(words), 490)
+        self.assertEqual(said.count(words), 2, said)
+
+    def test_words_alone_answer_a_multiple_choice_question_among_two_questions(self):
+        got = self.keyed({"questions": [FRUIT, SIZE]}, [{"other": "Kiwi, a ripe one"}, {"pick": [1]}])
+        self.assertIn('=\\"\\"Kiwi, a ripe one\\"', got)
+        self.assertNotIn("Apple", got)
+        self.assertIn('=\\"Large\\"', got)
+
+    def test_a_claude_resumed_at_a_question_nobody_answered_draws_no_dialog_and_is_pressed_nothing(self):
+        """W250.15: the transcript of such a chat still ends at the question (so `Chats.answer` would take it as open), but the
+        resumed claude shows "Interrupted" and an empty prompt: words pressed there would be sent to the model as a message."""
+        self.start(ask={"questions": [COLOUR]})
+        self.relay.send("ask me")
+        self.assertTrue(until(lambda: len(self.model.requests) == 1 and self.relay.dialog, 30), "claude was not asked: %s" % self.logged)
+        self.assertTrue(until(lambda: glob.glob(str(self.home / ".claude/projects/*/*.jsonl")), 10))
+        sid = Path(glob.glob(str(self.home / ".claude/projects/*/*.jsonl"))[0]).stem
+        self.relay.close()
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "AI_AGENT", "ANTHROPIC"))}
+        env.update(HOME=str(self.home), ANTHROPIC_API_KEY=KEY, ANTHROPIC_BASE_URL=self.model.url(), TERM="xterm-256color", DISABLE_AUTOUPDATER="1")
+        resumed = ptyrelay.Relay(agent="claude", log=lambda text, detail="": self.logged.append(text))
+        resumed.start([CLAUDE, "--dangerously-skip-permissions", "--resume", sid], env=env, cwd=str(self.home))
+        self.addCleanup(resumed.close)
+        time.sleep(8)
+        self.assertIn("no answer saved", ptyrelay._squash(ptyrelay._screen_text(resumed.tail, keep=ptyrelay.TAIL)).replace("noanswersaved", "no answer saved"))
+        asked = len(self.model.requests)
+        keys = ptyrelay.claude_answer_keys([{"multi": False, "options": COLOUR["options"]}], [{"other": "Stray words"}])
+        self.assertFalse(resumed.answer(keys))
+        time.sleep(4)
+        self.assertEqual(len(self.model.requests), asked, "claude was sent a message the page meant as an answer")
+
+    def test_the_pages_answers_go_through_chats_answer_to_a_real_claude_and_show_as_the_authors_message(self):
+        """The whole route but the browser: `Chats.answer` reads the question from claude's own transcript, checks the answers
+        against it, and the screen's worker presses the keys into this claude, whose tool result then shows as the author's message."""
+        import chat as dfs_chat
+        import paths as dfs_paths
+        ask = {"questions": [COLOUR, FRUIT]}
+        self.start(ask=ask)
+        root = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / ".dfs" / "items").mkdir(parents=True)
+        (root / ".dfs" / "ROADMAP.md").write_text("# Roadmap\n")
+        (root / ".dfs" / "items" / "W1.md").write_text("# W1 · sample\n\n## Goal\n\nDo it.\n")
+        saved = dfs_paths.work_root, os.environ.get("HOME"), os.environ.get("DFS_RUN_DIR")
+        dfs_paths.work_root = lambda: root
+        dfs_paths._TAG_CACHE.clear()
+        os.environ.update(HOME=str(self.home), DFS_RUN_DIR=str(root / ".dfs" / "runs"))
+
+        def restore():
+            dfs_paths.work_root = saved[0]
+            dfs_paths._TAG_CACHE.clear()
+            for k, v in zip(("HOME", "DFS_RUN_DIR"), saved[1:]):
+                os.environ.pop(k, None) if v is None else os.environ.update({k: v})
+        self.addCleanup(restore)
+        relay = self.relay
+
+        class Screen:
+            has_screen = True
+            def chat_live(s, scope): return True
+            def chat_active(s, scope): return False
+            def chat_answer(s, scope, keys): return relay.answer(keys)
+        chats = dfs_chat.Chats(worker=lambda: Screen())
+        relay.send("ask me")
+        self.assertTrue(until(lambda: len(self.model.requests) == 1, 30), self.logged)
+        self.assertTrue(until(lambda: glob.glob(str(self.home / ".claude/projects/*/*.jsonl")), 10))
+        sid = Path(glob.glob(str(self.home / ".claude/projects/*/*.jsonl"))[0]).stem
+        chats.save_sid("W1", sid, "claude")
+        self.assertTrue(until(lambda: (chats.state("W1")["messages"] or [{}])[-1].get("question"), 15), "the question is the last message")
+        time.sleep(4)                                   # the dialog is drawn
+        with self.assertRaises(ValueError):
+            chats.answer("W1", [{"pick": [0]}])         # one answer for two questions: nothing is pressed
+        chats.answer("W1", [{"other": "Teal"}, {"pick": [0, 2]}])
+        self.assertTrue(until(lambda: len(self.model.requests) >= 2, 40), "claude sent no answer: %s" % self.logged)
+        got = json.dumps(json.loads(self.model.requests[1])["messages"][-1])
+        self.assertIn("Teal", got)
+        self.assertIn("Apple, Plum", got)
+        self.assertTrue(until(lambda: any(m["role"] == "you" and "Teal" in m["text"] for m in chats.state("W1")["messages"]), 10),
+                        chats.state("W1")["messages"])
+
+
 @unittest.skipUnless(CLAUDE, "no claude here")
 class HeadlessTurn(unittest.TestCase):
     """The page's own chats are `claude -p` turns (run.sh `--chat-turn`: `-p`, `--output-format json`, `--session-id`, then

@@ -362,21 +362,15 @@ if [ "$MODE" = chat ]; then
     default_chat_prompt="Read $DFS_EPIC_REL and $DFS_ROADMAP_REL. Discuss the roadmap tool with the author. Do not perform work or edit files unless the author explicitly changes the task. Start by summarising its current goal, open decisions, and the next question worth discussing."
     chat_subject="the roadmap tool"
   fi
-  # ⚠ A QUESTION IN A SCREEN CHAT MUST BE ANSWERABLE FROM THE WEB PAGE, which can only paste words into the terminal, not press the
-  # keys of the agent's own question dialog (that works for one pick-one question and no other shape, chat.py `transcript_messages`).
-  # So the dialog is not offered: claude is started without its AskUserQuestion tool (the flag the headless turns need no counterpart
-  # of, since claude -p is never offered it), and codex and opencode, whose tool cannot be switched off from the command line, are
-  # asked in the opening prompt to put a question in words. Either way the question is a message and its answer is the next one.
-  # The sentence is part of the DEFAULT opening prompt only: a caller-set CHAT_PROMPT replaces it whole and gets no sentence. The
-  # page's own headless turns (--chat-turn, below) are not asked either: their first turn is not shown in a terminal and a question
-  # tool call in one is read as a card (chat.py `transcript_messages`), which the author answers by sending the next message.
-  chat_noask=()
+  # ⚠ A QUESTION IN A SCREEN CHAT MUST BE ANSWERABLE FROM THE WEB PAGE, which can only paste words into the terminal and press
+  # keys. claude keeps its own question dialog: the page answers it by sending the dialog's keys (ptyrelay.py `claude_answer_keys`).
+  # codex's and opencode's dialogs are not known to the page, so they are asked in the opening prompt to put a question in
+  # words, and the answer is the next message. The sentence is part of the DEFAULT opening prompt only: a caller-set CHAT_PROMPT
+  # replaces it whole and gets no sentence. The page's own headless turns (--chat-turn, below) are not asked either: their first
+  # turn is not shown in a terminal and a question tool call in one is read as a card (chat.py `transcript_messages`), which the
+  # author answers by sending the next message.
   ask_plain=""
-  if [ "$AGENT" = claude ]; then
-    # ⚠ ONE WORD, WITH `=`: --disallowedTools takes a list, so written as two words it would also take the opening prompt that
-    # follows as a second tool name, and the chat would open with no prompt (anthropics/claude-code issue 108029).
-    chat_noask=(--disallowedTools=AskUserQuestion)
-  elif [ "$AGENT" = codex ] || [ "$AGENT" = opencode ]; then
+  if [ "$AGENT" = codex ] || [ "$AGENT" = opencode ]; then
     ask_plain=" When you need the author to choose or tell you something, ask in plain words in your reply and stop, not through a question tool: the author answers from a web page that can only send words."
   fi
   CHAT_PROMPT="${CHAT_PROMPT:-$default_chat_prompt$ask_plain}"
@@ -433,9 +427,9 @@ if [ "$MODE" = chat ]; then
   fi
   echo "dfs_run: opening an interactive $AGENT session for $chat_subject"
   if [ -n "$CHAT_PROMPT" ]; then
-    exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${PERMISSION_ARGV[@]}" "${chat_noask[@]}" "${CHAT_PROMPT_FLAG[@]}" "$CHAT_PROMPT"
+    exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${PERMISSION_ARGV[@]}" "${CHAT_PROMPT_FLAG[@]}" "$CHAT_PROMPT"
   fi
-  exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${PERMISSION_ARGV[@]}" "${chat_noask[@]}"
+  exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${PERMISSION_ARGV[@]}"
 fi
 
 # One turn of a chat, for the web page: the author's message on stdin, the agent's reply as

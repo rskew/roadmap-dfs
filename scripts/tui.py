@@ -5986,6 +5986,11 @@ class UiWorker:
             return False
         return self.ui.start_chat(scope).send(text)
 
+    def chat_answer(self, scope, keys):
+        """Press `keys` into the chat's question dialog (`Relay.answer`)."""
+        r = self._relay(scope)
+        return bool(r and r.answer(keys))
+
     def chat_failure(self, scope):
         return self.ui.chat_host.failure(scope) if self.ui.chat_host else None
 

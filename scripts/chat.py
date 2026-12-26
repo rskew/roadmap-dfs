@@ -162,9 +162,9 @@ def transcript_messages(sid, agent="claude"):
     own turns) is not offered `AskUserQuestion` (claude 2.1.346 and 2.1.347, whatever `--tools` or `--allowedTools`
     say), so a real model asks in plain text, which shows as it is; a model that calls the tool anyway gets an
     error result, and the card shows the question, whose tap or typed answer resumes the chat as the next message.
-    A screen chat's claude is started without the tool too (`run.sh --chat`), and its codex and opencode are asked in the
-    opening prompt to put a question in words; a question tool they call anyway is read here as a card. codex and opencode
-    in a headless turn were not run."""
+    A screen chat's claude keeps the tool (its dialog is answered by the keys of `ptyrelay.claude_answer_keys`), and its codex
+    and opencode are asked in the opening prompt to put a question in words (`run.sh --chat`); a question tool they call anyway
+    is read here as a card. codex and opencode in a headless turn were not run."""
     out, agent_at = [], {}
     for role, text, key, *ask in turns(sid, agent):
         text = text.strip()
@@ -939,6 +939,7 @@ class Chats:
         self.stopped = set()    # scopes whose running turn the author has just stopped
         self.compacting = set()     # scopes being compacted by summary: two turns that nothing may be sent between
         self.stops = {}     # scope -> the message whose turn was stopped, until the conversation moves on
+        self.answered = {}  # scope -> how many messages the transcript held when its question dialog was answered by keys (`answer`), until it holds more
         self.kept = {}      # scope -> [(a message whose turn was stopped or failed before the transcript recorded it, how many transcript messages came before it)]
         self.row_kept = {}  # scope -> (what its Chats row was read from, the parts of the row that took reading a conversation)
         self.list_lock = threading.Lock()   # one Chats list is built at a time
@@ -1149,6 +1150,8 @@ class Chats:
         with self.lock:
             sid, agent = self.sid(scope), self.agent(scope)
             messages = transcript_messages(sid, agent)
+            if self.answered.get(scope) == len(messages) and messages and messages[-1].get("question"):
+                messages[-1] = dict(messages[-1], answered=True)    # its keys were pressed: the card says so, claude has not recorded the result yet
             w = self.worker()
             failed = w and getattr(w, "chat_failure", lambda s: None)(scope)
             if failed:      # the screen's chat ended on its own (its opening turn failed): say why, and the message is not sent
@@ -1257,6 +1260,39 @@ class Chats:
             self.unread(scope, True, "", sid, agent)    # no turn runs, so a message still waiting is left by one a restart cut off
             self.busy[scope] = time.time()
         threading.Thread(target=self.turn, args=(scope, message, sid, False, agent), daemon=True).start()
+        self.on_change()
+        return self.state(scope)
+
+    def answer(self, scope, answers):
+        """The author's answers to the question dialog a claude chat on the screen is waiting at, pressed into it as keys
+        (`ptyrelay.claude_answer_keys`): the last message of the conversation must be the agent's question, the chat must be
+        open on the screen with the question's dialog drawn (`Relay.answer`: a claude resumed at a question nobody answered shows none),
+        and `answers` (one per question, `{"pick": [option numbers]}`, `{"other": "words"}`, or both for a multiple-choice question)
+        must fit it, or nothing is pressed. The answer shows as the author's message once claude records the tool's result. For the questions
+        typed words do not answer (several, or a multiple-choice one); a single pick-one question is answered by typing its label."""
+        import ptyrelay
+        self.check(scope)
+        agent = self.agent(scope)
+        if agent != "claude":
+            raise ValueError("only a claude chat answers its question dialog by keys; %s's question is answered in the screen's terminal" % agent)
+        w = self.worker()
+        with self.lock:
+            if scope in self.busy or not (w and w.chat_live(scope)):
+                raise ValueError("the chat is not open on the screen: its question is answered there, or the answer is sent as a message")
+            messages = transcript_messages(self.sid(scope), agent)
+            asked = messages[-1].get("question") if messages and messages[-1]["role"] == "agent" else None
+            if not asked:
+                raise ValueError("the agent is not waiting for an answer")
+            if self.answered.get(scope) == len(messages):
+                raise ValueError("this question was already answered: claude has not recorded the result yet")
+            keys = ptyrelay.claude_answer_keys(asked, answers)
+            if not w.chat_answer(scope, keys):
+                raise ValueError("the question's dialog is not on the screen (the chat is not open there, claude shows no dialog, or an earlier answer is still being pressed): answer it in the screen's terminal, or send a message")
+            self.answered[scope] = len(messages)
+            chatlog.log(scope, "page: answer to %d question(s) sent as %d keys to the screen's chat" % (len(asked), len(keys)))
+            self.reopen(scope)
+            self.notes.pop(scope, None)
+            self.stops.pop(scope, None)
         self.on_change()
         return self.state(scope)
 

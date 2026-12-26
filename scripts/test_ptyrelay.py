@@ -857,5 +857,129 @@ class Hosting(unittest.TestCase):
         self.assertEqual(made, ["a", "b", "c"])
 
 
+class AnswerKeys(unittest.TestCase):
+    """`claude_answer_keys`: the key presses for claude's question dialog, as a real claude 2.1.357 took them (test_claude_chat
+    `QuestionDialogKeys` sends them to one). A pure function, so every shape and every refusal is checked here."""
+    D, E, S = ptyrelay.DOWN, ptyrelay.ENTER, ptyrelay.SPACE
+    ONE = {"options": [{"label": "Red"}, {"label": "Green"}, {"label": "Blue"}]}
+    MANY = {"multi": True, "options": [{"label": "Apple"}, {"label": "Pear"}, {"label": "Plum"}]}
+
+    def test_a_pick_one_answer_goes_down_to_its_row_and_enters_then_submits(self):
+        keys = ptyrelay.claude_answer_keys([self.ONE], [{"pick": [2]}])
+        self.assertEqual(keys, [self.D, self.D, self.E, self.E])
+        self.assertEqual(ptyrelay.claude_answer_keys([self.ONE], [{"pick": [0]}]), [self.E, self.E])
+
+    def test_a_multiple_choice_answer_toggles_each_row_then_goes_to_next_below_something_else(self):
+        keys = ptyrelay.claude_answer_keys([self.MANY], [{"pick": [2, 0]}])     # in any order: the cursor only goes down
+        self.assertEqual(keys, [self.S, self.D, self.D, self.S, self.D, self.D, self.E, self.E])
+        self.assertEqual(ptyrelay.claude_answer_keys([self.MANY], [{"pick": [1]}]),
+                         [self.D, self.S] + [self.D] * 3 + [self.E, self.E])
+
+    def test_words_go_in_the_something_else_row_after_every_option(self):
+        keys = ptyrelay.claude_answer_keys([self.ONE], [{"other": "  Teal,\n a bit dark "}])
+        self.assertEqual(keys, [self.D] * 3 + [self.E, b"Teal, a bit dark", self.E, self.E])
+
+    def test_a_multiple_choice_question_takes_words_beside_its_picks_or_alone_in_its_something_else_row(self):
+        """A real claude 2.1.358: Enter on the row opens its line, Enter ends it with the cursor still on the row, and one Down reaches Next."""
+        keys = ptyrelay.claude_answer_keys([self.MANY], [{"pick": [0, 2], "other": " Kiwi,\n ripe "}])
+        self.assertEqual(keys, [self.S, self.D, self.D, self.S, self.D, self.E, b"Kiwi, ripe", self.E, self.D, self.E, self.E])
+        keys = ptyrelay.claude_answer_keys([self.MANY], [{"other": "Kiwi"}])
+        self.assertEqual(keys, [self.D] * 3 + [self.E, b"Kiwi", self.E, self.D, self.E, self.E])
+
+    def test_each_question_is_answered_in_turn_and_only_the_last_is_followed_by_the_submit_enter(self):
+        keys = ptyrelay.claude_answer_keys([self.ONE, self.MANY], [{"pick": [1]}, {"pick": [0]}])
+        self.assertEqual(keys, [self.D, self.E] + [self.S] + [self.D] * 4 + [self.E, self.E])
+
+    def test_an_answer_that_does_not_fit_its_question_sends_no_key(self):
+        bad = ([{"pick": [3]}], [{"pick": [-1]}], [{"pick": []}], [{"pick": [0, 1]}], [{"pick": [True]}], [{"pick": "0"}],
+               [{"other": ""}], [{"other": "a\x1bb"}], [{"other": 5}], [{}], ["Red"], [{"pick": [0]}, {"pick": [0]}], [])
+        for answers in bad:
+            with self.subTest(answers=answers), self.assertRaises(ValueError):
+                ptyrelay.claude_answer_keys([self.ONE], answers)
+        for answers in ([{"pick": []}], [{"pick": [0, 0]}], [{"other": ""}], [{"pick": [3], "other": "x"}], [{"pick": [0], "other": "a\x1bb"}]):
+            with self.subTest(answers=answers), self.assertRaises(ValueError):
+                ptyrelay.claude_answer_keys([self.MANY], answers)
+        with self.assertRaises(ValueError):
+            ptyrelay.claude_answer_keys([self.ONE], [{"pick": [0], "other": "x"}])     # a pick-one question is a pick or words, not both
+        with self.assertRaises(ValueError):
+            ptyrelay.claude_answer_keys([], [])
+
+
+class Answering(unittest.TestCase):
+    def test_answer_writes_the_keys_in_order_and_is_refused_when_the_agent_is_gone(self):
+        r = ptyrelay.Relay(agent="plain")       # not claude: the keys go in with no dialog drawn (`test_claude_keys_wait_for_the_dialog`)
+        self.assertFalse(r.answer([b"x"]))
+        r, out = self.raw_child(6, r)           # W250.13: pressed only once the child is in raw mode, or its `\r` is read as `\n`
+        with mock.patch.object(ptyrelay, "KEY_GAP", 0.01):
+            self.assertTrue(r.answer([b"ab", b"\r", b"c", b" ", b"d"]))
+        self.assertTrue(until(lambda: out.exists() and out.read_bytes() == b"ab\rc d", 5), out.exists() and out.read_bytes())
+        r.close(wait=True)
+        self.assertFalse(r.answer([b"x"]))
+
+    def raw_child(self, n, r=None):
+        """A relay (`r`, or a new one) whose child is in raw mode (a marker file says so) and writes the first `n` bytes it is typed to a file."""
+        d = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        r = r or ptyrelay.Relay(agent="plain")
+        r.start(["bash", "-c", "stty raw -echo; : > '%s/raw'; echo go; head -c %d > '%s/heard'; sleep 1" % (d, n, d)])
+        self.addCleanup(r.close)
+        self.assertTrue(until(lambda: (d / "raw").exists()))
+        return r, d / "heard"
+
+    FOOTER = "\x1b[1C↑/↓\x1b[1Cto\x1b[1Cnavigate\x1b[1C·\x1b[1C←/→\x1b[1Cto\x1b[1Cswitch\x1b[1C·\x1b[1Center\x1b[1Cto\x1b[1Cselect\x1b[1C·\x1b[1Cesc\x1b[1Cto\x1b[1Ccancel"
+
+    def claude_child(self, shell):
+        """A relay for "claude" whose child is in raw mode and then runs `shell`; the heard file has what it is typed."""
+        d = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        r = ptyrelay.Relay(agent="claude")
+        r.start(["bash", "-c", "stty raw -echo; : > '%s/raw'; %s; head -c 1 > '%s/heard'; sleep 1" % (d, shell, d)])
+        self.addCleanup(r.close)
+        self.assertTrue(until(lambda: (d / "raw").exists()))
+        return r, d / "heard"
+
+    def test_claude_keys_wait_for_the_dialog(self):
+        """W250.15: a claude that has drawn no question dialog (resumed at a question: its prompt is empty) is pressed nothing."""
+        r, heard = self.claude_child("echo '❯ ask me'; echo 'Interrupted · no answer saved for Claude'\"'\"'s questions'")
+        time.sleep(0.5)
+        self.assertFalse(r.dialog)
+        self.assertFalse(r.answer([b"x"]))
+        time.sleep(0.5)
+        self.assertFalse(heard.exists() and heard.read_bytes(), "a key was pressed with no dialog on the screen")
+
+    def test_claude_keys_go_in_once_its_dialog_footer_is_drawn_even_in_two_reads_with_cursor_moves_and_only_once(self):
+        a, b = self.FOOTER[:60], self.FOOTER[60:]
+        r, heard = self.claude_child("printf '%%s' '%s'; sleep 0.4; printf '%%s' '%s'" % (a, b))
+        self.assertTrue(until(lambda: r.dialog, 5), r.tail)
+        self.assertTrue(r.answer([b"x"]))
+        self.assertTrue(until(lambda: heard.exists() and heard.read_bytes() == b"x", 5))
+        self.assertFalse(r.dialog)                                    # the dialog is spent: a second answer waits for the next one
+        self.assertTrue(until(lambda: not r.pressing, 5))
+        self.assertFalse(r.answer([b"y"]))
+
+    def test_a_permission_prompt_is_not_a_question_dialog(self):
+        r, heard = self.claude_child("echo 'Do you want to proceed? 1. Yes 2. No   Esc to cancel · Tab to amend'")
+        time.sleep(0.5)
+        self.assertFalse(r.dialog)
+
+    def test_a_second_answer_while_the_first_is_pressed_is_refused_and_writes_nothing(self):
+        r, heard = self.raw_child(3)
+        with mock.patch.object(ptyrelay, "KEY_GAP", 0.3):
+            self.assertTrue(r.answer([b"a", b"b", b"c"]))
+            self.assertFalse(r.answer([b"X", b"Y"]))                  # at once: the first has 0.6s to go
+            self.assertTrue(until(lambda: not r.pressing, 5))
+        self.assertTrue(until(lambda: heard.exists() and heard.read_bytes() == b"abc", 5), heard.exists() and heard.read_bytes())
+        self.assertTrue(r.answer([b"z"]))                             # once the first is done, the next is taken
+
+    def test_a_message_sent_while_an_answer_is_pressed_is_typed_after_its_last_key(self):
+        r, heard = self.raw_child(20)
+        self.assertTrue(until(r._ready, 5))                           # a message could be typed now: only the answer holds it back
+        with mock.patch.object(ptyrelay, "KEY_GAP", 0.4):
+            self.assertTrue(r.answer([b"a", b"b", b"c", b"d", b"e", b"f"]))
+            self.assertTrue(r.send("M"))
+        self.assertTrue(until(lambda: heard.exists() and len(heard.read_bytes()) >= 20, 15), heard.exists() and heard.read_bytes())
+        self.assertEqual(heard.read_bytes(), b"abcdef\x1b[200~M\x1b[201~\r")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -117,6 +117,68 @@ INTERRUPT = {"opencode": (b"\x1b", b"\x1b")}
 INTERRUPT_GAP = 0.3
 
 
+# claude's own question dialog (the AskUserQuestion tool), as a real claude 2.1.357 drew and took it (a pty driven key by key, the
+# screen read after each; scripts/test_claude_chat.py `QuestionDialogKeys` repeats it against a fake model):
+#   - a tab per question, the cursor on its first row; the last tab is "Submit answers" / "Cancel", the cursor on "Submit answers".
+#   - a pick-one question: Down moves one row, Enter picks the row and goes to the next tab. Its last row, "Type something else",
+#     opens a text line on Enter: the words are typed there and Enter takes them and goes on.
+#   - a multiple-choice question: Down moves, Space toggles a row, and Enter on a row toggles it too (it does not go on). After
+#     the "Type something else" row comes one more row, "Next" ("Submit" when it is the only question), where Enter goes on. Enter on
+#     "Type something else" opens its text line here too: the words are typed, Enter takes them, the row is ticked with them and the
+#     cursor stays on it (a real 2.1.358, W250.15), so one Down reaches "Next". The words add to the ticked options.
+# What claude draws with a question dialog, whichever tab it is on: the footer "↑/↓ to navigate · ... · esc to cancel" (a permission prompt's
+# footer has no "navigate"; the typing line's has "ctrl+g to edit in vim", which only comes after keys that were pressed). Read from the
+# squashed text of the output (`_squash`), as the usage-limit menu is. A chat resumed at a question that was never answered draws no dialog
+# (a real 2.1.358 shows "Interrupted . no answer saved" and an empty prompt, W250.15), and the transcript still ends at the question.
+DIALOG_DRAWN = re.compile(r"tonavigate.{0,80}?esctocancel")
+_DIALOG_SEAM = 120
+
+
+DOWN, ENTER, SPACE = b"\x1b[B", b"\r", b" "
+KEY_GAP = 0.2               # seconds between the dialog's keys: kiro took a Down and an Enter in one write as an Enter
+
+
+def claude_answer_keys(questions, answers):
+    """The key presses (a list of bytes, one write each) that answer claude's question dialog `questions` (chat.py's
+    [{text, multi, options: [{label}]}]) with `answers`, one per question: {"pick": [option numbers from 0]} (one number for a
+    pick-one question), or {"other": "words"} (its "Type something else" row), which a multiple-choice question takes beside its
+    picks ({"pick": [...], "other": "words"}; the picks may then be none). Ends with Enter on "Submit answers". ValueError for
+    an answer that does not fit its question, so no key is sent for a half-checked form."""
+    if not isinstance(questions, list) or not questions or not isinstance(answers, list) or len(answers) != len(questions):
+        raise ValueError("one answer is needed for each question")
+    keys = []
+    for q, a in zip(questions, answers):
+        n = len(q.get("options") or [])
+        if not isinstance(a, dict) or n < 1:
+            raise ValueError("an answer is a pick or an other")
+        multi = bool(q.get("multi"))
+        words = a.get("other")
+        if "other" in a:
+            if (not isinstance(words, str) or not " ".join(words.split()) or (not multi and "pick" in a)
+                    or any(ord(c) < 32 or ord(c) == 127 for c in words.replace("\n", " ").replace("\t", " "))):
+                raise ValueError("words are not empty and have no control characters, and answer a pick-one question alone")
+            words = " ".join(words.split()).encode()
+        if not multi and words is not None:
+            keys += [DOWN] * n + [ENTER, words, ENTER]
+            continue
+        pick = a.get("pick", [] if words is not None else None)
+        if (not isinstance(pick, list) or (not pick and words is None) or len(set(pick)) != len(pick)
+                or (len(pick) > 1 and not multi) or any(type(i) is not int or not 0 <= i < n for i in pick)):
+            raise ValueError("a pick is the number of each option chosen, one for a pick-one question and at least one for a multiple-choice one")
+        if not multi:
+            keys += [DOWN] * pick[0] + [ENTER]
+            continue
+        at = 0
+        for i in sorted(pick):
+            keys += [DOWN] * (i - at) + [SPACE]
+            at = i
+        if words is not None:
+            keys += [DOWN] * (n - at) + [ENTER, words, ENTER]      # to "Type something else": its line takes the words and the cursor stays there
+            at = n
+        keys += [DOWN] * (n + 1 - at) + [ENTER]         # down to "Next" (one past "Type something else"), then Enter
+    return keys + [ENTER]
+
+
 class Relay:
     def __init__(self, log=None, agent="claude"):
         self.agent = agent
@@ -138,6 +200,10 @@ class Relay:
         self.opening = False        # run.sh is running the chat's headless opening turn: no agent to type into yet
         self._seam = b""            # the end of the last read, for a marker that straddles two
         self.outbox = queue.Queue()
+        self.dialog = False         # claude has drawn its question dialog since the process began or the last answer was pressed (`DIALOG_DRAWN`)
+        self._dialog_seam = ""      # the end of the last read's squashed text, for a footer that straddles two reads
+        self._dialog_carry = b""    # the start of an escape sequence cut by a read, held back
+        self.pressing = False       # an answer's keys (`answer`) are being pressed: another answer is refused, a message waits
         self.typed = False          # a message has gone in: the agent's start-up is behind it
         self.answered = False       # its first-launch question has been answered
         self.unsent = 0             # messages queued or taken by the typist and not yet typed
@@ -230,6 +296,7 @@ class Relay:
             self._follow_modes(data)
             self._follow_opening(data)
             self._follow_limit(data)
+            self._follow_dialog(data)
             if self.attached and self.out_fd is not None:
                 _try(os.write, self.out_fd, self._without_scrollback_erase(data))
         with self.lock:
@@ -315,6 +382,21 @@ class Relay:
                 self.limit_at = now
                 self.limit_resets = resets
                 self.limit_reset_at = dfs_limit.reset_at(resets, now)
+
+    def _follow_dialog(self, data):
+        """Note that claude has drawn a question dialog (`DIALOG_DRAWN`); `answer` presses keys only after that. As `_follow_limit` does."""
+        if self.agent != "claude":
+            return
+        raw = self._dialog_carry + data
+        self._dialog_carry = b""
+        cut = raw.rfind(b"\x1b")
+        if cut >= 0 and len(raw) - cut < _ESCAPE_CUT and not chatlog.ANSI.match(raw[cut:].decode(errors="replace")):
+            raw, self._dialog_carry = raw[:cut], raw[cut:]
+        seen = self._dialog_seam + _squash(_screen_text(raw, keep=len(raw)))
+        self._dialog_seam = seen[-_DIALOG_SEAM:]
+        if DIALOG_DRAWN.search(seen):
+            with self.lock:
+                self.dialog = True
 
     def _last_resets(self):
         """The last "resets ..." on the screen: the one nearest the menu is the one that is current."""
@@ -428,6 +510,41 @@ class Relay:
             self.log("message of %d characters queued (%d waiting)" % (len(text), self.outbox.qsize()))
             return True
 
+    def answer(self, keys):
+        """Write `keys` (`claude_answer_keys`) to the agent one at a time, `KEY_GAP` apart, on a thread of their own, so the
+        caller does not wait. One answer is pressed at a time: while one is running another is refused (two would be
+        interleaved into the dialog), and a message from `send` is typed after its last key. False if it is not running, an
+        answer is still being pressed, or (claude) no question dialog has been drawn since it began or the last answer: the
+        keys would go into its prompt, where words are sent as a message."""
+        with self.lock:
+            if not self.live:
+                self.log("answer of %d keys refused: the agent is not running" % len(keys))
+                return False
+            if self.pressing:
+                self.log("answer of %d keys refused: the keys of an earlier answer are still being pressed" % len(keys))
+                return False
+            if self.agent == "claude" and not self.dialog:
+                self.log("answer of %d keys refused: claude has drawn no question dialog (a chat resumed at a question shows none), and its keys would go into its prompt" % len(keys))
+                return False
+            self.dialog = False
+            self.pressing = True
+        self.log("answer of %d keys sent to the question dialog" % len(keys))
+
+        def press():
+            try:
+                for i, key in enumerate(keys):
+                    if i:
+                        time.sleep(KEY_GAP)
+                    with self.lock:
+                        if self.fd is None:
+                            return
+                        _try(os.write, self.fd, key)
+            finally:
+                with self.lock:
+                    self.pressing = False
+        threading.Thread(target=press, daemon=True).start()
+        return True
+
     def interrupt(self):
         """Stop what the agent is answering, as pressing Esc in its terminal does: messages still
         waiting to be typed are dropped, then the agent's interrupt keys (ESC; twice for opencode) are written to it. Returns how many messages were
@@ -504,18 +621,26 @@ class Relay:
                 at_menu, at_limit = self.limit_menu, self.limit_at   # at_limit is 0.0 when the chat is not known to be at a limit
             if at_menu:
                 self._leave_limit_menu()
-            with self.lock:
-                fd = self.fd
-                if fd is None:
-                    self.log("message of %d characters dropped: the agent ended before it was typed" % len(text))
-                    return
-                if self.stops != stops:
-                    self.log("message of %d characters dropped: interrupted before it was typed" % len(text))
-                    continue
-                _try(os.write, fd, b"\x1b[200~" + text.encode() + b"\x1b[201~")
-                self.typed_at, self.typed_out = time.time(), self.total_out
-                self.typed = True
-                self.unsent = max(0, self.unsent - 1)
+            dropped = False
+            while True:         # an answer's keys (`answer`) are not broken by a message: it waits until the last key is pressed
+                with self.lock:
+                    fd = self.fd
+                    if fd is None:
+                        self.log("message of %d characters dropped: the agent ended before it was typed" % len(text))
+                        return
+                    if self.stops != stops:
+                        self.log("message of %d characters dropped: interrupted before it was typed" % len(text))
+                        dropped = True
+                        break
+                    if not self.pressing:
+                        _try(os.write, fd, b"\x1b[200~" + text.encode() + b"\x1b[201~")
+                        self.typed_at, self.typed_out = time.time(), self.total_out
+                        self.typed = True
+                        self.unsent = max(0, self.unsent - 1)
+                        break
+                time.sleep(0.05)
+            if dropped:
+                continue
             self.log("typed %d characters after %.1fs wait (%s)" % (
                 len(text), time.time() - waited, "settled" if time.time() - waited < limit
                 else "the agent had not settled in %ds, typed anyway" % limit))
