@@ -702,7 +702,7 @@ class Pane(unittest.TestCase):
         ui.tree_add("W1")
         self.assertEqual(added, [("W1", "a title", "W1.3", "")])
 
-    def test_x_asks_for_a_ux_review_and_takes_it_off_again(self):
+    def test_x_requires_the_ux_review_and_puts_it_back_again(self):
         ui = self.ui
         logged = []
         saved = (TUI.dfs_tree.append_log, TUI.dfs_tree.is_ux)
@@ -712,7 +712,7 @@ class Pane(unittest.TestCase):
         ui.act(ord("X"))
         ui.act(ord("X"))
         self.assertEqual(logged, [("W1", "ux"), ("W1", "noux")])
-        self.assertIn("no UI/UX review", ui.msg)
+        self.assertIn("leaves the UI/UX review to the reviewer", ui.msg)
 
     def stub_delete(self, name, result):
         calls = []

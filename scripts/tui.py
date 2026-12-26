@@ -958,7 +958,7 @@ KEYS = [
     ("items", "w", ord("w"), "work-all", "work the roadmap depth-first (add `stop` to end at a usage limit), or stop it after the runs in flight"),
     ("items", "n", ord("n"), "pin", "pin this item as where the work goes next (again: unpin)"),
     ("items", "s", ord("s"), "draft", "mark it a draft, which the work passes over (again: ready); n still pins it"),
-    ("items", "X", ord("X"), "ux", "add a UI/UX step to this item's final review (again: take it off)"),
+    ("items", "X", ord("X"), "ux", "require the UI/UX step of this item's final review in full (again: back to the reviewer's call)"),
     ("items", "P", ord("P"), "open-pr", "GitHub mode: push this finished item's branch and open its pull request (asks first)"),
     ("items", "K", ord("K"), "stop", "stop this item's running chain (asks first)"),
     ("items", "D", ord("D"), "delete", "delete this item; its files are kept under .dfs/archive/deleted (asks first)"),
@@ -5215,8 +5215,8 @@ class UI(WorkMixin):
         self.msg = self.event("review", "added %s under %s" % (nid, parent or item))
 
     def toggle_ux(self, item):
-        """`X`: ask for a UI/UX review of the item, which adds one step to its final review's
-        brief, or take it off again. A log entry, so the task file says when."""
+        """`X`: require the UI/UX step of the item's final review (every brief has it; the reviewer
+        decides when it applies) in full, or put it back to the reviewer's call. A log entry, so the task file says when."""
         if item is None:
             return
         try:
@@ -5226,8 +5226,8 @@ class UI(WorkMixin):
             self.msg = "not changed: %s" % e
             return
         self.reload()
-        self.msg = self.event("order", "%s will get a UI/UX review" % item if on
-                              else "%s has no UI/UX review" % item)
+        self.msg = self.event("order", "%s must get a UI/UX review" % item if on
+                              else "%s leaves the UI/UX review to the reviewer" % item)
 
     def toggle_draft(self, item):
         """`s`: mark the item a draft, which the work never picks (`n` and a run by hand

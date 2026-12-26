@@ -171,7 +171,7 @@ def state_for(task: str):
         review_rounds=dfs_tree.review_rounds_unsettled(t),
         # Marked a draft: the work never picks it, but a pin or a run by hand works it.
         draft=int(dfs_tree.is_draft(t)),
-        # The author asked for a UI/UX review: the final review's brief has one more step.
+        # The author required a UI/UX review: the final review's step 7 says to apply it in full.
         ux=int(dfs_tree.is_ux(t)),
         # GitHub mode: the pull request's url once opened ("" before), and whether the
         # Open PR mark applies now (a finished task held for it).
@@ -1108,17 +1108,21 @@ def _round_note(t):
                 n + 1, n, "" if n == 1 else "s", last), ""]
 
 
-# The step the author's UI/UX option adds to the review's list (`dfs_tree.is_ux`).
-UX_STEP = ("7. **Is the UI/UX right?** The author asked for a UI/UX review of this task, so "
-           "judge what a person sees and does, not only the code. Open every screenshot "
-           "(`.dfs/artefacts/<uuid>.png`) the nodes name, and run the changed web page or "
-           "terminal screen yourself where you can. Look for: a state with no feedback "
-           "(empty, loading, failed), a label or message that does not say what happens, "
-           "an action that is hard to find or cannot be undone, text that does not fit a "
-           "360px phone, and anything that differs from the page's neighbours. Add an open "
-           "node for each finding that shows the Goal is not met; a lesser one rides in a "
-           "node beside it or in your `ok`. A task that changes nothing a person sees says "
-           "so in your `ok`.")
+# Step 7 of the review's list, in every brief: the reviewer decides whether the work changed a UI.
+# An author's `ux` entry (`dfs_tree.is_ux`) adds UX_ASKED: apply it in full.
+UX_STEP = ("7. **Is the UI/UX right?** Apply this when the work changed what a person sees or "
+           "does in any UI of the system: the web pages, the terminal screen, and the MCP "
+           "tools and their output. When it changed none of them, say so in a line in your "
+           "`ok` and move on. Where it did, judge what a person sees and does, not only the "
+           "code. Open every screenshot (`.dfs/artefacts/<uuid>.png`) the nodes name, and run "
+           "the changed web page, terminal screen or MCP tool yourself where you can. Look "
+           "for: a state with no feedback (empty, loading, failed), a label or message that "
+           "does not say what happens, an action that is hard to find or cannot be undone, "
+           "text that does not fit a 360px phone, and anything that differs from its "
+           "neighbours. Add an open node for each finding that shows the Goal is not met; a "
+           "lesser one rides in a node beside it or in your `ok`.")
+UX_ASKED = (" The author asked for this review of this task (a `ux` entry): apply it in "
+            "full, even where the change looks small.")
 
 
 def review_brief(task: str) -> str:
@@ -1171,8 +1175,7 @@ def review_brief(task: str) -> str:
            "instead, remove nothing, since the task will be worked again.",
            "",
           ]
-    if dfs_tree.is_ux(t):
-        out[-1:-1] = [UX_STEP]
+    out[-1:-1] = [UX_STEP + (UX_ASKED if dfs_tree.is_ux(t) else "")]
     out += _round_note(t) + _record_block(task, "review") + [
            "### The task's commits, oldest first", ""]
     for nd in sorted(t["nodes"], key=lambda n: n["n"]):

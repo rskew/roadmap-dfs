@@ -1707,7 +1707,7 @@ function drawTask() {
       <button class="btn" data-act="add" data-parent="">Add a node</button>
       <button class="btn" data-act="edittask">Edit task</button>
       ${t.status !== "done" ? `<button class="btn" data-act="draft" data-draft="${t.draft ? "0" : "1"}" aria-pressed="${t.draft}" title="${t.draft ? "The work passes it over; Ready puts it back in its turn" : "Mark it a draft: the work passes it over until it is ready"}">${t.draft ? "Draft: mark ready" : "Mark as draft"}</button>` : ""}
-      ${t.status !== "done" ? `<button class="btn" data-act="ux" data-ux="${t.ux ? "0" : "1"}" aria-pressed="${!!t.ux}" title="${t.ux ? "The final review also judges the UI and UX; this turns that off" : "Add a UI/UX step to the final review of this task"}">${t.ux ? "UI/UX review: on" : "Add UI/UX review"}</button>` : ""}
+      ${t.status !== "done" ? `<button class="btn" data-act="ux" data-ux="${t.ux ? "0" : "1"}" aria-pressed="${!!t.ux}" title="${t.ux ? "The final review must apply its UI/UX step in full; this puts it back to the reviewer's call" : "The final review applies its UI/UX step when the work changed a UI; this makes it apply it in full"}">${t.ux ? "UI/UX review: required" : "Require UI/UX review"}</button>` : ""}
       ${t.pr_ready ? `<button class="btn primary" data-act="openpr" title="Push the branch and open its pull request with gh">Open PR</button>` : ""}
       ${t.pr ? `<a class="btn" href="${esc(t.pr)}" target="_blank" rel="noopener">Pull request</a>` : ""}
       <button class="btn" data-act="deletetask">Delete task</button>
@@ -2548,9 +2548,8 @@ function newTaskForm() {
   form(`<h3>Add a task</h3>
     <div><label for="nn">Name</label>${line("nn", "name", "", ' placeholder="A few words"')}</div>
     <div><label for="ng">Goal, in your own words: what done looks like, and why</label><textarea id="ng" name="goal"></textarea></div>
-    <div><label><input type="checkbox" id="ndr" name="draft"> Draft: the work passes it over until you mark it ready; pin it or run it to work it now</label></div>
-    <div><label><input type="checkbox" id="nux" name="ux"> UI/UX review: the final review also judges what a person sees and does</label></div>${buttons("Add task")}`,
-    async fd => { const res = await api("api/new", { name: fd.get("name"), goal: fd.get("goal"), draft: fd.get("draft") === "on", ux: fd.get("ux") === "on" }); toast("Added " + res.added + "."); S.sig = ""; await render(true); });
+    <div><label><input type="checkbox" id="ndr" name="draft"> Draft: the work passes it over until you mark it ready; pin it or run it to work it now</label></div>${buttons("Add task")}`,
+    async fd => { const res = await api("api/new", { name: fd.get("name"), goal: fd.get("goal"), draft: fd.get("draft") === "on" }); toast("Added " + res.added + "."); S.sig = ""; await render(true); });
 }
 function editTaskForm() {
   const t = S.task;
@@ -2704,7 +2703,7 @@ document.addEventListener("click", e => {
     add: () => addForm(d.parent), accept: acceptForm,
     workstart: workStart, workstop: workStop,
     chainstop: () => chainStopForm(d.item),
-    ux: async () => { try { const on = d.ux === "1"; wrote(await api("api/ux", { task: S.task.id, ux: on }), on ? S.task.id + " will get a UI/UX review." : S.task.id + " has no UI/UX review."); } catch (e) { toast(e.message, true); } },
+    ux: async () => { try { const on = d.ux === "1"; wrote(await api("api/ux", { task: S.task.id, ux: on }), on ? S.task.id + " must get a UI/UX review." : S.task.id + " leaves the UI/UX review to the reviewer."); } catch (e) { toast(e.message, true); } },
     draft: async () => { try { const on = d.draft === "1"; wrote(await api("api/draft", { task: S.task.id, draft: on }), on ? S.task.id + " is a draft: the work passes it over." : S.task.id + " is ready: the work takes it in its turn."); } catch (e) { toast(e.message, true); } },
     openpr: async () => { if (!confirm("Push dfs/" + S.task.id + " and open its pull request with gh?")) return; try { wrote(await api("api/open_pr", { task: S.task.id }), "Opened the pull request for " + S.task.id + "."); } catch (e) { toast(e.message, true); } },
     workhere: async () => { try { S.work = await api("api/work/pin", { item: d.item }); toast(S.work.pinned ? "The work goes to " + d.item + " next." : "Next is automatic."); S.sig = ""; render(true); } catch (e) { toast(e.message, true); } },

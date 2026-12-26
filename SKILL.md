@@ -264,10 +264,12 @@ your lines are yours.
   finding that shows the Goal is not met arrives as a new open node (lesser ones
   batched into one), and the next session fixes it. Reviews repeat until one comes
   back ok; the budget of sessions a run is given is the backstop for a loop.
-  If the author turned on the task's UI/UX review (a `ux` log entry; the web page's
-  "Add UI/UX review" button or the terminal's `X`), the reviewer's brief has a seventh
-  step for what a person sees and does. A node that changes what the user sees names a
-  screenshot, so the reviewer has something to open.
+  Every review's brief has a seventh step, the UI/UX review: the reviewer applies it
+  when the work changed what a person sees or does in any UI of the system (the web
+  pages, the terminal screen, the MCP tools and their output), and says in a line when it
+  changed none. A node that changes what the user sees names a screenshot, so the
+  reviewer has something to open. A `ux` log entry (the web page's "Require UI/UX
+  review" button or the terminal's `X`) tells the reviewer to apply the step in full.
 - **The session that completes the tree writes the `## Summary`**, in the same commit
   as the last node: a section ABOVE `## Goal` (add it, or rewrite it if a review
   reopened the task), two to four plain sentences for someone who has not read the
