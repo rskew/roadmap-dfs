@@ -188,6 +188,55 @@ class QuestionDialog(FirstMessage):
         self.assertIsNone(self.asked({"questions": [COLOUR, size]}, "Blue", wait=8))
 
 
+SIZE = {"question": "Which size?", "header": "Size", "multiSelect": False,
+        "options": [{"label": "Small", "description": "s"}, {"label": "Large", "description": "l"}]}
+FRUIT = {"question": "Which fruits?", "header": "Fruit", "multiSelect": True,
+         "options": [{"label": "Apple", "description": "a"}, {"label": "Pear", "description": "p"}, {"label": "Plum", "description": "u"}]}
+
+
+@unittest.skipUnless(CLAUDE, "no claude here")
+class QuestionDialogKeys(FirstMessage):
+    """What the page's form assumes of a screen chat's claude: the keys of `ptyrelay.claude_answer_keys` answer any question
+    dialog (several questions, multiple choice, "something else"), checked on the newest claude in /nix/store against the fake model
+    (by hand on the real model with 2.1.357: see the comment above `ptyrelay.DOWN`). The answers are read from the tool result
+    claude sends the model next."""
+
+    def keyed(self, ask, answers, wait=40):
+        self.start(ask=ask)
+        self.relay.send("ask me")
+        self.assertTrue(until(lambda: len(self.model.requests) == 1, 30), "claude was not asked: %s" % self.logged)
+        time.sleep(4)                               # the dialog is drawn
+        qs = [{"multi": q["multiSelect"], "options": q["options"]} for q in ask["questions"]]
+        self.assertTrue(self.relay.answer(ptyrelay.claude_answer_keys(qs, answers)))
+        if not until(lambda: len(self.model.requests) >= 2, wait):
+            self.fail("claude sent no answer: %s" % self.logged)
+        return json.dumps(json.loads(self.model.requests[1])["messages"][-1])
+
+    def test_a_pick_one_question_alone_is_answered_by_its_keys(self):
+        got = self.keyed({"questions": [COLOUR]}, [{"pick": [2]}])
+        self.assertIn('=\\"Blue\\"', got)
+
+    def test_a_multiple_choice_question_alone_is_answered_by_its_keys(self):
+        got = self.keyed({"questions": [FRUIT]}, [{"pick": [0, 2]}])
+        self.assertIn('Apple, Plum', got)
+        self.assertNotIn('Pear', got)
+
+    def test_two_questions_are_answered_one_each_pick_one_then_multiple_choice(self):
+        got = self.keyed({"questions": [COLOUR, FRUIT]}, [{"pick": [1]}, {"pick": [1, 2]}])
+        self.assertIn('=\\"Green\\"', got)
+        self.assertIn('Pear, Plum', got)
+
+    def test_two_questions_are_answered_multiple_choice_then_pick_one(self):
+        got = self.keyed({"questions": [FRUIT, SIZE]}, [{"pick": [2]}, {"pick": [1]}])
+        self.assertIn('=\\"Plum\\"', got)
+        self.assertIn('=\\"Large\\"', got)
+
+    def test_words_of_the_authors_own_answer_a_pick_one_question(self):
+        got = self.keyed({"questions": [COLOUR, SIZE]}, [{"other": "Teal, a bit dark"}, {"pick": [0]}])
+        self.assertIn("Teal, a bit dark", got)
+        self.assertIn('=\\"Small\\"', got)
+
+
 @unittest.skipUnless(CLAUDE, "no claude here")
 class HeadlessTurn(unittest.TestCase):
     """The page's own chats are `claude -p` turns (run.sh `--chat-turn`: `-p`, `--output-format json`, `--session-id`, then

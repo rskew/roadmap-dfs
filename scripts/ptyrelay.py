@@ -117,6 +117,51 @@ INTERRUPT = {"opencode": (b"\x1b", b"\x1b")}
 INTERRUPT_GAP = 0.3
 
 
+# claude's own question dialog (the AskUserQuestion tool), as a real claude 2.1.357 drew and took it (a pty driven key by key, the
+# screen read after each; scripts/test_claude_chat.py `QuestionDialogKeys` repeats it against a fake model):
+#   - a tab per question, the cursor on its first row; the last tab is "Submit answers" / "Cancel", the cursor on "Submit answers".
+#   - a pick-one question: Down moves one row, Enter picks the row and goes to the next tab. Its last row, "Type something else",
+#     opens a text line on Enter: the words are typed there and Enter takes them and goes on.
+#   - a multiple-choice question: Down moves, Space toggles a row, and Enter on a row toggles it too (it does not go on). After
+#     the "Type something else" row comes one more row, "Next", where Enter goes to the next tab.
+DOWN, ENTER, SPACE = b"\x1b[B", b"\r", b" "
+KEY_GAP = 0.2               # seconds between the dialog's keys: kiro took a Down and an Enter in one write as an Enter
+
+
+def claude_answer_keys(questions, answers):
+    """The key presses (a list of bytes, one write each) that answer claude's question dialog `questions` (chat.py's
+    [{text, multi, options: [{label}]}]) with `answers`, one per question: {"pick": [option numbers from 0]} (one number for a
+    pick-one question) or {"other": "words"} (a pick-one question only: its "Type something else" row). Ends with Enter on
+    "Submit answers". ValueError for an answer that does not fit its question, so no key is sent for a half-checked form."""
+    if not isinstance(questions, list) or not questions or not isinstance(answers, list) or len(answers) != len(questions):
+        raise ValueError("one answer is needed for each question")
+    keys = []
+    for q, a in zip(questions, answers):
+        n = len(q.get("options") or [])
+        if not isinstance(a, dict) or n < 1:
+            raise ValueError("an answer is a pick or an other")
+        if "other" in a:
+            words = a["other"]
+            if (q.get("multi") or not isinstance(words, str) or not " ".join(words.split())
+                    or any(ord(c) < 32 or ord(c) == 127 for c in words.replace("\n", " ").replace("\t", " "))):
+                raise ValueError("words are the answer to a pick-one question only, not empty and with no control characters")
+            keys += [DOWN] * n + [ENTER, " ".join(words.split()).encode(), ENTER]
+            continue
+        pick = a.get("pick")
+        if (not isinstance(pick, list) or not pick or len(set(pick)) != len(pick) or (len(pick) > 1 and not q.get("multi"))
+                or any(type(i) is not int or not 0 <= i < n for i in pick)):
+            raise ValueError("a pick is the number of each option chosen, one for a pick-one question and at least one for a multiple-choice one")
+        if not q.get("multi"):
+            keys += [DOWN] * pick[0] + [ENTER]
+            continue
+        at = 0
+        for i in sorted(pick):
+            keys += [DOWN] * (i - at) + [SPACE]
+            at = i
+        keys += [DOWN] * (n + 1 - at) + [ENTER]         # down to "Next" (one past "Type something else"), then Enter
+    return keys + [ENTER]
+
+
 class Relay:
     def __init__(self, log=None, agent="claude"):
         self.agent = agent
@@ -427,6 +472,27 @@ class Relay:
             self.unsent += 1
             self.log("message of %d characters queued (%d waiting)" % (len(text), self.outbox.qsize()))
             return True
+
+    def answer(self, keys):
+        """Write `keys` (`claude_answer_keys`) to the agent one at a time, `KEY_GAP` apart, on a thread of their own, so the
+        caller does not wait. A message the typist is about to write goes in between two keys at worst: callers send an
+        answer only while the agent waits at its dialog. False if it is not running."""
+        with self.lock:
+            if not self.live:
+                self.log("answer of %d keys refused: the agent is not running" % len(keys))
+                return False
+        self.log("answer of %d keys sent to the question dialog" % len(keys))
+
+        def press():
+            for i, key in enumerate(keys):
+                if i:
+                    time.sleep(KEY_GAP)
+                with self.lock:
+                    if self.fd is None:
+                        return
+                    _try(os.write, self.fd, key)
+        threading.Thread(target=press, daemon=True).start()
+        return True
 
     def interrupt(self):
         """Stop what the agent is answering, as pressing Esc in its terminal does: messages still

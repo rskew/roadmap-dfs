@@ -857,5 +857,59 @@ class Hosting(unittest.TestCase):
         self.assertEqual(made, ["a", "b", "c"])
 
 
+class AnswerKeys(unittest.TestCase):
+    """`claude_answer_keys`: the key presses for claude's question dialog, as a real claude 2.1.357 took them (test_claude_chat
+    `QuestionDialogKeys` sends them to one). A pure function, so every shape and every refusal is checked here."""
+    D, E, S = ptyrelay.DOWN, ptyrelay.ENTER, ptyrelay.SPACE
+    ONE = {"options": [{"label": "Red"}, {"label": "Green"}, {"label": "Blue"}]}
+    MANY = {"multi": True, "options": [{"label": "Apple"}, {"label": "Pear"}, {"label": "Plum"}]}
+
+    def test_a_pick_one_answer_goes_down_to_its_row_and_enters_then_submits(self):
+        keys = ptyrelay.claude_answer_keys([self.ONE], [{"pick": [2]}])
+        self.assertEqual(keys, [self.D, self.D, self.E, self.E])
+        self.assertEqual(ptyrelay.claude_answer_keys([self.ONE], [{"pick": [0]}]), [self.E, self.E])
+
+    def test_a_multiple_choice_answer_toggles_each_row_then_goes_to_next_below_something_else(self):
+        keys = ptyrelay.claude_answer_keys([self.MANY], [{"pick": [2, 0]}])     # in any order: the cursor only goes down
+        self.assertEqual(keys, [self.S, self.D, self.D, self.S, self.D, self.D, self.E, self.E])
+        self.assertEqual(ptyrelay.claude_answer_keys([self.MANY], [{"pick": [1]}]),
+                         [self.D, self.S] + [self.D] * 3 + [self.E, self.E])
+
+    def test_words_go_in_the_something_else_row_after_every_option(self):
+        keys = ptyrelay.claude_answer_keys([self.ONE], [{"other": "  Teal,\n a bit dark "}])
+        self.assertEqual(keys, [self.D] * 3 + [self.E, b"Teal, a bit dark", self.E, self.E])
+
+    def test_each_question_is_answered_in_turn_and_only_the_last_is_followed_by_the_submit_enter(self):
+        keys = ptyrelay.claude_answer_keys([self.ONE, self.MANY], [{"pick": [1]}, {"pick": [0]}])
+        self.assertEqual(keys, [self.D, self.E] + [self.S] + [self.D] * 4 + [self.E, self.E])
+
+    def test_an_answer_that_does_not_fit_its_question_sends_no_key(self):
+        bad = ([{"pick": [3]}], [{"pick": [-1]}], [{"pick": []}], [{"pick": [0, 1]}], [{"pick": [True]}], [{"pick": "0"}],
+               [{"other": ""}], [{"other": "a\x1bb"}], [{"other": 5}], [{}], ["Red"], [{"pick": [0]}, {"pick": [0]}], [])
+        for answers in bad:
+            with self.subTest(answers=answers), self.assertRaises(ValueError):
+                ptyrelay.claude_answer_keys([self.ONE], answers)
+        for answers in ([{"other": "x"}], [{"pick": []}], [{"pick": [0, 0]}]):
+            with self.subTest(answers=answers), self.assertRaises(ValueError):
+                ptyrelay.claude_answer_keys([self.MANY], answers)       # a multiple-choice question takes no words
+        with self.assertRaises(ValueError):
+            ptyrelay.claude_answer_keys([], [])
+
+
+class Answering(unittest.TestCase):
+    def test_answer_writes_the_keys_in_order_and_is_refused_when_the_agent_is_gone(self):
+        r = ptyrelay.Relay()
+        self.assertFalse(r.answer([b"x"]))
+        out = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None)) / "heard"
+        self.addCleanup(shutil.rmtree, out.parent, ignore_errors=True)
+        r.start(["bash", "-c", "stty raw -echo; head -c 6 > '%s'; sleep 1" % out])
+        self.addCleanup(r.close)
+        with mock.patch.object(ptyrelay, "KEY_GAP", 0.01):
+            self.assertTrue(r.answer([b"ab", b"\r", b"c", b" ", b"d"]))
+        self.assertTrue(until(lambda: out.exists() and out.read_bytes() == b"ab\rc d", 5), out.exists() and out.read_bytes())
+        r.close(wait=True)
+        self.assertFalse(r.answer([b"x"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
