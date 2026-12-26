@@ -35,32 +35,41 @@ is an aid, never the carrier.
    its own box (`overflow-x: auto`) and says so in its caption. `_TEMPLATE.html` already
    does all this; `_TEMPLATE_ANSWER.html` does it for the answer form alone, so a page
    drawn above the form brings its own rules for 360px.
-4. **State the layout, do not solve it.** The drawing's `.dg`, `.box` and `.link` rules
+4. **Draw in light and dark.** The viewer is light or dark, by the author's switch or the system's, and passes
+   that to the page as its `prefers-color-scheme`, so a page needs CSS and no script. Both templates define their
+   colours as custom properties on `:root` (`--paper`, `--panel`, `--ink`, `--muted`, `--soft`, `--line`), light by
+   default, with the dark values under `@media (prefers-color-scheme: dark)`, and set `color-scheme: light dark`.
+   Write every colour as `var(--...)`; a colour of your own gets a light and a dark value in those two blocks.
+   Keep text at 4.5:1 against what is behind it in both modes. A page made before this has no dark rule: it stays
+   as it is, and the viewer shows it on white.
+5. **State the layout, do not solve it.** The drawing's `.dg`, `.box` and `.link` rules
    are in `_TEMPLATE.html`, not in the answer template: copy them into an answer page that
    draws boxes and arrows. Boxes are plain blocks in a flex column, the
    arrows are the `.link` rows between them, and a media query turns the column into a
    row. Every box carries `data-node="<name>"`, which is how the checker reports an
    overlap by name rather than as two rectangles.
-5. **Check it, then look at it:**
+6. **Check it, then look at it:**
 
        <scripts>/artefact_check.sh .dfs/artefacts/<uuid>.html
 
    (`<scripts>` is the directory your briefing names.) It takes `playwright` from PATH,
    else from the dev shell `.dfs/playwright-shell` names, else from nixpkgs. It renders
-   headless at desktop width and as a 360px touch screen (`--mobile-width N`, `0` to
-   skip) and fails on: overlapping boxes, text that does not fit or is under 12px,
+   headless at desktop width, again with a dark colour scheme, and as a 360px touch
+   screen (`--mobile-width N`, `0` to skip), and fails on: overlapping boxes, text that does not fit or is under 12px,
    console errors, failed requests, a blank page, no `width=device-width` viewport,
    content wider than the phone, controls under 32px high, and a slider that changes
    nothing but its own number (each range input is moved to its minimum and maximum and
    the page compared without that slider's label and every `<output>`, so put a result
-   in an ordinary element). It writes `/tmp/artefact-check/<uuid>.png` and
+   in an ordinary element), and, for a page with a `prefers-color-scheme` rule, text under
+   4.5:1 contrast (3:1 when large) in either mode; the dark pass reports as `[dark]`.
+   It writes `/tmp/artefact-check/<uuid>.png`, `<uuid>-dark.png` and
    `<uuid>-mobile.png`.
 
    **Read the mobile image once the checks are clean, and do not skip it.** The checker
    misses clipped labels and diagrams that are legible and say the wrong thing; a box
    needs noticeably more height than its text appears to want. Reading it costs
    context, so do it once, not on every iteration.
-6. **Name it by its path**, `.dfs/artefacts/<uuid>.html`, in the raise, Hypothesis or
+7. **Name it by its path**, `.dfs/artefacts/<uuid>.html`, in the raise, Hypothesis or
    Summary. The web page turns the path (or a bare `<uuid>.html` the task has) into a link
    and lists every artefact a task names under the task; the screen's `v` pane lists
    them too. `http://localhost:<port>/<uuid>.html` (`DFS_ARTEFACT_PORT`, 3016 unless set)
@@ -121,7 +130,8 @@ screenshot's and the author's judgement.
 
 The form at the foot of `templates/_TEMPLATE_ANSWER.html`, from the comment that says to
 keep it to the end of the file, is the one part every answer page shares. It carries its
-own style and script and needs nothing above it, so the page around it is yours. Edit
+own rules and script and needs nothing above it but the colour properties in the template's first style block, so the page
+around it is yours. Edit
 only its options: one radio button each, whose `value` is the answer as the author should
 be seen to give it, so write the decision, not a letter (a Hypothesis page whose Correct
 button says it all may drop them). The form sends the option chosen and the author's

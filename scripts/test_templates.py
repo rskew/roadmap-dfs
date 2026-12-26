@@ -103,5 +103,28 @@ class MobileFirst(unittest.TestCase):
         self.assertIn("a.tile .thumb iframe\")]", web, "a thumbnail of an answer page reads its state through the viewer")
 
 
+class LightAndDark(unittest.TestCase):
+    """A page copied from a template is right in the viewer's light and dark modes, which reach the frame as the
+    `prefers-color-scheme` of the page (the viewer's `color-scheme`, measured in Chromium)."""
+
+    def test_every_colour_is_a_property_with_a_light_value_and_a_dark_one(self):
+        for p in sorted(TEMPLATES.glob("_TEMPLATE*.html")):
+            css = p.read_text()
+            root = re.search(r":root \{([^}]*)\}", css)
+            dark = re.search(r"@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}", css)
+            self.assertIsNotNone(root, p.name)
+            self.assertIsNotNone(dark, p.name + ": no dark values")
+            self.assertIn("color-scheme: light dark", root.group(1), p.name)
+            props = re.findall(r"(--[\w-]+):", root.group(1))
+            self.assertEqual(props, re.findall(r"(--[\w-]+):", dark.group(1)), p.name + ": a property with one mode only")
+            rest = css.replace(root.group(0), "").replace(dark.group(0), "")
+            self.assertNotRegex(rest, r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", p.name + ": a colour written as a literal")
+
+    def test_the_answer_form_uses_only_the_properties_the_page_defines(self):
+        page = (TEMPLATES / "_TEMPLATE_ANSWER.html").read_text()
+        defined = set(re.findall(r"(--[\w-]+):", re.search(r":root \{([^}]*)\}", page).group(1)))
+        self.assertLessEqual(set(re.findall(r"var\((--[\w-]+)", page)), defined)
+
+
 if __name__ == "__main__":
     unittest.main()

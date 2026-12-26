@@ -79,5 +79,29 @@ class AMissingFontConfigIsNotABlankPage(unittest.TestCase):
         self.assertNotIn("FAIL blank", out)
 
 
+class ADarkPageMustBeReadableInDark(unittest.TestCase):
+    """A page with a `prefers-color-scheme` rule draws in both modes, so its text is held to 4.5:1 in each."""
+    run_check = ASliderMustChangeWhatTheReaderSees.run_check
+    PAGE = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>t</title><style>:root{--bg:#fff;--box:#eee;--ink:#111;color-scheme:light dark}'
+            '@media (prefers-color-scheme: dark){:root{--bg:#171a1d;--box:#222;--ink:%s}}'
+            'body{background:var(--bg);color:var(--ink);font:16px sans-serif}.b{background:var(--box);padding:10px}</style>'
+            '<div class="b" data-node="box">Some words the reader can read.</div>')
+
+    def test_dark_text_on_a_dark_box_is_refused_naming_the_box(self):
+        out = self.run_check(self.PAGE % "#2a2e33")
+        self.assertRegex(out, r'FAIL \[dark\] contrast: "box" text is [\d.]+:1')
+        self.assertNotRegex(out, r"FAIL contrast")
+
+    def test_light_text_on_a_dark_box_is_accepted_and_a_dark_picture_is_written(self):
+        out = self.run_check(self.PAGE % "#e9e7e1")
+        self.assertNotIn("contrast", out)
+        self.assertIn("-dark.png", out)
+
+    def test_a_page_with_no_dark_rule_is_not_held_to_it(self):
+        out = self.run_check(self.PAGE.replace("@media (prefers-color-scheme: dark)", "@media print") % "#2a2e33")
+        self.assertNotIn("contrast", out)
+
+
 if __name__ == "__main__":
     unittest.main()

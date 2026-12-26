@@ -2082,6 +2082,19 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual(send(b"", mode="dark")[0], 200)
         self.assertEqual((state(), get("dark")[0]), (dict(light="", dark=""), 404))
 
+    def test_the_viewers_theme_reaches_an_artefact_frame_as_its_color_scheme(self):
+        """An artefact's `prefers-color-scheme` follows the `color-scheme` its frame inherits from the page root
+        (measured in Chromium: forced dark under a light system gives a dark frame, and the reverse). So the root
+        must say which scheme it is in, in every state, and no rule may pin a frame to one."""
+        import re
+        web = Path(dfs_web.__file__).parent / "web"
+        css, html = (web / "design.css").read_text(), (web / "index.html").read_text()
+        self.assertEqual(re.findall(r"color-scheme:\s*(\w+);", css), ["light", "dark", "dark"])
+        self.assertRegex(css, r':root:not\(\[data-theme="light"\]\)')
+        for page in (css, html):
+            for rule in re.findall(r"[^{}]*iframe[^{}]*\{[^}]*\}", page):
+                self.assertNotIn("color-scheme", rule, rule)
+
     def test_the_dark_washes_stay_visible_and_their_text_readable(self):
         import re
         css = (Path(dfs_web.__file__).parent / "web" / "design.css").read_text()
