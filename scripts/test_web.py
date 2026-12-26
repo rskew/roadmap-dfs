@@ -1895,6 +1895,8 @@ const submit = async () => { $("#chat-log form.ask-form").requestSubmit(); await
   draw([colour, fruit], { agent: "codex" }); out.codex = shape();
   draw([colour, fruit], { live: false, screen: true }); out.notLive = shape();
   chatDraw({ ...base, messages: [{ role: "agent", text: "", question: [colour, fruit] }, { role: "you", text: "later" }] }); out.past = shape();
+  chatDraw({ ...base, messages: [{ role: "you", text: "q" }, { role: "agent", text: "", question: [colour, fruit], answered: true }] });
+  out.sent = { ...shape(), note: $("#chat-log").textContent.includes("answers were sent") };
   document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
 })();
 """
@@ -1919,6 +1921,7 @@ const submit = async () => { $("#chat-log form.ask-form").requestSubmit(); await
         self.assertEqual((got["codex"]["forms"], got["codex"]["taps"], got["codex"]["terminal"]), (0, 0, True))
         self.assertEqual((got["notLive"]["forms"], got["notLive"]["taps"]), (0, 5), "a chat not open on the screen answers by messages, so each option is a tap")
         self.assertEqual((got["past"]["forms"], got["past"]["taps"]), (0, 0), "a question the chat has gone past is only listed")
+        self.assertEqual((got["sent"]["forms"], got["sent"]["taps"], got["sent"]["note"]), (0, 0, True), "an answered question shows a note and no form")
 
     def test_the_chat_text_box_keeps_its_size_between_send_steer_and_stop(self):
         """The chat dialog with the page's real stylesheets, laid out in headless chromium (skipped when there is none),

@@ -910,6 +910,34 @@ class Answering(unittest.TestCase):
         r.close(wait=True)
         self.assertFalse(r.answer([b"x"]))
 
+    def raw_child(self, n):
+        """A relay whose child is in raw mode (a marker file says so) and writes the first `n` bytes it is typed to a file."""
+        d = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        r = ptyrelay.Relay(agent="plain")
+        r.start(["bash", "-c", "stty raw -echo; : > '%s/raw'; echo go; head -c %d > '%s/heard'; sleep 1" % (d, n, d)])
+        self.addCleanup(r.close)
+        self.assertTrue(until(lambda: (d / "raw").exists()))
+        return r, d / "heard"
+
+    def test_a_second_answer_while_the_first_is_pressed_is_refused_and_writes_nothing(self):
+        r, heard = self.raw_child(3)
+        with mock.patch.object(ptyrelay, "KEY_GAP", 0.3):
+            self.assertTrue(r.answer([b"a", b"b", b"c"]))
+            self.assertFalse(r.answer([b"X", b"Y"]))                  # at once: the first has 0.6s to go
+            self.assertTrue(until(lambda: not r.pressing, 5))
+        self.assertTrue(until(lambda: heard.exists() and heard.read_bytes() == b"abc", 5), heard.exists() and heard.read_bytes())
+        self.assertTrue(r.answer([b"z"]))                             # once the first is done, the next is taken
+
+    def test_a_message_sent_while_an_answer_is_pressed_is_typed_after_its_last_key(self):
+        r, heard = self.raw_child(20)
+        self.assertTrue(until(r._ready, 5))                           # a message could be typed now: only the answer holds it back
+        with mock.patch.object(ptyrelay, "KEY_GAP", 0.4):
+            self.assertTrue(r.answer([b"a", b"b", b"c", b"d", b"e", b"f"]))
+            self.assertTrue(r.send("M"))
+        self.assertTrue(until(lambda: heard.exists() and len(heard.read_bytes()) >= 20, 15), heard.exists() and heard.read_bytes())
+        self.assertEqual(heard.read_bytes(), b"abcdef\x1b[200~M\x1b[201~\r")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

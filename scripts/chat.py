@@ -939,6 +939,7 @@ class Chats:
         self.stopped = set()    # scopes whose running turn the author has just stopped
         self.compacting = set()     # scopes being compacted by summary: two turns that nothing may be sent between
         self.stops = {}     # scope -> the message whose turn was stopped, until the conversation moves on
+        self.answered = {}  # scope -> how many messages the transcript held when its question dialog was answered by keys (`answer`), until it holds more
         self.kept = {}      # scope -> [(a message whose turn was stopped or failed before the transcript recorded it, how many transcript messages came before it)]
         self.row_kept = {}  # scope -> (what its Chats row was read from, the parts of the row that took reading a conversation)
         self.list_lock = threading.Lock()   # one Chats list is built at a time
@@ -1149,6 +1150,8 @@ class Chats:
         with self.lock:
             sid, agent = self.sid(scope), self.agent(scope)
             messages = transcript_messages(sid, agent)
+            if self.answered.get(scope) == len(messages) and messages and messages[-1].get("question"):
+                messages[-1] = dict(messages[-1], answered=True)    # its keys were pressed: the card says so, claude has not recorded the result yet
             w = self.worker()
             failed = w and getattr(w, "chat_failure", lambda s: None)(scope)
             if failed:      # the screen's chat ended on its own (its opening turn failed): say why, and the message is not sent
@@ -1279,9 +1282,12 @@ class Chats:
             asked = messages[-1].get("question") if messages and messages[-1]["role"] == "agent" else None
             if not asked:
                 raise ValueError("the agent is not waiting for an answer")
+            if self.answered.get(scope) == len(messages):
+                raise ValueError("this question was already answered: claude has not recorded the result yet")
             keys = ptyrelay.claude_answer_keys(asked, answers)
             if not w.chat_answer(scope, keys):
-                raise ValueError("the chat is not open on the screen")
+                raise ValueError("the chat is not open on the screen, or the keys of an earlier answer are still being pressed")
+            self.answered[scope] = len(messages)
             chatlog.log(scope, "page: answer to %d question(s) sent as %d keys to the screen's chat" % (len(asked), len(keys)))
             self.reopen(scope)
             self.notes.pop(scope, None)

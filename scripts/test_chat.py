@@ -1668,6 +1668,35 @@ class Chat(unittest.TestCase):
         self.assertEqual(st["messages"][-1]["role"], "agent", "nothing is shown as said until claude records the tool's result")
         self.assertIn("answer to 2 question(s) sent as", self.record("W1"))
 
+    def test_a_question_answered_once_is_not_pressed_again_until_the_transcript_moves_on(self):
+        chats, screen = self.asked_chat()
+        answers = [{"pick": [1]}, {"pick": [0]}]
+        st = chats.state("W1")
+        self.assertNotIn("answered", st["messages"][-1])
+        chats.answer("W1", answers)
+        with self.assertRaises(ValueError) as cm:               # a reload, a second tab or a double tap
+            chats.answer("W1", answers)
+        self.assertIn("already answered", str(cm.exception))
+        self.assertEqual(len(screen.pressed), 1, "the second call pressed nothing")
+        self.assertTrue(chats.state("W1")["messages"][-1]["answered"], "the card is told, so it shows a note and no form")
+        path = next((self.root / "home" / ".claude" / "projects" / "p").glob("*.jsonl"))
+        with path.open("a") as f:           # claude records the result and goes on, then asks again
+            f.write(json.dumps({"type": "user", "message": {"role": "user", "content": "Red"}}) + "\n")
+            f.write(json.dumps({"type": "assistant", "message": {"id": "m2", "role": "assistant", "content": [
+                {"type": "tool_use", "id": "t2", "name": "AskUserQuestion", "input": {"questions": [
+                    {"question": "Which size?", "header": "Size", "multiSelect": False, "options": [{"label": "S"}, {"label": "L"}]}]}}]}}) + "\n")
+        self.assertNotIn("answered", chats.state("W1")["messages"][-1])
+        chats.answer("W1", [{"pick": [0]}])
+        self.assertEqual(len(screen.pressed), 2, "the next question is answered")
+
+    def test_an_answer_the_screen_refuses_is_not_remembered_as_given(self):
+        chats, screen = self.asked_chat(answer=False)
+        for _ in range(2):
+            with self.assertRaises(ValueError) as cm:
+                chats.answer("W1", [{"pick": [0]}, {"pick": [0]}])
+            self.assertIn("not open on the screen", str(cm.exception))
+        self.assertEqual(len(screen.pressed), 2, "both were tried: the first was not taken as pressed")
+
     def test_an_answer_that_has_no_dialog_to_go_to_presses_no_key(self):
         refused = (
             ("not a claude chat", lambda c: c.save_sid("W1", "x1", "codex"), {}, "claude chat answers"),

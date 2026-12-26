@@ -2173,7 +2173,7 @@ function chatWaitText(st) {
    on the screen, where the words are typed into claude's question dialog (checked on claude 2.1.347). That takes the typed words as
    the answer only when the dialog has one question that takes one answer: with several questions the words answer the first and
    the dialog waits for the rest, and a multiple-choice question does not take them. Those dialogs are answered by one form for all
-   the questions (`chatAnswer`), which the server presses into the dialog as keys (`/api/chat/answer`, ptyrelay.py `claude_answer_keys`).
+   the questions (`chatAnswer`; once pressed the message is `answered` and shows a note in place of the form), which the server presses into the dialog as keys (`/api/chat/answer`, ptyrelay.py `claude_answer_keys`).
    "screen" for a screen chat of codex or opencode, whose prompts were not seen to take typed words (codex's takes a paste as a
    note on its highlighted option): every question is listed, and answered in the screen's terminal. */
 function questionCard(qs, open, via) {
@@ -2268,7 +2268,7 @@ function chatDraw(st) {
   log.innerHTML = (st.ended ? `<p class="muted">Archived. Send a message to pick it up again.</p>` : "")
     + (st.elsewhere ? `<p class="muted">Another terminal has this conversation open. Type there; what is said shows here.</p>` : st.live ? `<p class="muted">The agent is running in the background: type here, or press <code>c</code> in the terminal to look at it.</p>` : "")
     + (st.note ? `<p class="muted">${esc(st.note)}</p>` : "")
-    + st.messages.map((m, i) => `<div class="msg ${esc(m.role)}"><div class="msghead"><span class="who cap">${who[m.role] || esc(m.role)}${m.steer ? ` · steering, ${m.steer === "waiting" ? "waiting to be read" : "read"}` : ""}</span>${m.text ? `<button class="btn copy" type="button" data-act="chatcopy" data-i="${i}" aria-label="Copy this message from ${esc(from[m.role] || m.role)}" title="Copy this message">Copy</button>` : ""}</div><div class="what">${m.role === "agent" ? md(m.text) : m.role === "you" ? chatText(m.text) : esc(m.text)}</div>${questionCard(m.question, !st.ended && !st.busy && !st.elsewhere && i === st.messages.length - 1, st.live && st.screen ? (st.agent === "claude" ? "claude" : "screen") : "")}</div>`).join("")
+    + st.messages.map((m, i) => `<div class="msg ${esc(m.role)}"><div class="msghead"><span class="who cap">${who[m.role] || esc(m.role)}${m.steer ? ` · steering, ${m.steer === "waiting" ? "waiting to be read" : "read"}` : ""}</span>${m.text ? `<button class="btn copy" type="button" data-act="chatcopy" data-i="${i}" aria-label="Copy this message from ${esc(from[m.role] || m.role)}" title="Copy this message">Copy</button>` : ""}</div><div class="what">${m.role === "agent" ? md(m.text) : m.role === "you" ? chatText(m.text) : esc(m.text)}</div>${questionCard(m.question, !m.answered && !st.ended && !st.busy && !st.elsewhere && i === st.messages.length - 1, st.live && st.screen ? (st.agent === "claude" ? "claude" : "screen") : "")}${m.answered ? `<p class="muted">Your answers were sent to claude's question dialog. They show here once claude records them.</p>` : ""}</div>`).join("")
     + (st.busy ? `<div class="msg wait"><span class="who cap">Agent</span><div class="what">${esc(chatWaitText(st))}</div></div>` : "")
     + `<div class="chat-newest" aria-live="off"><button class="btn" type="button" data-act="chatbottom">Newest ↓</button></div>`;
   chatButtons(st);

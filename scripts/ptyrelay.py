@@ -183,6 +183,7 @@ class Relay:
         self.opening = False        # run.sh is running the chat's headless opening turn: no agent to type into yet
         self._seam = b""            # the end of the last read, for a marker that straddles two
         self.outbox = queue.Queue()
+        self.pressing = False       # an answer's keys (`answer`) are being pressed: another answer is refused, a message waits
         self.typed = False          # a message has gone in: the agent's start-up is behind it
         self.answered = False       # its first-launch question has been answered
         self.unsent = 0             # messages queued or taken by the typist and not yet typed
@@ -475,22 +476,31 @@ class Relay:
 
     def answer(self, keys):
         """Write `keys` (`claude_answer_keys`) to the agent one at a time, `KEY_GAP` apart, on a thread of their own, so the
-        caller does not wait. A message the typist is about to write goes in between two keys at worst: callers send an
-        answer only while the agent waits at its dialog. False if it is not running."""
+        caller does not wait. One answer is pressed at a time: while one is running another is refused (two would be
+        interleaved into the dialog), and a message from `send` is typed after its last key. False if it is not running or
+        an answer is still being pressed."""
         with self.lock:
             if not self.live:
                 self.log("answer of %d keys refused: the agent is not running" % len(keys))
                 return False
+            if self.pressing:
+                self.log("answer of %d keys refused: the keys of an earlier answer are still being pressed" % len(keys))
+                return False
+            self.pressing = True
         self.log("answer of %d keys sent to the question dialog" % len(keys))
 
         def press():
-            for i, key in enumerate(keys):
-                if i:
-                    time.sleep(KEY_GAP)
+            try:
+                for i, key in enumerate(keys):
+                    if i:
+                        time.sleep(KEY_GAP)
+                    with self.lock:
+                        if self.fd is None:
+                            return
+                        _try(os.write, self.fd, key)
+            finally:
                 with self.lock:
-                    if self.fd is None:
-                        return
-                    _try(os.write, self.fd, key)
+                    self.pressing = False
         threading.Thread(target=press, daemon=True).start()
         return True
 
@@ -570,18 +580,26 @@ class Relay:
                 at_menu, at_limit = self.limit_menu, self.limit_at   # at_limit is 0.0 when the chat is not known to be at a limit
             if at_menu:
                 self._leave_limit_menu()
-            with self.lock:
-                fd = self.fd
-                if fd is None:
-                    self.log("message of %d characters dropped: the agent ended before it was typed" % len(text))
-                    return
-                if self.stops != stops:
-                    self.log("message of %d characters dropped: interrupted before it was typed" % len(text))
-                    continue
-                _try(os.write, fd, b"\x1b[200~" + text.encode() + b"\x1b[201~")
-                self.typed_at, self.typed_out = time.time(), self.total_out
-                self.typed = True
-                self.unsent = max(0, self.unsent - 1)
+            dropped = False
+            while True:         # an answer's keys (`answer`) are not broken by a message: it waits until the last key is pressed
+                with self.lock:
+                    fd = self.fd
+                    if fd is None:
+                        self.log("message of %d characters dropped: the agent ended before it was typed" % len(text))
+                        return
+                    if self.stops != stops:
+                        self.log("message of %d characters dropped: interrupted before it was typed" % len(text))
+                        dropped = True
+                        break
+                    if not self.pressing:
+                        _try(os.write, fd, b"\x1b[200~" + text.encode() + b"\x1b[201~")
+                        self.typed_at, self.typed_out = time.time(), self.total_out
+                        self.typed = True
+                        self.unsent = max(0, self.unsent - 1)
+                        break
+                time.sleep(0.05)
+            if dropped:
+                continue
             self.log("typed %d characters after %.1fs wait (%s)" % (
                 len(text), time.time() - waited, "settled" if time.time() - waited < limit
                 else "the agent had not settled in %ds, typed anyway" % limit))
