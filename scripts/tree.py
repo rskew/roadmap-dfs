@@ -548,6 +548,23 @@ def voice_of_section(t, name):
     return dict(v, approved=bool(_passes(t, "approve", name, h)), owned=owned)
 
 
+def voice_label(v):
+    """How a screen or a briefing names a `voice` result, in words that start with one of four
+    fixed phrases (`author's words`, `agent text`, `approved agent text`, `unknown`) so a
+    test or a reader can tell them apart. Approval never turns an agent's or an unknown text
+    into the author's words, and the label says so."""
+    if v["who"] == "author":
+        return "author's words" + (" (confirmed by the author as their own)" if v.get("owned") else "")
+    if v["who"] == "agent":
+        by = "written for the author by session %s" % v["session"]
+        if v.get("approved"):
+            return "approved agent text, %s (the author approved it; it still weighs as an agent's)" % by
+        return "agent text, %s" % by
+    if v.get("approved"):
+        return "unknown origin, approved (it still weighs as an agent's text)"
+    return "unknown origin (written before marks; it weighs as an agent's text)"
+
+
 def parse(text, task):
     title, sections, order = split_sections(text)
     name = re.sub(r"^#\s*\S+\s*·\s*", "", title).strip()
