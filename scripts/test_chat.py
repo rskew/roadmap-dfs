@@ -1788,8 +1788,18 @@ class Chat(unittest.TestCase):
         st = self.settle("project")
         self.assertIn("the project as a whole", self.calls()[0])
         self.assertIn("Agent extrapolation:", self.calls()[0], "the chat that drafts a Goal is told to mark its guesses (law L2)")
+        self.assertIn("--by agent:<session>", self.calls()[0], "the chat is told to mark a text it writes for the author (law L3)")
+        self.assertIn("approval of your text is logged and the text stays yours", self.calls()[0])
         self.assertEqual(self.chats.state("W1")["messages"], [])
         self.assertEqual(len(talk(st["messages"], "the project as a whole")), 2)
+
+    def test_a_tasks_chat_is_told_to_mark_what_it_writes_for_the_author_and_to_quote_their_words(self):
+        self.chats.send("W1", "hello")
+        self.settle("W1")
+        call = self.calls()[0]
+        self.assertIn("--by agent:<session>", call, "an answer or correction the chat writes carries the agent mark (law L3)")
+        self.assertIn('"-- <source>"', call, "the author's exact words go in as sourced quotes")
+        self.assertIn("text with no mark is unknown and weighs as yours", call)
 
     def test_a_failed_turn_says_so_and_the_chat_can_go_on(self):
         os.environ["CHAT_STUB_FAIL"] = "1"

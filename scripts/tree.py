@@ -100,6 +100,9 @@ Usage:
     tree.py log <task> <kind> [args...] [--by author|agent:<session>] < body
                                                  append one log entry; --by says who composed an answer,
                                                      correct, accept or wrote text (quotes: `> ` lines, then `-- <source>`)
+    tree.py log <task> approve|own <ts|Goal|Background>
+                                                 the author approved an agent's text (it stays the agent's),
+                                                     or confirmed a text as their own words (docs/author-marks.md)
     tree.py show <task>                          the tree, one line per node
     tree.py show <task> <id>... [--raw]          nodes whole, shelved fields put back; a moved task: the
                                                      folded section, children, what it replaced or was
