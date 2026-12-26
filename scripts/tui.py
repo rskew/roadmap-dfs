@@ -5161,7 +5161,7 @@ class UI(WorkMixin):
         if not body:
             self.msg = "not answered — the raise stays open"
             return
-        dfs_tree.append_log(item, "answer", [r["ts"]], body)
+        dfs_tree.append_log(item, "answer", [r["ts"]], body, by="author")
         self.reload()
         self.msg = self.event("review", "%s: answered %s%s" % (item, r["ts"], on))
 
@@ -5184,7 +5184,7 @@ class UI(WorkMixin):
         if not body:
             self.msg = "empty directive — not corrected"
             return
-        dfs_tree.append_log(item, "correct", [nid], body)
+        dfs_tree.append_log(item, "correct", [nid], body, by="author")
         self.reload()
         self.msg = self.event("review", "corrected %s; %s reopens" % (nid, item))
 
@@ -5345,7 +5345,7 @@ class UI(WorkMixin):
         if got[:1].lower() != "y":
             self.msg = "not accepted"
             return
-        dfs_tree.append_log(item, "accept")
+        dfs_tree.append_log(item, "accept", by="author")
         self.reload()
         self.msg = self.event("review", "accepted %s's tree" % item)
 

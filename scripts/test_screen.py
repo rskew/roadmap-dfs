@@ -989,6 +989,25 @@ class ARaiseWithAnAnswerPage(unittest.TestCase):
         self.assertEqual((ui.opened, len(ui.edited)), ([], 1))
 
 
+class TheTerminalAnswersAsTheAuthor(unittest.TestCase):
+    """What the author types in the terminal is logged `by=author`."""
+
+    def test_answer_correct_and_accept_calls_pass_by_author(self):
+        src = (HERE / "tui.py").read_text()
+        for call in ('"answer", [r["ts"]], body', '"correct", [nid], body', '"accept"'):
+            i = src.index("dfs_tree.append_log(item, %s" % call)
+            self.assertIn('by="author")', src[i:src.index("\n", i)], call)
+
+    def test_an_answer_typed_in_the_editor_writes_the_authors_mark(self):
+        ui = ARaiseWithAnAnswerPage().screen("Answer in words.")
+        ui.compose = lambda frame: "go ahead"
+        ui.reload = lambda: None
+        ui.event = lambda *a: ""
+        with mock.patch.object(TUI.dfs_tree, "append_log") as log:
+            ui.tree_answer("W1")
+        log.assert_called_once_with("W1", "answer", ["2026-01-01T00:00:00Z"], "go ahead", by="author")
+
+
 class AddingABreakAsks(unittest.TestCase):
     def screen(self, had, answers):
         ui = a_screen([dict(item("W2"), depth=0)], answers=list(answers))

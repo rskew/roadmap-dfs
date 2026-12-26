@@ -97,7 +97,9 @@ node where the reasoning stopped holding (`backtrack <node>`, which withdraws th
 node and everything under it, the way a correction does).
 
 Usage:
-    tree.py log <task> <kind> [args...] < body   append one log entry
+    tree.py log <task> <kind> [args...] [--by author|agent:<session>] < body
+                                                 append one log entry; --by says who composed an answer,
+                                                     correct, accept or wrote text (quotes: `> ` lines, then `-- <source>`)
     tree.py show <task>                          the tree, one line per node
     tree.py show <task> <id>... [--raw]          nodes whole, shelved fields put back; a moved task: the
                                                      folded section, children, what it replaced or was
@@ -445,10 +447,9 @@ def section_hash(text):
     return hashlib.sha256((text or "").strip().encode()).hexdigest()[:16]
 
 
-def parse_quotes(text):
-    """The author's exact words inside an agent's text: a block of `> ` lines followed at once by
-    `-- <source>` (a chat turn, a transcript line, a log entry). [{text, source}]. A block with no
-    source is no quote: the reader cannot find the words, so they stay the agent's."""
+def _quote_blocks(text):
+    """Every block of `> ` lines in a text, as {text, source}; the source is the `-- <source>`
+    line right after the block, or "" when there is none."""
     lines, out, i = (text or "").splitlines(), [], 0
     while i < len(lines):
         if not lines[i].startswith(">"):
@@ -459,11 +460,44 @@ def parse_quotes(text):
             words.append(re.sub(r"^> ?", "", lines[j]))
             j += 1
         source = lines[j][3:].strip() if j < len(lines) and lines[j].startswith("-- ") else ""
-        if source and "".join(words).strip():
-            out.append(dict(text="\n".join(words).strip(), source=source))
+        if source:
             j += 1
+        out.append(dict(text="\n".join(words).strip(), source=source))
         i = j
     return out
+
+
+def parse_quotes(text):
+    """The author's exact words inside an agent's text: a block of `> ` lines followed at once by
+    `-- <source>` (a chat turn, a transcript line, a log entry). [{text, source}]. A block with no
+    source is no quote: the reader cannot find the words, so they stay the agent's."""
+    return [q for q in _quote_blocks(text) if q["source"] and q["text"]]
+
+
+def with_quotes(text, quotes=()):
+    """`text` with each quote, {text, source}, added as a `> ` block and its `-- <source>` line."""
+    blocks = []
+    for q in quotes or ():
+        words, source = (q.get("text") or "").strip(), " ".join((q.get("source") or "").split())
+        if not words or not source:
+            raise ValueError("a quote of the author's words needs its text and its source "
+                             "(a chat turn, a transcript line, a log entry)")
+        blocks.append("\n".join("> " + l if l else ">" for l in words.splitlines()) + "\n-- " + source)
+    return "\n\n".join([t for t in [(text or "").strip()] if t] + blocks)
+
+
+def check_mark(by, text=""):
+    """Refuse a mark a writer cannot stand behind: `by` is `author` or `agent:<session>` with a
+    session, and an agent's text holds no block of `> ` lines without its `-- <source>` line
+    (the author's quote must say where it is from). Returns `by` ("" for no mark)."""
+    by = (by or "").strip()
+    if by and not BY_RE.fullmatch("by=" + by):
+        raise ValueError("`by` is `author` or `agent:<session>` (a session name with no spaces), not %r" % by)
+    if by.startswith("agent:") and any(not q["source"] for q in _quote_blocks(text)):
+        raise ValueError("a quote of the author's words (`> ` lines) has no `-- <source>` line after it: "
+                         "say where the words are from (a chat turn, a transcript line, a log entry), "
+                         "or write them without the `> `, as the agent's own")
+    return by
 
 
 def _voice_of(by, text):
@@ -1084,15 +1118,31 @@ def write_log_entry(task, entry):
     dfs_paths.write_atomically(p, old.rstrip("\n") + "\n\n" + entry["text"].rstrip() + "\n")
 
 
-def append_log(task, kind, args=(), body="", at=None):
+def append_log(task, kind, args=(), body="", at=None, by=None, quotes=None):
     """Append one entry, keyed by a timestamp later than every other in this file,
     and re-render: the Log section is found by name, wherever it is. `at` is the time the
     entry records (`YYYY-MM-DDTHH:MM:SSZ`) when that is not now: the runner's `end` of a session
-    says when the session stopped, not when its process exited."""
+    says when the session stopped, not when its process exited. `by` marks who composed the text
+    of an answer, correction, accept or `wrote` entry: `author`, or `agent:<session>` (with
+    `quotes`, [{text, source}], the author's exact words, added to the body as `> ` blocks); with
+    none the text reads unknown, which weighs as an agent's. The mark never changes whose pass it is."""
     if at is not None and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", at):
         raise ValueError("a log time is YYYY-MM-DDTHH:MM:SSZ, not %r" % at)
     if kind not in KINDS:
         raise ValueError("unknown log kind %r (one of %s)" % (kind, ", ".join(KINDS)))
+    by = check_mark(by, body)
+    if (by or quotes) and kind not in MARKED_KINDS:
+        raise ValueError("only %s entries record who composed their text, not %r"
+                         % (", ".join(MARKED_KINDS), kind))
+    if quotes and not by.startswith("agent:"):
+        raise ValueError("quotes of the author's words belong in an agent's text: give `by=agent:<session>`")
+    if kind == "wrote" and (not by or list(args[:1]) not in [[n] for n in WRITTEN_SECTIONS] or len(args) != 2):
+        raise ValueError("`wrote` takes a section (%s), its text's hash, and `by`" % ", ".join(WRITTEN_SECTIONS))
+    body = with_quotes(body, quotes) if quotes else body
+    check_mark(by, body)
+    if by:
+        args = list(args)
+        args.insert(1 if kind == "wrote" else len(args), "by=" + by)
     if kind in ("critic", "review") and list(args[:1]) == ["issues"] and not finding_id(task).search(body):
         raise ValueError("a %s `issues` verdict names no node: a finding is a node (added, "
                          "backtracked or raised), written as its id such as %s.1. With none, "
@@ -1197,11 +1247,13 @@ def next_task_id():
     return "W%d%s" % (max(nums, default=0) + 1, "@" + tag if tag else "")
 
 
-def create_task(name, goal="", task=None, draft=False):
+def create_task(name, goal="", task=None, draft=False, by=None, quotes=None):
     """Write a new task file: the author's words unchanged and an empty tree (the author adds
     nodes for explicit steps, and the sessions plan, branch and back up from there). `task`
     is an id the author chose (letters then a number, tagged here), else the next one. `draft` logs it a draft, which the work passes
-    over until a `ready` entry (`is_draft`). Returns the id; ValueError says what is wrong."""
+    over until a `ready` entry (`is_draft`). `by` and `quotes` say who composed the Goal (`append_log`):
+    a `wrote` entry records it, and with no `by` the Goal reads unknown. Returns the id; ValueError says
+    what is wrong."""
     tag = dfs_paths.branch_tag()
     suffix = "@" + tag if tag else ""
     name = " ".join((name or "").split())
@@ -1215,24 +1267,44 @@ def create_task(name, goal="", task=None, draft=False):
                          % (", tagged %s on this branch" % suffix if suffix else "", task))
     if exists(task) or task in retired_ids() or task in worktree_task_ids():
         raise ValueError("%s already exists: pick another id" % task)
+    by = check_mark(by, goal)
+    if quotes and not by.startswith("agent:"):
+        raise ValueError("quotes of the author's words belong in an agent's text: give `by=agent:<session>`")
+    goal = with_quotes(goal, quotes) if quotes else goal
     path = part_path(task, tag)
     body = ["# %s · %s" % (task, name), "", "## Goal", "", (goal or "").strip() or name, "",
             "## Tree", ""]
     path.parent.mkdir(parents=True, exist_ok=True)
     dfs_paths.write_atomically(path, "\n".join(body).rstrip() + "\n")
+    if by:
+        record_wrote(task, "Goal", by)
     if draft:
         append_log(task, "draft")
     return task
 
 
-def edit_task(task, name, goal):
+def record_wrote(task, section, by):
+    """Log who composed the text a section of the task's file holds now (`wrote`, with a hash of
+    the text, so a later edit reads unknown). The section is read from the file, not passed in."""
+    t = load(task)
+    text = (t["sections"].get(section) or "").strip()
+    if not text:
+        raise ValueError("%s has no %s to record" % (task, section))
+    return append_log(task, "wrote", [section, section_hash(text)], by=by)
+
+
+def edit_task(task, name, goal, by=None, quotes=None):
     """Change a task's name and Goal, the author's words, in the part that holds the Goal
     (the title line and the `## Goal` section; nothing else in the file moves). A blank
     goal is refused rather than written as an empty section, and so is one with a line the
-    parser reads as a section heading (`## Why`), which would split the file. ValueError
-    says what is wrong."""
+    parser reads as a section heading (`## Why`), which would split the file. `by` and `quotes`
+    say who composed the Goal, as for `create_task`; the file is checked and written first, so a
+    refused mark changes nothing. ValueError says what is wrong."""
     name = " ".join((name or "").split())
-    goal = (goal or "").strip()
+    by = check_mark(by, goal)
+    if quotes and not by.startswith("agent:"):
+        raise ValueError("quotes of the author's words belong in an agent's text: give `by=agent:<session>`")
+    goal = (with_quotes(goal, quotes) if quotes else goal or "").strip()
     if not name:
         raise ValueError("a task needs a name")
     if not goal:
@@ -1251,6 +1323,8 @@ def edit_task(task, name, goal):
     t["sections"]["Goal"] = goal
     carry_attachments(task, goal)
     dfs_paths.write_atomically(p, render(t))
+    if by:
+        record_wrote(task, "Goal", by)
     return task
 
 
@@ -2754,8 +2828,14 @@ def task_of_log_target(target):
 def _main(argv):
     if len(argv) >= 3 and argv[1] == "log":
         task, kind, args = task_of_log_target(argv[2]), argv[3] if len(argv) > 3 else "", argv[4:]
+        by = None
+        for i, a in enumerate(args):          # `--by agent:<session>` or `--by=...`: who composed the text
+            if a == "--by" or a.startswith("--by="):
+                by = a[5:] if a != "--by" else (args[i + 1] if i + 1 < len(args) else "")
+                args = args[:i] + args[i + (1 if a != "--by" else 2):]
+                break
         body = read_body()
-        print(append_log(task, kind, args, body, os.environ.get("DFS_LOG_AT") or None))
+        print(append_log(task, kind, args, body, os.environ.get("DFS_LOG_AT") or None, by=by))
         return 0
     if len(argv) >= 5 and argv[1] == "add":
         approach = read_body()
