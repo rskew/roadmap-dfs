@@ -1700,6 +1700,7 @@ class Chat(unittest.TestCase):
         self.chats.send("project", "how are we doing?")
         st = self.settle("project")
         self.assertIn("the project as a whole", self.calls()[0])
+        self.assertIn("Agent extrapolation:", self.calls()[0], "the chat that drafts a Goal is told to mark its guesses (law L2)")
         self.assertEqual(self.chats.state("W1")["messages"], [])
         self.assertEqual(len(talk(st["messages"], "the project as a whole")), 2)
 
