@@ -144,17 +144,25 @@ class CriticOk(unittest.TestCase):
         self.assertEqual(b.count("review ok <<"), 1)
         self.assertEqual(b.count("review issues <<"), 1)
 
-    def test_the_review_brief_has_the_ux_step_only_while_the_option_is_on(self):
+    def test_the_review_brief_always_has_the_ux_step_and_a_ux_entry_makes_it_in_full(self):
         self.log("ok")
-        self.assertNotIn("Is the UI/UX right?", dfs_state.review_brief("W1"))
-        dfs_tree.append_log("W1", "ux")
         b = dfs_state.review_brief("W1")
         self.assertIn("7. **Is the UI/UX right?**", b)
+        for ui in ("the web pages", "the terminal screen", "the MCP tools and their output"):
+            self.assertIn(ui, b)
+        self.assertIn("say so in a line", b)
         self.assertLess(b.index("6. **Are the task's resources removed?**"), b.index("7. **Is the UI/UX"))
         self.assertLess(b.index("7. **Is the UI/UX"), b.index("### The task's commits"))
+        self.assertNotIn("The author asked for this review", b)
+        self.assertEqual(dfs_state.state_for("W1")["ux"], 0)
+        dfs_tree.append_log("W1", "ux")
+        b = dfs_state.review_brief("W1")
+        self.assertEqual(b.count("7. **Is the UI/UX right?**"), 1)
+        self.assertIn("The author asked for this review of this task", b)
         self.assertEqual(dfs_state.state_for("W1")["ux"], 1)
         dfs_tree.append_log("W1", "noux")
-        self.assertNotIn("Is the UI/UX right?", dfs_state.review_brief("W1"))
+        self.assertIn("7. **Is the UI/UX right?**", dfs_state.review_brief("W1"))
+        self.assertNotIn("The author asked for this review", dfs_state.review_brief("W1"))
         self.assertEqual(dfs_state.state_for("W1")["ux"], 0)
 
     def test_the_critic_brief_asks_for_one_verdict_too(self):

@@ -582,11 +582,6 @@ class NewTask(InARepo):
         dfs_tree.append_log(got, "noux")
         self.assertFalse(dfs_tree.is_ux(dfs_tree.load(got)))
 
-    def test_a_task_made_with_a_ux_review_reads_as_on(self):
-        got = dfs_tree.create_task("Screens", ux=True)
-        self.assertTrue(dfs_tree.is_ux(dfs_tree.load(got)))
-        self.assertFalse(dfs_tree.is_ux(dfs_tree.load(dfs_tree.create_task("Plain"))))
-
     def test_what_is_not_a_task_is_refused(self):
         self.write(task())
         for bad in (dict(name=""), dict(name="x", task="W1"), dict(name="x", task="nope")):

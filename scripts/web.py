@@ -1027,13 +1027,10 @@ def new_task(body):
     draft = body.get("draft", False)
     if not isinstance(draft, bool):
         raise Refused("draft is true or false")
-    ux = body.get("ux", False)
-    if not isinstance(ux, bool):
-        raise Refused("ux is true or false")
     with LOCK:
         try:
             task = dfs_tree.create_task(name, goal, task=body.get("id") or None,
-                                        draft=draft, ux=ux)
+                                        draft=draft)
         except (ValueError, dfs_paths.NoBranch) as e:
             raise Refused(str(e), 409)
     HUB.notify()

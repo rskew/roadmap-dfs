@@ -2909,11 +2909,6 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual(self.call("POST", "/api/draft", dict(task=task))[0], 400)
         self.assertEqual(self.call("POST", "/api/draft", dict(task="W99", draft=True))[0], 404)
 
-    def test_a_new_task_can_start_with_a_ux_review(self):
-        task = self.call("POST", "/api/new", dict(name="Screens", ux=True))[1]["added"]
-        self.assertIs(self.call("GET", "/api/task/" + task)[1]["ux"], True)
-        self.assertEqual(self.call("POST", "/api/new", dict(name="Bad", ux="yes"))[0], 400)
-
     def test_a_task_gets_a_ux_review_and_loses_it_again(self):
         task = self.call("POST", "/api/new", dict(name="Screens"))[1]["added"]
         self.assertIs(self.call("GET", "/api/task/" + task)[1]["ux"], False)

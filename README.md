@@ -13,9 +13,11 @@ nix run github:rskew/roadmap-dfs                         # the tui
 nix run github:rskew/roadmap-dfs#sandbox exec dfs-tui    # the tui in a sandbox
 ```
 
-## UI/UX review option
+## UI/UX review
 
-A task can ask for a UI/UX review. On the web page the task's "Add UI/UX review" button (or the checkbox when adding a task) turns it on and off; in the terminal the key is `X`. It writes a `ux` or `noux` entry to the task's log. While it is on, the final review's brief gains one step: judge what a person sees and does, using the screenshots the nodes name. Findings come back as open nodes, as in any review. Off by default.
+Every final review's brief has a UI/UX step. The reviewer applies it when the work changed what a person sees or does in any UI of the system: the web pages, the terminal screen, and the MCP tools and their output. Where it did, the reviewer opens the screenshots the nodes name, runs the flow, and adds an open node for each finding that shows the Goal is not met. Where it changed none of them, the reviewer says so in a line and moves on.
+
+The author can require the step in full for one task: the task page's "Require UI/UX review" button, or `X` in the terminal, writes a `ux` entry to the task's log (again, a `noux` entry puts it back to the reviewer's call). The step then says the author asked for it, so the reviewer does not skip it for a small change.
 
 ## Runs on the web page
 
