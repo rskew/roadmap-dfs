@@ -708,18 +708,19 @@ class Chat(unittest.TestCase):
         self.assertIn(wt, screen)
         self.assertNotIn(" " + top, screen)
 
-    def test_a_screen_chat_is_not_offered_the_question_dialog_the_page_cannot_answer(self):
-        # claude: the tool is switched off for the interactive chat (a new one and a resumed one), not for the page's turns
+    def test_a_screen_chat_keeps_claudes_question_dialog_and_asks_codex_and_opencode_to_ask_in_words(self):
+        # claude: its question tool stays on, for a new chat and a resumed one (the page answers the dialog with its keys)
         for env in ({}, {"CHAT_RESUME": "1"}):
             self.log.unlink(missing_ok=True)
             r = subprocess.run([str(HERE / "run.sh"), "--chat", "W1"], cwd=self.root, text=True, capture_output=True,
                                env=dict(os.environ, CHAT_SID="00000000-0000-4000-8000-000000000005", **env))
             self.assertEqual(r.returncode, 0, r.stderr)
             call = self.calls()[0]
-            self.assertIn("--disallowedTools=AskUserQuestion", call, "claude is started without its question tool")
-            self.assertNotIn("--disallowedTools AskUserQuestion", call, "the flag is one word: as two, claude reads the next argument as a tool too")
-            if not env:   # a new chat has an opening prompt, and it must still follow the flag as a prompt
-                self.assertRegex(call, r"--disallowedTools=AskUserQuestion Read \S+ and .*Discuss task W1\b", "the opening prompt is still sent, after the flag")
+            self.assertNotIn("--disallowedTools", call, "claude is offered its question tool")
+            self.assertNotIn("AskUserQuestion", call)
+            if not env:   # a new chat has an opening prompt, and it asks for nothing in words
+                self.assertRegex(call, r"--dangerously-skip-permissions Read \S+ and .*Discuss task W1\b", "the opening prompt is still sent")
+                self.assertNotIn("ask in plain words", call)
         # codex: its opening turn is asked to put a question in words
         self.use_codex()
         self.log.unlink(missing_ok=True)
