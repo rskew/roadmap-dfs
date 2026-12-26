@@ -3850,11 +3850,14 @@ class UI(WorkMixin):
             return self.answers.pop(0)[:1].lower()
         self.msg = label
         self.draw()
-        self.scr.timeout(-1)
-        try:
+        self.scr.timeout(POLL_MS)
+        ch = -1
+        while ch == -1:             # a quiet second: the work steps, then the wait goes on
             ch = self.scr.getch()
-        finally:
-            self.scr.timeout(POLL_MS)
+            if ch == -1:
+                self.work_tick()
+                self.msg = label    # a step may have said something; the question stays
+                self.draw()
         self.msg = ""
         got = chr(ch).lower() if 32 <= ch < 127 else ""
         return got if got in keys else ""
@@ -5373,7 +5376,8 @@ class UI(WorkMixin):
         character rather than cancelling; nothing could happen WHILE typing, which is
         what search-as-you-type is (htop's, fzf's); and there was no Tab. This is the
         one line editor — ←→, ⌫, ^U, ^W, Tab, ↑↓ in a menu — and every prompt,
-        `/` and `:` go through it. The poll waits while you type, as it did before.
+        `/` and `:` go through it. The poll waits while you type, but the work does not: each
+        quiet second steps it (`work_tick`), so a prompt left open does not stop the work.
 
         `on_change(text)` runs after each edit; `menu(text)` gives the rows to show
         above the line and their title; `complete(text, row)` is what Tab makes of
@@ -5386,7 +5390,7 @@ class UI(WorkMixin):
         inp = self.input = dict(label=label, text="", pos=0, hint=hint, menu=[],
                                 pick=0)
         self.left_with = None
-        self.scr.timeout(-1)
+        self.scr.timeout(POLL_MS)       # a quiet second steps the work (below); a key is read at once
         try:
             curses.curs_set(1)
         except curses.error:
@@ -5402,7 +5406,12 @@ class UI(WorkMixin):
                 self.draw()
                 try:
                     ch = self.scr.get_wch()
-                except curses.error:
+                except curses.error:        # no key in a second
+                    # ⚠ ONLY THE WORK STEPS, NOT THE WHOLE `poll`. A prompt left open used to stop the work
+                    # (no chain ended, none started) because nothing ticked while it waited. `poll` also
+                    # reloads the lists and runs the page's queued commands, which should not move under a
+                    # half-typed answer; `work_tick` reloads only when a chain ended.
+                    self.work_tick()
                     continue
                 except KeyboardInterrupt:
                     return None

@@ -258,6 +258,52 @@ class TheLineEditor(unittest.TestCase):
         self.assertEqual(ui.prompt("cap [5]:", "5"), "5")
 
 
+class QuietKeys(Keys):
+    """A screen whose keys come after quiet seconds: `None` is a second with no key, which
+    curses reports as an error from `get_wch` and as -1 from `getch`."""
+
+    def __init__(self, *keys):
+        self.keys = list(keys)
+        self.waits = []
+
+    def timeout(self, n):
+        self.waits.append(n)
+
+    def get_wch(self):
+        k = self.keys.pop(0)
+        if k is None:
+            raise curses.error("no input")
+        return k
+
+    def getch(self):
+        k = self.keys.pop(0)
+        return -1 if k is None else ord(k)
+
+
+class AnOpenPromptDoesNotStopTheWork(unittest.TestCase):
+    """A prompt waits for a key, and the screen steps the work only on a quiet second of the
+    main loop, so a prompt left open used to stop the work: no chain ended, none started."""
+
+    def a_ui(self, *keys):
+        ui = a_screen([])
+        ui.scr = QuietKeys(*keys)
+        ui.ticks = 0
+        ui.work_tick = lambda: setattr(ui, "ticks", ui.ticks + 1)
+        return ui
+
+    def test_a_line_being_read_steps_the_work_each_quiet_second_and_keeps_what_was_typed(self):
+        ui = self.a_ui("a", None, "b", None, None, "\n")
+        self.assertEqual(ui.read_line("x"), "ab")
+        self.assertEqual(ui.ticks, 3)
+        self.assertNotIn(-1, ui.scr.waits[:1], "the wait has a limit, or no second is ever quiet")
+
+    def test_a_key_question_steps_the_work_each_quiet_second_and_still_answers(self):
+        ui = self.a_ui(None, None, "y")
+        self.assertEqual(ui.choose("sure?", "yn"), "y")
+        self.assertEqual(ui.ticks, 2)
+        self.assertEqual(ui.scr.waits[-1], TUI.POLL_MS, "the loop's own wait is put back")
+
+
 class Commanding(unittest.TestCase):
     def test_fuzzy_prefers_a_prefix_and_finds_a_scatter(self):
         self.assertLess(TUI.fuzzy("rev", "review"), TUI.fuzzy("rev", "chat-review"))
