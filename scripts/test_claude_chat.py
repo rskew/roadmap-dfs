@@ -236,6 +236,40 @@ class QuestionDialogKeys(FirstMessage):
         self.assertIn("Teal, a bit dark", got)
         self.assertIn('=\\"Small\\"', got)
 
+    def test_words_beside_the_picks_of_a_multiple_choice_question_are_its_type_something_else_row(self):
+        """W250.15: a real claude's multiple-choice dialog has a "Type something else" row that takes words and adds them to the ticked options."""
+        got = self.keyed({"questions": [FRUIT]}, [{"pick": [0, 2], "other": "Kiwi, a ripe one"}])
+        self.assertIn('Apple, Plum, \\"Kiwi, a ripe one\\"', got)
+        self.assertNotIn("Pear", got)
+
+    def test_words_alone_answer_a_multiple_choice_question_among_two_questions(self):
+        got = self.keyed({"questions": [FRUIT, SIZE]}, [{"other": "Kiwi, a ripe one"}, {"pick": [1]}])
+        self.assertIn('=\\"\\"Kiwi, a ripe one\\"', got)
+        self.assertNotIn("Apple", got)
+        self.assertIn('=\\"Large\\"', got)
+
+    def test_a_claude_resumed_at_a_question_nobody_answered_draws_no_dialog_and_is_pressed_nothing(self):
+        """W250.15: the transcript of such a chat still ends at the question (so `Chats.answer` would take it as open), but the
+        resumed claude shows "Interrupted" and an empty prompt: words pressed there would be sent to the model as a message."""
+        self.start(ask={"questions": [COLOUR]})
+        self.relay.send("ask me")
+        self.assertTrue(until(lambda: len(self.model.requests) == 1 and self.relay.dialog, 30), "claude was not asked: %s" % self.logged)
+        self.assertTrue(until(lambda: glob.glob(str(self.home / ".claude/projects/*/*.jsonl")), 10))
+        sid = Path(glob.glob(str(self.home / ".claude/projects/*/*.jsonl"))[0]).stem
+        self.relay.close()
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "AI_AGENT", "ANTHROPIC"))}
+        env.update(HOME=str(self.home), ANTHROPIC_API_KEY=KEY, ANTHROPIC_BASE_URL=self.model.url(), TERM="xterm-256color", DISABLE_AUTOUPDATER="1")
+        resumed = ptyrelay.Relay(agent="claude", log=lambda text, detail="": self.logged.append(text))
+        resumed.start([CLAUDE, "--dangerously-skip-permissions", "--resume", sid], env=env, cwd=str(self.home))
+        self.addCleanup(resumed.close)
+        time.sleep(8)
+        self.assertIn("no answer saved", ptyrelay._squash(ptyrelay._screen_text(resumed.tail, keep=ptyrelay.TAIL)).replace("noanswersaved", "no answer saved"))
+        asked = len(self.model.requests)
+        keys = ptyrelay.claude_answer_keys([{"multi": False, "options": COLOUR["options"]}], [{"other": "Stray words"}])
+        self.assertFalse(resumed.answer(keys))
+        time.sleep(4)
+        self.assertEqual(len(self.model.requests), asked, "claude was sent a message the page meant as an answer")
+
     def test_the_pages_answers_go_through_chats_answer_to_a_real_claude_and_show_as_the_authors_message(self):
         """The whole route but the browser: `Chats.answer` reads the question from claude's own transcript, checks the answers
         against it, and the screen's worker presses the keys into this claude, whose tool result then shows as the author's message."""

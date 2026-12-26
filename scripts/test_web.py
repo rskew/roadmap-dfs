@@ -1890,6 +1890,9 @@ const submit = async () => { $("#chat-log form.ask-form").requestSubmit(); await
   sent.length = 0; draw([colour, fruit]);
   check("input[name=q0][value=other]"); await submit(); out.noWords = { sent: sent.length, last: toasts[toasts.length - 1] };
   $("#chat-log input.ask-other").value = "  Teal,  a bit dark "; check("input[name=q1][value='1']"); await submit(); out.words = sent.slice();
+  sent.length = 0; draw([fruit]); check("input[name=q0][value='1']"); check("input[name=q0][value=other]"); await submit(); out.fruitNoWords = { sent: sent.length, last: toasts[toasts.length - 1] };
+  $("#chat-log input.ask-other").value = " Kiwi,  ripe "; await submit(); out.fruitWords = sent.slice();
+  sent.length = 0; draw([fruit]); check("input[name=q0][value=other]"); $("#chat-log input.ask-other").value = "Kiwi"; await submit(); out.fruitOnlyWords = sent.slice();
   draw([fruit]); out.lonely = shape();
   draw([colour]); out.pickOne = shape();
   draw([colour, fruit], { agent: "codex" }); out.codex = shape();
@@ -1909,14 +1912,17 @@ const submit = async () => { $("#chat-log form.ask-form").requestSubmit(); await
         m = re.search(r"RESULT(.*?)END", dom, re.S)
         self.assertTrue(m, f"the page produced no result: {dom[:300]}")
         got = json.loads(__import__("html").unescape(m.group(1)))
-        self.assertEqual(got["two"], dict(forms=1, sets=2, radios=3, boxes=3, texts=1, taps=0, terminal=False), "one form: the pick-one with its own-words line, the multiple-choice")
+        self.assertEqual(got["two"], dict(forms=1, sets=2, radios=3, boxes=4, texts=2, taps=0, terminal=False), "one form: each question has its own-words line")
         self.assertEqual(got["empty"], dict(sent=0, toast=["Answer every question first."]))
         self.assertEqual(got["half"]["sent"], 0, "one question left unanswered sends nothing")
         self.assertEqual(got["picks"], [["api/chat/answer", dict(scope="W9", answers=[dict(pick=[1]), dict(pick=[0, 2])])]])
         self.assertEqual(got["noWords"], dict(sent=0, last="Type your own answer, or pick an option."))
         self.assertEqual(got["words"], [["api/chat/answer", dict(scope="W9", answers=[dict(other="Teal, a bit dark"), dict(pick=[1])])]])
+        self.assertEqual(got["fruitNoWords"], dict(sent=0, last="Type your own answer, or pick an option."), "the box of a multiple-choice question's own words is ticked, so it needs words")
+        self.assertEqual(got["fruitWords"], [["api/chat/answer", dict(scope="W9", answers=[dict(pick=[1], other="Kiwi, ripe")])]], "words go beside the ticked options")
+        self.assertEqual(got["fruitOnlyWords"], [["api/chat/answer", dict(scope="W9", answers=[dict(other="Kiwi")])]], "or alone")
         self.assertEqual(got["lonely"]["forms"], 1, "a lone multiple-choice question is a form")
-        self.assertEqual((got["lonely"]["radios"], got["lonely"]["boxes"]), (0, 3))
+        self.assertEqual((got["lonely"]["radios"], got["lonely"]["boxes"]), (0, 4))
         self.assertEqual((got["pickOne"]["forms"], got["pickOne"]["taps"]), (0, 2), "a lone pick-one question keeps its tap")
         self.assertEqual((got["codex"]["forms"], got["codex"]["taps"], got["codex"]["terminal"]), (0, 0, True))
         self.assertEqual((got["notLive"]["forms"], got["notLive"]["taps"]), (0, 5), "a chat not open on the screen answers by messages, so each option is a tap")

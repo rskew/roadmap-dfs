@@ -1266,8 +1266,9 @@ class Chats:
     def answer(self, scope, answers):
         """The author's answers to the question dialog a claude chat on the screen is waiting at, pressed into it as keys
         (`ptyrelay.claude_answer_keys`): the last message of the conversation must be the agent's question, the chat must be
-        open on the screen, and `answers` (one per question, `{"pick": [option numbers]}` or `{"other": "words"}`) must fit it, or
-        nothing is pressed. The answer shows as the author's message once claude records the tool's result. For the questions
+        open on the screen with the question's dialog drawn (`Relay.answer`: a claude resumed at a question nobody answered shows none),
+        and `answers` (one per question, `{"pick": [option numbers]}`, `{"other": "words"}`, or both for a multiple-choice question)
+        must fit it, or nothing is pressed. The answer shows as the author's message once claude records the tool's result. For the questions
         typed words do not answer (several, or a multiple-choice one); a single pick-one question is answered by typing its label."""
         import ptyrelay
         self.check(scope)
@@ -1286,7 +1287,7 @@ class Chats:
                 raise ValueError("this question was already answered: claude has not recorded the result yet")
             keys = ptyrelay.claude_answer_keys(asked, answers)
             if not w.chat_answer(scope, keys):
-                raise ValueError("the chat is not open on the screen, or the keys of an earlier answer are still being pressed")
+                raise ValueError("the question's dialog is not on the screen (the chat is not open there, claude shows no dialog, or an earlier answer is still being pressed): answer it in the screen's terminal, or send a message")
             self.answered[scope] = len(messages)
             chatlog.log(scope, "page: answer to %d question(s) sent as %d keys to the screen's chat" % (len(asked), len(keys)))
             self.reopen(scope)

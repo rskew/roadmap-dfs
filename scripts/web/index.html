@@ -2185,7 +2185,7 @@ function questionCard(qs, open, via) {
       return tap ? `<li><button class="btn ask-pick" type="button" data-act="chatpick" data-label="${esc(o.label)}" data-multi="${q.multi ? 1 : ""}">${words}</button></li>` : `<li>${words}</li>`;
     };
     const control = (o, oi) => `<label class="ask-choice"><input type="${q.multi ? "checkbox" : "radio"}" name="q${qi}" value="${oi}"> <strong>${esc(o.label)}</strong>${o.description ? `<span class="muted"> · ${esc(o.description)}</span>` : ""}</label>`;
-    const else_ = q.multi ? "" : `<label class="ask-choice"><input type="radio" name="q${qi}" value="other"> <strong>Something else</strong> <input type="text" class="ask-other" name="q${qi}-other" maxlength="500" aria-label="Your own answer to: ${esc(q.text)}"></label>`;
+    const else_ = `<label class="ask-choice"><input type="${q.multi ? "checkbox" : "radio"}" name="q${qi}" value="other"> <strong>Something else</strong> <input type="text" class="ask-other" name="q${qi}-other" maxlength="500" aria-label="Your own answer to: ${esc(q.text)}"></label>`;
     const options = keyed ? (q.options || []).map(control).join("") + else_ : (q.options || []).map(item).join("");
     const list = keyed ? options : options ? `<ul class="ask-options${tap ? " open" : ""}">${options}</ul>` : "";
     const head = `${q.header ? `<span class="who cap">${esc(q.header)}</span>` : ""}<p class="ask-text">${esc(q.text)}</p>`;
@@ -2195,19 +2195,23 @@ function questionCard(qs, open, via) {
   }).join("");
   return keyed ? `<form class="ask ask-form" aria-label="Questions from the agent">${cards}<button class="btn primary" type="submit">Send answers</button></form>` : cards;
 }
-/* The answers of the form `questionCard` drew for a question dialog that typed words do not answer: one pick (`{pick: [n]}`, n counted from
-   0) or its own words (`{other}`) for each question, in order, posted for the server to press into the dialog as keys. Nothing is sent until every
-   question has an answer. */
+/* The answers of the form `questionCard` drew for a question dialog that typed words do not answer: for each question, in order, the options
+   picked (`{pick: [n]}`, n counted from 0) or its own words (`{other}`; a multiple-choice question takes both, `{pick, other}`), posted for
+   the server to press into the dialog as keys. Nothing is sent until every question has an answer. */
 async function chatAnswer(form) {
   const answers = [];
   for (const fs of form.querySelectorAll("fieldset.ask-q")) {
     const picked = [...fs.querySelectorAll("input[type=radio]:checked, input[type=checkbox]:checked")];
     if (!picked.length) { toast("Answer every question first.", true); return; }
-    if (picked[0].value === "other") {
+    const own = picked.some(x => x.value === "other"), a = {};
+    if (own) {
       const words = fs.querySelector("input.ask-other").value.replace(/\s+/g, " ").trim();
       if (!words) { toast("Type your own answer, or pick an option.", true); return; }
-      answers.push({ other: words });
-    } else answers.push({ pick: picked.map(x => +x.value) });
+      a.other = words;
+    }
+    const nums = picked.filter(x => x.value !== "other").map(x => +x.value);
+    if (!own || nums.length) a.pick = nums;
+    answers.push(a);
   }
   const send = form.querySelector("button[type=submit]");
   send.disabled = true; CHAT.follow = true;

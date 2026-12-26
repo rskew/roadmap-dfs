@@ -879,6 +879,13 @@ class AnswerKeys(unittest.TestCase):
         keys = ptyrelay.claude_answer_keys([self.ONE], [{"other": "  Teal,\n a bit dark "}])
         self.assertEqual(keys, [self.D] * 3 + [self.E, b"Teal, a bit dark", self.E, self.E])
 
+    def test_a_multiple_choice_question_takes_words_beside_its_picks_or_alone_in_its_something_else_row(self):
+        """A real claude 2.1.358: Enter on the row opens its line, Enter ends it with the cursor still on the row, and one Down reaches Next."""
+        keys = ptyrelay.claude_answer_keys([self.MANY], [{"pick": [0, 2], "other": " Kiwi,\n ripe "}])
+        self.assertEqual(keys, [self.S, self.D, self.D, self.S, self.D, self.E, b"Kiwi, ripe", self.E, self.D, self.E, self.E])
+        keys = ptyrelay.claude_answer_keys([self.MANY], [{"other": "Kiwi"}])
+        self.assertEqual(keys, [self.D] * 3 + [self.E, b"Kiwi", self.E, self.D, self.E, self.E])
+
     def test_each_question_is_answered_in_turn_and_only_the_last_is_followed_by_the_submit_enter(self):
         keys = ptyrelay.claude_answer_keys([self.ONE, self.MANY], [{"pick": [1]}, {"pick": [0]}])
         self.assertEqual(keys, [self.D, self.E] + [self.S] + [self.D] * 4 + [self.E, self.E])
@@ -889,16 +896,18 @@ class AnswerKeys(unittest.TestCase):
         for answers in bad:
             with self.subTest(answers=answers), self.assertRaises(ValueError):
                 ptyrelay.claude_answer_keys([self.ONE], answers)
-        for answers in ([{"other": "x"}], [{"pick": []}], [{"pick": [0, 0]}]):
+        for answers in ([{"pick": []}], [{"pick": [0, 0]}], [{"other": ""}], [{"pick": [3], "other": "x"}], [{"pick": [0], "other": "a\x1bb"}]):
             with self.subTest(answers=answers), self.assertRaises(ValueError):
-                ptyrelay.claude_answer_keys([self.MANY], answers)       # a multiple-choice question takes no words
+                ptyrelay.claude_answer_keys([self.MANY], answers)
+        with self.assertRaises(ValueError):
+            ptyrelay.claude_answer_keys([self.ONE], [{"pick": [0], "other": "x"}])     # a pick-one question is a pick or words, not both
         with self.assertRaises(ValueError):
             ptyrelay.claude_answer_keys([], [])
 
 
 class Answering(unittest.TestCase):
     def test_answer_writes_the_keys_in_order_and_is_refused_when_the_agent_is_gone(self):
-        r = ptyrelay.Relay()
+        r = ptyrelay.Relay(agent="plain")       # not claude: the keys go in with no dialog drawn (`test_claude_keys_wait_for_the_dialog`)
         self.assertFalse(r.answer([b"x"]))
         out = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None)) / "heard"
         self.addCleanup(shutil.rmtree, out.parent, ignore_errors=True)
@@ -919,6 +928,42 @@ class Answering(unittest.TestCase):
         self.addCleanup(r.close)
         self.assertTrue(until(lambda: (d / "raw").exists()))
         return r, d / "heard"
+
+    FOOTER = "\x1b[1C↑/↓\x1b[1Cto\x1b[1Cnavigate\x1b[1C·\x1b[1C←/→\x1b[1Cto\x1b[1Cswitch\x1b[1C·\x1b[1Center\x1b[1Cto\x1b[1Cselect\x1b[1C·\x1b[1Cesc\x1b[1Cto\x1b[1Ccancel"
+
+    def claude_child(self, shell):
+        """A relay for "claude" whose child is in raw mode and then runs `shell`; the heard file has what it is typed."""
+        d = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        r = ptyrelay.Relay(agent="claude")
+        r.start(["bash", "-c", "stty raw -echo; : > '%s/raw'; %s; head -c 1 > '%s/heard'; sleep 1" % (d, shell, d)])
+        self.addCleanup(r.close)
+        self.assertTrue(until(lambda: (d / "raw").exists()))
+        return r, d / "heard"
+
+    def test_claude_keys_wait_for_the_dialog(self):
+        """W250.15: a claude that has drawn no question dialog (resumed at a question: its prompt is empty) is pressed nothing."""
+        r, heard = self.claude_child("echo '❯ ask me'; echo 'Interrupted · no answer saved for Claude'\"'\"'s questions'")
+        time.sleep(0.5)
+        self.assertFalse(r.dialog)
+        self.assertFalse(r.answer([b"x"]))
+        time.sleep(0.5)
+        self.assertFalse(heard.exists() and heard.read_bytes(), "a key was pressed with no dialog on the screen")
+
+    def test_claude_keys_go_in_once_its_dialog_footer_is_drawn_even_in_two_reads_with_cursor_moves_and_only_once(self):
+        a, b = self.FOOTER[:60], self.FOOTER[60:]
+        r, heard = self.claude_child("printf '%%s' '%s'; sleep 0.4; printf '%%s' '%s'" % (a, b))
+        self.assertTrue(until(lambda: r.dialog, 5), r.tail)
+        self.assertTrue(r.answer([b"x"]))
+        self.assertTrue(until(lambda: heard.exists() and heard.read_bytes() == b"x", 5))
+        self.assertFalse(r.dialog)                                    # the dialog is spent: a second answer waits for the next one
+        self.assertTrue(until(lambda: not r.pressing, 5))
+        self.assertFalse(r.answer([b"y"]))
+
+    def test_a_permission_prompt_is_not_a_question_dialog(self):
+        r, heard = self.claude_child("echo 'Do you want to proceed? 1. Yes 2. No   Esc to cancel · Tab to amend'")
+        time.sleep(0.5)
+        self.assertFalse(r.dialog)
 
     def test_a_second_answer_while_the_first_is_pressed_is_refused_and_writes_nothing(self):
         r, heard = self.raw_child(3)
