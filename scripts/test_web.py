@@ -5,6 +5,7 @@ terminal screen writes (the same log entries, through the same code).
 Run:  python3 roadmap-dfs/scripts/test_web.py
 """
 import http.client
+import inspect
 import json
 import os
 import re
@@ -500,6 +501,27 @@ class Web(unittest.TestCase):
             self.assertEqual(self.call("POST", "/api/chat/new", dict(task="W1"))[0], 403)
         finally:
             dfs_web.WORK["enabled"] = True
+            dfs_web.CHAT["chats"] = saved
+
+    def test_the_server_reads_every_chat_once_at_its_start_so_a_visit_to_chats_does_not(self):
+        saved = dfs_web.CHAT["chats"]
+        calls = []
+
+        class Counting:
+            def list(self):
+                calls.append(1)
+                if len(calls) == 2:
+                    raise OSError("a transcript is unreadable")
+                return []
+        dfs_web.CHAT["chats"] = Counting()
+        try:
+            dfs_web._chats_behind()
+            self.assertEqual(len(calls), 1, "one list is read behind the server's start")
+            dfs_web._chats_behind()       # a failure there is the first visit's to meet, not a crash of the start
+            self.assertEqual(len(calls), 2)
+            src = inspect.getsource(dfs_web.serve)
+            self.assertIn("work_enabled:\n        threading.Thread(target=_chats_behind", src, "serve starts it with the work on")
+        finally:
             dfs_web.CHAT["chats"] = saved
 
     def test_a_chat_is_compacted_through_the_page_with_the_work_on_and_a_session(self):

@@ -223,6 +223,9 @@ def talk(messages, about="task W1"):
     return [(m["role"], m["text"]) for m in messages[1:]]
 
 
+ROW_RACY_WAIT = dfs_chat.ROW_RACY * 1.5     # seconds: a file written this long ago is trusted by the Chats list
+
+
 class Chat(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
@@ -522,6 +525,90 @@ class Chat(unittest.TestCase):
         self.chats.set_title("W1", "again")
         self.assertEqual(self.chats.clear("W1")["title"], "", "a new chat has a new aim: the title goes with the record")
         self.assertEqual(self.chats.list(), [])
+
+    def a_transcript(self, sid, said, age=60):
+        """A claude transcript of `sid` holding these (you, agent) exchanges, `age` seconds old: old enough to be trusted."""
+        p = self.root / "home" / ".claude" / "projects" / "proj" / (sid + ".jsonl")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        lines = []
+        for i, (you, agent) in enumerate(said):
+            lines.append(json.dumps(dict(type="user", message=dict(content=you))))
+            lines.append(json.dumps(dict(type="assistant", message=dict(id="m%d" % i, content=[dict(type="text", text=agent)]))))
+        p.write_text("\n".join(lines) + "\n")
+        if age:
+            os.utime(p, (time.time() - age, time.time() - age))
+        return p
+
+    def counted(self, name):
+        """Wrap `chat.<name>` to count its calls (the arguments of each); the real one is put back when the test ends."""
+        real, calls = getattr(dfs_chat, name), []
+        setattr(dfs_chat, name, lambda *a, **k: (calls.append(a), real(*a, **k))[1])
+        self.addCleanup(setattr, dfs_chat, name, real)
+        return calls
+
+    def test_the_chats_list_reads_a_conversation_once_while_its_files_are_as_they_were(self):
+        for scope, sid in (("W1", "s-1"), ("project", "s-2")):
+            self.chats.save_sid(scope, sid, "claude")
+            self.a_transcript(sid, [("one", "first answer")])
+        time.sleep(ROW_RACY_WAIT)      # the records are as old as the clock can tell apart too
+        parsed = self.counted("transcript_messages")
+        first = self.chats.list()
+        self.assertEqual({c["scope"]: (c["count"], c["last"]) for c in first}, {"W1": (2, "first answer"), "project": (2, "first answer")})
+        read = len(parsed)
+        self.assertEqual(self.chats.list(), first, "the same rows again")
+        self.assertEqual(len(parsed), read, "no transcript was read again")
+        self.a_transcript("s-1", [("one", "first answer"), ("two", "second answer")])      # one chat moves on
+        rows = {c["scope"]: (c["count"], c["last"]) for c in self.chats.list()}
+        self.assertEqual(rows, {"W1": (4, "second answer"), "project": (2, "first answer")}, "the chat that changed is read again")
+        self.assertEqual(len(parsed), read + 1, "and only that one")
+
+    def test_a_change_that_keeps_the_size_is_seen_by_its_time_and_a_file_as_young_as_the_clock_is_not_kept(self):
+        self.chats.save_sid("W1", "s-1", "claude")
+        p = self.a_transcript("s-1", [("one", "AAAA")])
+        time.sleep(ROW_RACY_WAIT)
+        self.assertEqual(self.chats.list()[0]["last"], "AAAA")
+        self.a_transcript("s-1", [("one", "BBBB")], age=30)         # as long as before: only the mtime moved
+        self.assertEqual(self.chats.list()[0]["last"], "BBBB")
+        parsed = self.counted("transcript_messages")
+        self.a_transcript("s-1", [("one", "CCCC")], age=0)          # written this instant: a write in the same tick could keep the mtime
+        self.chats.list()
+        self.chats.list()
+        self.assertEqual(len(parsed), 2, "a file as young as that is read each time")
+        os.utime(p, (time.time() - 60, time.time() - 60))
+        self.chats.list()
+        self.chats.list()
+        self.assertEqual(len(parsed), 3, "and kept once it is older")
+
+    def test_a_deleted_chat_keeps_no_row_and_an_earlier_session_changing_is_seen(self):
+        self.chats.save_sid("W1", "s-1", "claude")
+        self.a_transcript("s-1", [("now", "current")])
+        self.a_transcript("s-0", [("then", "earlier")])
+        self.chats.set_prior("W1", [dict(sid="s-0", agent="claude")])
+        self.assertEqual(self.chats.list()[0]["count"], 4, "the earlier session counts")
+        self.a_transcript("s-0", [("then", "earlier"), ("more", "still earlier")])
+        self.assertEqual(self.chats.list()[0]["count"], 6, "a change to an earlier session's transcript is seen")
+        self.chats.path("W1").unlink()
+        self.assertEqual(self.chats.list(), [])
+        self.assertEqual(self.chats.row_kept, {}, "nothing is kept for a chat that is gone")
+
+    def test_the_chats_list_finds_each_transcript_once_and_looks_at_the_processes_once(self):
+        for i in range(4):
+            sid = "s-%d" % i
+            self.a_transcript(sid, [("hi", "there")])
+            p = self.chats.path("W1" if i == 0 else "W1_%d" % (i + 1))
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(dict(sid=sid, agent="claude", ended=time.time() + 100)))     # archived, so each is asked if another terminal has it
+        looked = self.counted("process_commands")
+        globbed = []
+        real = dfs_chat.dfs_context.transcript_path
+        dfs_chat.dfs_context.transcript_path = lambda *a, **k: (globbed.append(a), real(*a, **k))[1]
+        self.addCleanup(setattr, dfs_chat.dfs_context, "transcript_path", real)
+        for _ in range(3):
+            rows = self.chats.list()
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(c["ended"] for c in rows))
+        self.assertEqual(len(looked), 3, "the processes are read once for a whole list, not once for each archived chat")
+        self.assertEqual(len(globbed), 4, "each session's file is looked for once, not once for each thing the list asks of it")
 
     def test_a_task_can_have_more_than_one_chat(self):
         self.assertEqual([dfs_chat.task_of(x) for x in ("W1", "W1_2", "W1_13", "W1_1", "W1_0", "project")],

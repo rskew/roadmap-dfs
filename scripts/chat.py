@@ -441,12 +441,27 @@ READERS = dict(claude=claude_turns, codex=codex_turns, opencode=opencode_turns, 
 STORES = ("opencode",)       # the agents whose conversation is read from a store, not a transcript file
 
 
+_found = {}     # (agent, sid, where the agents keep their files) -> the transcript file last found there
+
+
 def transcript_file(sid, agent):
     """The file a session's transcript is in, or None (kiro's is its own `messages.jsonl`:
-    `dfs_context.transcript_path` gives a chain's run log for kiro, which a chat has none of)."""
+    `dfs_context.transcript_path` gives a chain's run log for kiro, which a chat has none of).
+    Finding it is a glob (claude's over every project directory, codex's over every rollout ever
+    written), and the Chats list asks for each chat's file several times, so a file that was found
+    is remembered, and looked for again only when it is gone. A session's file does not move."""
     if not sid:
         return None
-    return kiro_messages(sid) if agent == "kiro" else dfs_context.transcript_path(sid, agent)
+    key = (agent, sid, os.environ.get("HOME"), os.environ.get("CODEX_HOME"), os.environ.get("KIRO_HOME"))
+    hit = _found.get(key)
+    if hit and os.path.exists(hit):
+        return hit
+    path = kiro_messages(sid) if agent == "kiro" else dfs_context.transcript_path(sid, agent)
+    if path and os.path.exists(path):
+        _found[key] = path
+    else:
+        _found.pop(key, None)
+    return path
 
 
 def has_transcript(sid, agent):
@@ -530,6 +545,16 @@ def context_of(sid, agent):
 CHAT_AGENTS = ("claude", "codex", "opencode", "kiro")      # the agents a chat can run under, here and on the screen
 
 TAIL_BYTES = 512 * 1024     # how much of the end of a transcript is read for the activity: a turn's tool calls are in the last of it
+ROW_RACY = 0.05             # seconds: a file this young may be written again in the same clock tick, so a row read from it is not kept
+
+
+def _stamp(path):
+    """(mtime in ns, size) of a file, None when it is not there."""
+    try:
+        st = os.stat(path)
+    except (OSError, TypeError):
+        return None
+    return (st.st_mtime_ns, st.st_size)
 TARGET_CHARS = 60           # characters of a tool's command or file shown on the status line
 
 
@@ -876,24 +901,30 @@ PAGE_OPENING = re.compile(r"^You are talking with the author about ", re.S)
 OPENING = re.compile(r"^Read \S*ROADMAP\.md\b.*(Discuss|discuss)", re.S)
 
 
-def running_elsewhere(sid, own=(), agent="claude"):
-    """Whether some process other than ours has the agent running on this session: the
-    screen's chat, open now. Found by its command line (it names the session id)."""
+def process_commands(own=()):
+    """The command line of every process but ours (and `own`), one at a time: what `running_elsewhere` looks in. Reading
+    them is one file per process on the machine, so a caller with many sessions to ask about makes a list of them once."""
     me = {os.getpid(), *own}
     try:
         pids = [int(p) for p in os.listdir("/proc") if p.isdigit()]
     except OSError:
-        return False
+        return
     for pid in pids:
         if pid in me:
             continue
         try:
-            cmd = Path("/proc/%d/cmdline" % pid).read_bytes().replace(b"\0", b" ").decode(errors="replace")
+            yield Path("/proc/%d/cmdline" % pid).read_bytes().replace(b"\0", b" ").decode(errors="replace")
         except OSError:
             continue
-        if sid in cmd and agent in cmd and "--chat-turn" not in cmd:
-            return True
-    return False
+
+
+def running_elsewhere(sid, own=(), agent="claude", cmds=None):
+    """Whether some process other than ours has the agent running on this session: the
+    screen's chat, open now. Found by its command line (it names the session id). `cmds` is
+    `list(process_commands())`, read before, for a caller that asks about many sessions."""
+    if cmds is None:
+        cmds = process_commands(own)
+    return any(sid in cmd and agent in cmd and "--chat-turn" not in cmd for cmd in cmds)
 
 
 class Chats:
@@ -909,6 +940,8 @@ class Chats:
         self.compacting = set()     # scopes being compacted by summary: two turns that nothing may be sent between
         self.stops = {}     # scope -> the message whose turn was stopped, until the conversation moves on
         self.kept = {}      # scope -> [(a message whose turn was stopped or failed before the transcript recorded it, how many transcript messages came before it)]
+        self.row_kept = {}  # scope -> (what its Chats row was read from, the parts of the row that took reading a conversation)
+        self.list_lock = threading.Lock()   # one Chats list is built at a time
 
     # ── the record: just the session id ────────────────────────────────────────────────
     def path(self, scope):
@@ -1098,16 +1131,18 @@ class Chats:
         tmp.write_text(json.dumps(rec))
         os.replace(tmp, p)
 
-    def is_ended(self, scope, live=False, busy=False):
+    def is_ended(self, scope, live=False, busy=False, mtime=False):
         """Ended by the author and not spoken in since: a message sent from the page or typed at the
         screen makes the transcript newer than the mark, so the chat is in progress again. Not ended
         while an agent runs on it (`live`, or `busy`: answering, or open in another terminal). A chat
-        with no transcript yet reads as ended, as it was when the author ended it."""
+        with no transcript yet reads as ended, as it was when the author ended it. `mtime` is the
+        transcript's `transcript_mtime` when the caller has it (the Chats list does)."""
         ended = self.record(scope).get("ended")
         if not isinstance(ended, (int, float)) or live or busy:
             return False
-        sid = self.sid(scope)
-        return (transcript_mtime(sid, self.agent(scope)) or 0) <= ended + ENDED_SLACK
+        if mtime is False:
+            mtime = transcript_mtime(self.sid(scope), self.agent(scope))
+        return (mtime or 0) <= ended + ENDED_SLACK
 
     def state(self, scope):
         self.check(scope)
@@ -1573,30 +1608,82 @@ class Chats:
             self.on_change()
         return dict(self.state(scope), note=note)
 
+    def row_key(self, scope, sid, agent):
+        """What a row of the Chats list is read from, as stamps: the chat's record (its earlier sessions are in
+        it) and the transcript of the session and of each earlier one (opencode's are in one store, so its
+        file and journal). Stat only. The key, and the newest mtime in it (ns)."""
+        sessions = [(sid, agent)] + [(r["sid"], r.get("agent") if r.get("agent") in AGENTS else "claude")
+                                     for r in self.prior(scope) if r["sid"] != sid]
+        stamps = [_stamp(self.path(scope))]
+        for s, a in sessions:
+            if a in STORES:
+                db = opencode_db()
+                stamps += [_stamp(db), _stamp(db + "-wal")]
+            else:
+                stamps.append(_stamp(transcript_file(s, a)))
+        return (tuple(sessions), tuple(stamps)), max((st[0] for st in stamps if st), default=0)
+
+    def row_parts(self, scope, sid, agent):
+        """The parts of a Chats row that come from reading a conversation: the numbers and the last words, when it
+        last changed, and how full its context is. Parsing the transcripts is the cost, so these are kept
+        (`row_kept`) while the files they were read from are as they were."""
+        messages = [m for m in transcript_messages(sid, agent) if m["role"] != "prompt"]   # the conversation, not what opened it
+        before = [m for m in self.earlier(scope, sid) if m["role"] != "note"]    # what a compaction by summary left: the chat view shows it too
+        last = (messages or before or [dict(role="", text="")])[-1]
+        return dict(has=bool(messages or before), count=len(before) + len(messages), role=last["role"], last=last["text"][:160],
+                    mtime=transcript_mtime(sid, agent), context=context_of(sid, agent))
+
     def list(self):
-        """Every conversation there is, newest first: what the page's Chats section shows."""
+        """Every conversation there is, newest first: what the page's Chats section shows. Reading a conversation is
+        the cost of a row and grows with the chat, so a row's parts are kept while the record and transcripts they came
+        from are as they were (`row_key`; a file as new as the clock can tell apart is never trusted, since a write in
+        the same tick keeps the mtime); what changes without a file (is an agent running on it, is it answering, who
+        has it open) is asked each time. One list is built at a time, so a page that asks while the server's first
+        build runs waits for it and then finds every row kept, and does not read every transcript again beside it."""
+        with self.list_lock:
+            return self.build_list()
+
+    def build_list(self):
         out = []
         w = self.worker()
         d = Path(dfs_runs.ensure_run_root()) / "chat"
-        for p in sorted(d.glob("*.json")) if d.is_dir() else []:
+        cmds = None     # the processes, read once and only if a chat needs them
+        now = time.time_ns()
+        files = sorted(d.glob("*.json")) if d.is_dir() else []
+        names = {p.stem for p in files}
+        for gone in [s for s in self.row_kept if s not in names]:
+            self.row_kept.pop(gone, None)     # a chat that was deleted keeps no row
+        for p in files:
             scope = p.stem
             if not SCOPE.fullmatch(scope) or (scope != "project" and not dfs_tree.exists(task_of(scope))):
                 continue
             sid, agent = self.sid(scope), self.agent(scope)
-            messages = [m for m in transcript_messages(sid, agent) if m["role"] != "prompt"]   # the conversation, not what opened it
-            before = [m for m in self.earlier(scope, sid) if m["role"] != "note"]    # what a compaction by summary left: the chat view shows it too
+            key, newest = self.row_key(scope, sid, agent)
+            kept = self.row_kept.get(scope)
+            if kept and kept[0] == key:
+                parts = kept[1]
+            else:
+                parts = self.row_parts(scope, sid, agent)
+                if newest < now - int(ROW_RACY * 1e9) and self.row_key(scope, sid, agent)[0] == key:
+                    self.row_kept[scope] = (key, parts)
+                else:
+                    self.row_kept.pop(scope, None)
             live = bool(w and w.chat_live(scope))
             busy = scope in self.busy or bool(live and w.chat_active(scope))
             title = self.title(scope)
-            if not messages and not before and not live and not busy and not title:     # a chat named before it began is kept in the list
+            if not parts["has"] and not live and not busy and not title:     # a chat named before it began is kept in the list
                 continue
             marked = isinstance(self.record(scope).get("ended"), (int, float))
-            elsewhere = marked and not live and not busy and bool(sid) and running_elsewhere(sid, agent=agent)
-            last = (messages or before or [dict(role="", text="")])[-1]
-            updated = transcript_mtime(sid, agent) or p.stat().st_mtime
-            out.append(dict(scope=scope, title=title, count=len(before) + len(messages), role=last["role"], last=last["text"][:160],
+            elsewhere = False
+            if marked and not live and not busy and bool(sid):
+                if cmds is None:
+                    cmds = list(process_commands())
+                elsewhere = running_elsewhere(sid, agent=agent, cmds=cmds)
+            updated = parts["mtime"] or p.stat().st_mtime
+            out.append(dict(scope=scope, title=title, count=parts["count"], role=parts["role"], last=parts["last"],
                             updated=updated, live=live, busy=busy, agent=agent, backend=self.backend(scope),
-                            context=context_of(sid, agent), ended=self.is_ended(scope, live, busy or elsewhere)))
+                            context=dict(parts["context"]) if parts["context"] else None,
+                            ended=self.is_ended(scope, live, busy or elsewhere, mtime=parts["mtime"])))
         return sorted(out, key=lambda c: -c["updated"])
 
     def end(self, scope):

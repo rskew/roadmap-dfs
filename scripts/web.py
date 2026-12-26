@@ -1381,6 +1381,16 @@ def chat_act(name, body=None, scope=None):
     raise Refused("no such action", 404)
 
 
+def _chats_behind():
+    """Read every chat once at the server's start: the Chats list parses each conversation, which is
+    seconds for a project with many long ones, and the rows it keeps (`chat.Chats.list`) are what
+    every later visit answers from."""
+    try:
+        chats().list()
+    except Exception:
+        pass            # the first visit reads them
+
+
 def work_json():
     if WORK["enabled"]:
         return dict(worker().snapshot(full_cached()), enabled=True)
@@ -1996,6 +2006,7 @@ def serve(host, port, worker=None, work_enabled=True, tries=1, cert=None, key=No
     threading.Thread(target=watch, args=(stop,), daemon=True).start()
     threading.Thread(target=_refresh_behind, daemon=True).start()      # the first page load finds a build held
     if work_enabled:
+        threading.Thread(target=_chats_behind, daemon=True).start()     # and the first visit to Chats finds every chat read
         threading.Thread(target=_the_worker().loop, args=(stop,), daemon=True).start()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
