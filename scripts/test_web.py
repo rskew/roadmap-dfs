@@ -2435,6 +2435,37 @@ document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
         self.assertEqual(dfs_tree.voice(dfs_tree.load("W1"), c)["who"], "author")
         self.assertEqual(self.call("POST", "/api/own", dict(task="W1", target="nope"))[0], 409)
 
+    def test_the_task_the_page_reads_marks_whose_words_each_text_is(self):
+        """The Goal, an answer and a correction are read with who composed them: the author's, an agent's
+        (its quote drawn as the author's with its source) or unknown. An agent-written correction carries the
+        approve and own targets the page posts, and an agent-written accept still accepts."""
+        goal = self.task()["rows"][0]
+        self.assertEqual((goal["name"], goal["voice"]["who"]), ("Goal", "unknown"))      # written before the marks
+        self.assertIn("unknown origin", goal["voice"]["label"])
+        self.call("POST", "/api/edit_task", dict(task="W1", name="One", goal="Agent's goal.", by="agent",
+                                                  session="talk-9", quotes=[dict(text="ship it", source="chat turn 2")]))
+        goal = self.task()["rows"][0]
+        self.assertEqual(goal["voice"]["who"], "agent")
+        self.assertIn(["quote", "ship it"], goal["parts"])
+        self.assertIn(["source", "the author's words, from chat turn 2"], goal["parts"])
+        self.assertEqual(goal["parts"][0][0], "agent")
+        self.call("POST", "/api/correct", dict(task="W1", node="W1.1", body="Do B.", by="agent", session="app-2"))
+        row = next(r for r in self.task()["rows"] if r.get("id") == "W1.1")
+        marks = [b for b in row["card"] if b[0].startswith("mark_")]
+        self.assertEqual([m[0] for m in marks], ["mark_agent"])
+        self.assertEqual((marks[0][2]["kind"], marks[0][2]["approved"], marks[0][2]["owned"]), ("correct", False, False))
+        self.assertIn(["agent", "Do B."], row["card"])
+        self.call("POST", "/api/own", dict(task="W1", target=marks[0][2]["ts"], by="author"))
+        row = next(r for r in self.task()["rows"] if r.get("id") == "W1.1")
+        self.assertEqual([b[0] for b in row["card"] if b[0].startswith("mark_")], ["mark_author"])
+
+    def test_the_page_draws_the_three_styles_and_the_buttons_to_approve_or_own(self):
+        html = (HERE / "web" / "index.html").read_text()
+        for style in (".voice.author", ".voice.agent", ".voice.unknown"):
+            self.assertIn(style, html)
+        for act in ('data-act="${act}"', "approve: async", "own: async", 'api("api/approve"', 'api("api/own"'):
+            self.assertIn(act, html)
+
     def test_a_write_must_be_json_and_a_read_changes_nothing(self):
         before = (self.root / ".dfs" / "items" / "W1.md").read_text()
         self.assertEqual(self.call("POST", "/api/accept", "task=W1",

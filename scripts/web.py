@@ -326,16 +326,25 @@ def humanize(text):
 def plain(card):
     """The card without the terminal's glyphs: the page says `confirmed`, not a tick."""
     out = []
-    for role, text in card:
+    for block in card:
+        role, text = block[0], block[1]
         if role == "meta":
             text = text.split(" ", 1)[1] if " " in text else text
         elif role == "label":
             text = text.replace("⚑ ", "")
-        out.append([role, text])
+        out.append([role, text] + list(block[2:]))      # a mark block carries who, approved and owned
     return out
 
 
 evidence_lines = dfs_tui.evidence_lines     # the Accept dialog and the terminal's assumptions view share it
+
+
+def voice_json(v, target):
+    """Who composed a text, for the page: `who` (author, agent or unknown), its `session`, whether the author
+    `approved` it or confirmed it as `owned`, the `label` in words, and the `target` the page posts to approve or
+    own it (a log entry's timestamp, or Goal or Background)."""
+    return dict(who=v["who"], session=v["session"], approved=v["approved"], owned=v["owned"],
+                label=dfs_tree.voice_mark(v), target=target)
 
 
 def raise_json(r):
@@ -604,6 +613,13 @@ def _task_trusted(stamps):
     return all(s is None or s[0] < limit for s in stamps)
 
 
+def accept_voice(t):
+    """The voice of the author's last accept, for the page's header line: an accept an agent wrote for them
+    still unblocks and counts as theirs, and this says who composed it."""
+    last = [e for e in t["log"] if e["kind"] == "accept"]
+    return voice_json(dfs_tree.voice(t, last[-1]), last[-1]["ts"]) if last else None
+
+
 def task_json(task, include_archived=False):
     """One task for the page, from the last answer while the files it was made from are as they were
     (`_task_stamps`; the chains `runs` are always read afresh). Building one is 0.1 to 0.4 s for a
@@ -655,7 +671,9 @@ def _task_build(task, include_archived=False):
     for row in dfs_tui.tree_entries(t):
         if row["kind"] == "section":
             rows.append(dict(kind="section", key=row["key"], name=row["name"],
-                             text=row["text"], open=row["open_default"]))
+                             text=row["text"], open=row["open_default"],
+                             voice=voice_json(row["voice"], row["name"]) if row.get("voice") else None,
+                             parts=[list(p) for p in row.get("parts") or []]))
         elif row["kind"] == "raise":
             rows.append(dict(kind="raise", key=row["key"], **raise_json(row["raise_"])))
         else:
@@ -698,6 +716,7 @@ def _task_build(task, include_archived=False):
                        for g in dfs_tree.note_sessions(t)],
                 sessions=dfs_tree.sessions_since_author(t), draft=dfs_tree.is_draft(t),
                 ux=dfs_tree.is_ux(t),
+                accept_voice=accept_voice(t) if accepted else None,
                 pr=dfs_tree.pr_url(t), pr_ready=dfs_tree.pr_ready(t), archived=archived)
 
 

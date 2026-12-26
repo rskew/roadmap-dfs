@@ -474,6 +474,51 @@ def parse_quotes(text):
     return [q for q in _quote_blocks(text) if q["source"] and q["text"]]
 
 
+def voice_segments(text):
+    """A text as the screen draws it, in order: [(kind, text, source)], kind `text` or `quote`. A
+    quote is a block of `> ` lines with its `-- <source>` line (`parse_quotes`); a block with no source
+    stays text, the agent's own."""
+    lines, out, plain, i = (text or "").splitlines(), [], [], 0
+
+    def flush():
+        if "\n".join(plain).strip():
+            out.append(("text", "\n".join(plain).strip("\n"), ""))
+        plain.clear()
+    while i < len(lines):
+        if not lines[i].startswith(">"):
+            plain.append(lines[i])
+            i += 1
+            continue
+        j = i
+        while j < len(lines) and lines[j].startswith(">"):
+            j += 1
+        source = lines[j][3:].strip() if j < len(lines) and lines[j].startswith("-- ") else ""
+        words = "\n".join(re.sub(r"^> ?", "", l) for l in lines[i:j]).strip()
+        if source and words:
+            flush()
+            out.append(("quote", words, source))
+            i = j + 1
+        else:
+            plain.extend(lines[i:j])
+            i = j
+    flush()
+    return out
+
+
+def voiced_blocks(v, text):
+    """What a screen draws for `text` composed as `v` (a `voice` result): [(role, text)], the role
+    `author`, `agent` or `unknown` for the text itself, and for each sourced quote inside an agent's text
+    a `quote` block (the author's exact words, drawn as theirs) then a `source` block saying where they
+    are from. A paraphrase is the agent's however faithful, so only a sourced quote is the author's."""
+    if v["who"] != "agent":
+        return [(v["who"], (text or "").strip())]
+    out = []
+    for kind, words, source in voice_segments(text):
+        out += [("quote", words), ("source", "the author's words, from " + source)] if kind == "quote" \
+            else [("agent", words)]
+    return out or [("agent", "")]
+
+
 def with_quotes(text, quotes=()):
     """`text` with each quote, {text, source}, added as a `> ` block and its `-- <source>` line."""
     blocks = []
@@ -563,6 +608,18 @@ def voice_label(v):
     if v.get("approved"):
         return "unknown origin, approved (it still weighs as an agent's text)"
     return "unknown origin (written before marks; it weighs as an agent's text)"
+
+
+def voice_mark(v):
+    """The line a screen puts over a text: a glyph that tells the three apart without colour (◆ the
+    author's words, ◇ an agent's, ? unknown), then `voice_label`."""
+    return "%s %s" % ({"author": "◆", "agent": "◇"}.get(v["who"], "?"), voice_label(v))
+
+
+def voice_of_entry(t, ts):
+    """`voice` of the answer, correction or accept logged at `ts`, with its `kind`, or None."""
+    e = next((e for e in t["log"] if e["ts"] == ts and e["kind"] in ("answer", "correct", "accept")), None)
+    return dict(voice(t, e), kind=e["kind"], ts=ts) if e else None
 
 
 def parse(text, task):

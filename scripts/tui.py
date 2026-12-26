@@ -178,9 +178,14 @@ def tree_entries(t, folded=(), flagged=False):
         order = (("Summary", True),) + order
     for name, shown in order:
         if (sections.get(name) or "").strip():
-            out.append(dict(key="section:%s:%s" % (t["task"], name), kind="section",
-                            depth=0, indent=0, name=name, text=sections[name],
-                            open_default=shown))
+            row = dict(key="section:%s:%s" % (t["task"], name), kind="section",
+                       depth=0, indent=0, name=name, text=sections[name],
+                       open_default=shown)
+            if name in dfs_tree.WRITTEN_SECTIONS:
+                v = dfs_tree.voice_of_section(t, name)
+                row.update(voice=v, mark=dfs_tree.voice_mark(v),
+                           parts=dfs_tree.voiced_blocks(v, sections[name]))
+            out.append(row)
     held = [] if dfs_tree.accepted(t) else dfs_tree.note_sessions(t)
     if held:
         # ⚠️ WHAT THE REVIEW SAID ON ITS WAY TO `ok`. A reviewer's minor findings and a
@@ -525,17 +530,38 @@ def node_card(t, row, archive="", commits=()):
         else:
             out += [("label", label), ("text", text)]
     for c in story["corrections"]:
-        out += [("label", "You corrected this to %s" % c["disp"]), ("text", c["body"].strip())]
+        out += [("label", "You corrected this to %s" % c["disp"])] + voiced(t, c["ts"], c["body"])
     c = story["carries"]
     if c:
         out += [("label", "Carries out %s of %s" % (
-            "your correction" if c["disp"] != "backtrack" else "the critic's backtrack", c["node"])),
-                ("text", c["body"].strip())]
+            "your correction" if c["disp"] != "backtrack" else "the critic's backtrack", c["node"]))] \
+            + voiced(t, c["ts"], c["body"])
     for raised, answer in story["answered"]:
         out += [("label", "You answered a raise on this node"),
-                ("dim", (raised["body"].strip().splitlines() or [""])[0]),
-                ("text", answer["body"].strip())]
+                ("dim", (raised["body"].strip().splitlines() or [""])[0])] + voiced(t, answer["ts"], answer["body"])
     return out
+
+
+def voiced(t, ts, body):
+    """The blocks for words the author's side logged at `ts` (an answer, a correction, an accept): a
+    mark block that says who composed them, `("mark_<who>", label, {ts, kind, who, approved, owned})`,
+    then the text as `voiced_blocks` splits it. The third part is for a screen that lets the author
+    approve the text or confirm it as theirs. A backtrack is the critic's, not the author's, so it has no mark."""
+    v = dfs_tree.voice_of_entry(t, ts)
+    if v is None:
+        return [("text", (body or "").strip())]
+    info = dict(ts=ts, kind=v["kind"], who=v["who"], approved=v["approved"], owned=v["owned"])
+    return [("mark_" + v["who"], dfs_tree.voice_mark(v), info)] + dfs_tree.voiced_blocks(v, body)
+
+
+def voice_attrs():
+    """How the screen draws each kind of text (`dfs_tree.voiced_blocks`, and the mark over it): the
+    author's words in cyan, which is how this screen draws what the author said; an agent's text plain;
+    an unknown one dim; a quote of the author's inside an agent's text as theirs, in bold cyan, with its
+    source dim. The mark line says it in words and a glyph as well, for a terminal with no colour."""
+    cyan, chrome = curses.color_pair(3), look("chrome")
+    return dict(author=cyan, agent=0, unknown=chrome, quote=cyan | curses.A_BOLD, source=chrome,
+                mark_author=cyan, mark_agent=0, mark_unknown=chrome)
 
 
 def assumed_nodes(t):
@@ -989,6 +1015,8 @@ KEYS = [
     ("tree", "i", ord("i"), "add", "add a node under the one at the cursor (none: under the task)"),
     ("tree", "f", ord("f"), "correct", "correct this node with a directive: it reads refuted and the next session carries it out (not while it has an open raise)"),
     ("tree", "A", ord("A"), "accept", "accept a finished tree (asks first)"),
+    ("tree", "y", ord("y"), "approve", "approve the agent's or unknown text under the cursor (a Goal or Background, or a node's answer or correction): recorded, and it still weighs as an agent's text (asks first)"),
+    ("tree", "Y", ord("Y"), "own", "confirm the agent's or unknown text under the cursor as your own words: from then on it is the author's (asks first)"),
     ("tree", "D", ord("D"), "delete-node", "delete the node under the cursor and all below it; the log keeps their text (asks first)"),
     ("tree", "tab", 9, "list", "back to the item list"),
     ("runs", "⏎", 10, "read", "read this run"),
@@ -2962,8 +2990,9 @@ class UI(WorkMixin):
         chrome, red, green = look("chrome"), curses.color_pair(1), curses.color_pair(2)
         attrs = dict(head=curses.A_BOLD, meta=chrome, label=chrome, text=0,
                      amber=look("amber"), plus=green, minus=red,
-                     red=red | curses.A_BOLD, dim=chrome)
-        for role, text in blocks:
+                     red=red | curses.A_BOLD, dim=chrome, **voice_attrs())
+        for block in blocks:
+            role, text = block[0], block[1]    # a mark block has a third part, for the web page
             if role == "label":
                 if out and out[-1][0].strip():
                     out.append(("", 0))
@@ -4292,6 +4321,10 @@ class UI(WorkMixin):
         out.append(("sessions %d since the author spoke · critic in %d"
                     % (it.get("sessions", 0), max(5 - it.get("since_critic", 0), 0)),
                     look("chrome")))
+        if t.get("log") and dfs_tree.accepted(t):
+            last = [e for e in t["log"] if e["kind"] == "accept"][-1]
+            v = dfs_tree.voice(t, last)
+            out.append(("accepted · " + dfs_tree.voice_mark(v), voice_attrs()["mark_" + v["who"]]))
         if self.tree_flagged:
             out.append(("only ⚑ assumptions and raises · p shows every node",
                         curses.A_BOLD))
@@ -4320,9 +4353,14 @@ class UI(WorkMixin):
                 out.append(("%s %s %s" % (cursor, "▾" if shown else "▸", row["name"]),
                             curses.A_BOLD | (curses.A_REVERSE if sel else 0)))
                 if shown:
-                    for line in prose_blocks(row["text"]):
-                        para(line, indent="    ", hang="  " if re.match(
-                            r"^\s*([-*+]|\d+[.)])\s", line) else "", rich=True)
+                    va = voice_attrs()
+                    if row.get("parts"):
+                        para(row["mark"], va["mark_" + row["voice"]["who"]], indent="    ")
+                    for role, text in row.get("parts") or [("agent", row["text"])]:
+                        for line in prose_blocks(text):
+                            para(line, va.get(role, 0) if row.get("parts") else 0,
+                                 indent="    " + ("  " if role in ("quote", "source") else ""),
+                                 hang="  " if re.match(r"^\s*([-*+]|\d+[.)])\s", line) else "", rich=True)
                     out.append(("", 0))
                 continue
             if row["kind"] == "raise":
@@ -5315,6 +5353,38 @@ class UI(WorkMixin):
         self.reload()
         self.msg = self.event("review", "deleted %s" % ", ".join(gone))
 
+    def tree_vouch(self, item, kind):
+        """`y` approves, `Y` confirms as the author's own: the text under the cursor that an agent wrote
+        for the author or whose writer is unknown. A section row is its Goal or Background; a node row is
+        the newest answer or correction on it that is not the author's own. Approval is recorded and the
+        text still weighs as an agent's; `own` makes it the author's words (`dfs_tree.voice`)."""
+        row = self.tree_row()
+        t, _, _ = self.tree_of(item)
+        found = []
+        if row and row["kind"] == "section" and row.get("voice"):
+            found = [(row["name"], row["name"], row["voice"])]
+        elif row and row["kind"] == "node":
+            story = dfs_tree.story(t, row["key"])
+            for ts in sorted([c["ts"] for c in story["corrections"]] + [a["ts"] for _r, a in story["answered"]]):
+                v = dfs_tree.voice_of_entry(t, ts)
+                if v:
+                    found.append((ts, "the %s logged at %s" % (v["kind"], ts), v))
+        found = [f for f in found if f[2]["who"] != "author" and not f[2].get("owned")
+                 and (kind == "own" or not f[2]["approved"])]
+        if not found:
+            self.msg = ("nothing here to %s: put the cursor on a Goal or Background, or a node with an answer "
+                        "or correction an agent wrote or whose writer is unknown" % kind)
+            return
+        target, what, _v = found[-1]
+        say = ("approve %s? It stays the agent's text" if kind == "approve"
+               else "confirm %s as your own words?") % what
+        if self.prompt("%s [y/N]:" % say).strip().lower() != "y":
+            self.msg = "not recorded"
+            return
+        dfs_tree.append_log(item, kind, [target], by="author")
+        self.reload()
+        self.msg = self.event("review", "%s: %s %s" % (item, "approved" if kind == "approve" else "owned", what))
+
     def tree_accept(self, item):
         it = self.current()
         if it is None or not self.tree_acceptable(it):
@@ -5730,6 +5800,8 @@ class UI(WorkMixin):
             self.tree_add(item)
         elif ch == ord("A") and self.tree_focused():
             self.tree_accept(item)
+        elif ch in (ord("y"), ord("Y")) and self.tree_focused():
+            self.tree_vouch(item, "own" if ch == ord("Y") else "approve")
         elif ch == ord("c"):
             self.open_chat(item)
         elif ch == ord("C"):

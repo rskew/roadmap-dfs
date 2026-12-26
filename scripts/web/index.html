@@ -377,6 +377,18 @@ a.shot { display: block; margin: var(--s2) 0; } a.shot img { display: block; max
 .sheet-body .minus::before { content: "Against \2014  "; font-size: var(--fs-label); font-weight: var(--w-strong); letter-spacing: var(--track-label); }
 .sheet-body .red { color: var(--attention); } .sheet-body .dim { color: var(--muted); }
 .sheet-body .raise { margin: var(--s3) 0; }
+/* Whose words a text is (answers, corrections, the Goal and Background): the author's own in a solid bar in the page's
+   blue, an agent's in a dashed grey one, one of unknown origin (written before the marks) dotted and in italics. The
+   glyph and the words in the mark line say it too, so the colour is never the only sign. A quote of the author's
+   inside an agent's text takes the author's bar, with its source under it. */
+.voice { margin: 0 0 var(--s2); padding-left: var(--s3); border-left: 3px solid var(--line); }
+.voice.author, .voice .author, .p.author, p.author, .p.quote, p.quote { border-left: 3px solid var(--settled); padding-left: var(--s3); }
+.voice.agent, .voice .agent, .p.agent, p.agent { border-left: 3px dashed var(--muted); padding-left: var(--s3); }
+.voice.unknown, .voice .unknown, .p.unknown, p.unknown { border-left: 3px dotted var(--muted); padding-left: var(--s3); font-style: italic; }
+.mark { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); margin: 0 0 var(--s1); font-size: var(--fs-small); color: var(--muted); }
+.mark.author { color: var(--settled); }
+.mark .btn { padding: 2px var(--s2); min-height: 0; font-size: var(--fs-small); }
+.sheet-body p.source, .sheet-body div.p.source, .voice .source { color: var(--muted); font-size: var(--fs-small); margin: 0 0 var(--s2); padding-left: var(--s3); border-left: 3px solid var(--settled); }
 .sheet-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(96px * var(--z)), 1fr)); gap: 10px; padding: var(--s3) var(--s4); border-top: var(--rule) solid var(--line); }
 
 .endedchats > summary { min-height: calc(44px * var(--z)); display: flex; align-items: center; cursor: pointer; font-size: var(--fs-control); letter-spacing: var(--track-control); text-transform: uppercase; color: var(--muted); }
@@ -1698,11 +1710,21 @@ function drawTaskHead(it) {
   $("#view").innerHTML = `<div class="head"><h2>${inline(it.goal)}</h2><p class="muted">${esc(it.why)}.</p></div><p class="wait">Loading…</p>`;
   findLeave(had);
 }
+/* The line over a text that says whose words it is, with the author's two ways to answer it: approve an agent's text (recorded;
+   it still weighs as the agent's) or confirm it as their own words (it then is the author's). Nothing is offered on the author's
+   own text, and an approved text offers only the second. `target` is the log entry's time, or Goal or Background. */
+function markHtml(who, label, target, v) {
+  const mine = S.task && !S.task.archived && v && target;
+  const btn = (act, text, tip) => `<button class="btn" data-act="${act}" data-target="${esc(target)}" title="${esc(tip)}">${text}</button>`;
+  return `<div class="mark ${esc(who)}"><span>${esc(label)}</span>${mine && who !== "author" ? (v.approved ? "" : btn("approve", "Approve", "Record that you approved this text; it still weighs as the agent's")) + btn("own", "These are my words", "Confirm this text as your own words: from then on it is the author's") : ""}</div>`;
+}
+const voicePartsHtml = parts => parts.map(([role, text]) => `<div class="${esc(role)}">${md(text.trim())}</div>`).join("");
 function drawTask() {
   const had = findEnter();
   const t = S.task, folded = S.folded[t.id] || new Set();
   let html = `<div class="head"><h2>${inline(t.goal)}</h2>
     <p class="muted">${esc(t.why)}. ${t.sessions} session${t.sessions === 1 ? "" : "s"} since you last spoke.</p>
+    ${t.accept_voice ? `<div class="voice ${esc(t.accept_voice.who)}">${markHtml(t.accept_voice.who, "Accepted · " + t.accept_voice.label, t.accept_voice.target, t.accept_voice)}</div>` : ""}
     ${(tags => tags ? `<p class="worktags">${tags}</p>` : "")(workTags(workOf(t.id)))}</div>
     ${t.archived ? `<p class="hint archived-note" role="note">Archived: this task is kept for reading. Its files are under <code>.dfs/archive/archived</code>: move <code>items/</code> back to <code>.dfs/items</code> and <code>archive/</code> to <code>.dfs/archive/items</code> to work on it again.</p>
     ` : `<div class="actions">
@@ -1723,7 +1745,8 @@ function drawTask() {
       // The Goal is a tap away on any width: open, it is a screen of its own above the
       // tree, and the tree is what this page is for. The summary and notes stay open.
       const open = r.open && !/^Goal/.test(r.name);
-      html += `<details class="sec" ${open ? "open" : ""}><summary class="cap">${esc(r.name)}</summary><div class="body">${md(r.text.trim())}</div></details>`;
+      const said = r.voice && r.parts && r.parts.length;
+      html += `<details class="sec" ${open ? "open" : ""}><summary class="cap">${esc(r.name)}${said ? ` <span class="tag voicetag ${esc(r.voice.who)}">${esc({ author: "your words", agent: "agent text", unknown: "unknown origin" }[r.voice.who])}${r.voice.approved ? ", approved" : ""}</span>` : ""}</summary><div class="body">${said ? `<div class="voice ${esc(r.voice.who)}">${markHtml(r.voice.who, r.voice.label, r.voice.target, r.voice)}${voicePartsHtml(r.parts)}</div>` : md(r.text.trim())}</div></details>`;
     } else if (r.kind === "raise") {
       html += raiseCard(r, "on the task");
     } else {
@@ -1886,7 +1909,8 @@ function drawSheet() {
   const t = S.task, rows = visibleRows(t).filter(r => r.kind === "node"), i = rows.findIndex(r => r.key === S.node);
   const r = t.rows.find(x => x.key === S.node);
   if (!r) return;
-  const blockHtml = ([role, text]) => {
+  const blockHtml = ([role, text, info]) => {
+    if (role.startsWith("mark_")) return markHtml(role.slice(5), text, info && info.ts, info);
     if (role === "label") {
       const cls = /Hypothesis|Wrong if/.test(text) ? "amber" : /Ask|Raise/.test(text) ? "red" : "";
       return `<h4 class="${cls}">${esc(text)}</h4>`;
@@ -2704,6 +2728,8 @@ document.addEventListener("click", e => {
     chatcompact: async () => { try { CHAT.last = ""; chatDraw(await api("api/chat/compact", { scope: CHAT.scope })); chatLoad(); toast("Compacting this chat."); } catch (e) { toast(e.message, true); } },
     chatunarchive: async () => { try { const st = await api("api/chat/unarchive", { scope: CHAT.scope }); chatDraw(st); if (route().view === "chats") render(true); toast("Chat unarchived."); } catch (e) { toast(e.message, true); } },
     add: () => addForm(d.parent), accept: acceptForm,
+    approve: async () => { try { wrote(await api("api/approve", { task: S.task.id, target: d.target, by: "author" }), "Approval recorded: the text still weighs as the agent's."); } catch (e) { toast(e.message, true); } },
+    own: async () => { try { wrote(await api("api/own", { task: S.task.id, target: d.target, by: "author" }), "Recorded as your own words."); } catch (e) { toast(e.message, true); } },
     workstart: workStart, workstop: workStop,
     chainstop: () => chainStopForm(d.item),
     ux: async () => { try { const on = d.ux === "1"; wrote(await api("api/ux", { task: S.task.id, ux: on }), on ? S.task.id + " must get a UI/UX review." : S.task.id + " leaves the UI/UX review to the reviewer."); } catch (e) { toast(e.message, true); } },
