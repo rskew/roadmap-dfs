@@ -799,11 +799,26 @@ class Check(InARepo):
         self.assertEqual(self.problems(carrier("W1.2, W1.2")), [])
         found = lambda text: " | ".join(self.problems(text))
         self.assertIn("W1.9, which does not exist", found(carrier("W1.9")))
-        self.assertIn("W1.3, which is not below W1.1", found(carrier("W1.3")))
+        self.assertIn("W1.3, which is neither W1.1", found(carrier("W1.3")))
         self.assertIn("has no Corrects", found(carrier("W1.2", corrects="")))
         self.assertIn("not an author's correction", found(task(
             base + node(4, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.2\n"),
             "- 2026-09-25T09:00:00Z · backtrack · W1.1\n  thin\n")))
+
+    def test_prunes_may_name_the_corrected_node_itself(self):
+        # The briefing tells a session it may cut the overruled node with everything under it.
+        log = "- 2026-09-25T09:00:00Z · correct · W1.1 · refuted\n  no\n"
+        base = node(1, "confirmed") + node(2, "confirmed", 1)
+        found = lambda text: " | ".join(self.problems(text))
+        for prunes in ("W1.1", "W1.1, W1.2"):
+            good = task(base + node(3, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: %s\n" % prunes), log)
+            self.assertEqual(self.problems(good), [], prunes)
+        # a node under the corrected one that carries the correction out is below it: N is its ancestor
+        under = task(base + node(3, parent=2, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.1\n"), log)
+        self.assertIn("W1.3 says Prunes W1.1, which is an ancestor of it", found(under))
+        # a node that is neither the corrected one nor below it is still refused
+        other = task(base + node(3) + node(4, extra="Corrects: 2026-09-25T09:00:00Z\nPrunes: W1.3\n"), log)
+        self.assertIn("W1.3, which is neither W1.1", found(other))
 
     def test_prunes_refuses_the_carrying_node_itself_and_its_ancestors(self):
         log = "- 2026-09-25T09:00:00Z · correct · W1.1 · confirmed\n  right\n"
