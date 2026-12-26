@@ -120,6 +120,7 @@ Usage:
 """
 import calendar
 import contextlib
+import hashlib
 import os
 import re
 import select
@@ -145,7 +146,7 @@ DETERMINED = ("confirmed", "refuted")
 # Who writes each kind is a convention the checker enforces only by shape; the
 # runner, the agent, the critic and the author's passes each append their own.
 KINDS = ("session", "end", "raise", "answer", "critic", "review", "correct", "backtrack",
-         "accept", "delete", "draft", "ready", "pr", "settled", "held", "ux", "noux")
+         "accept", "delete", "draft", "ready", "pr", "settled", "held", "ux", "noux", "wrote")
 FIELDS = ("Parent", "Status", "Approach", "Hypothesis", "Evidence", "Determination",
           "Ask", "Corrects", "Prunes")
 # Old names still read, as the field they became: determined nodes are history, so
@@ -157,6 +158,13 @@ RENAMED = {"Plan": "Approach"}
 # need extensive review, and the sessions a chain or work is given (its cap) are the
 # backstop for a loop, since every fix to a review's findings is a session.
 CRITIC_EVERY = int(os.environ.get("DFS_CRITIC_EVERY", 5))     # work sessions between critic reviews
+
+# The log kinds whose head may carry `by=author` or `by=agent:<session>`: who composed the text
+# (see `voice`). `parse_log` takes the mark out of `args`, so `args[0]` and `args[1:2]` read as they did.
+MARKED_KINDS = ("answer", "correct", "accept", "wrote")
+# The sections of the task file whose author is recorded, by a `wrote` entry beside the file's text.
+WRITTEN_SECTIONS = ("Goal", "Background")
+BY_RE = re.compile(r"by=(author|agent:[^\s·]+)")
 
 TS_RE = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
 LOG_HEAD = re.compile(r"^- (%s) · (\w+)((?: · [^\n]*)?)$" % TS_RE)
@@ -411,8 +419,13 @@ def parse_log(body):
         m = LOG_HEAD.match(line)
         if m:
             args = [a.strip() for a in m.group(3).split(" · ")[1:]] if m.group(3) else []
+            by = ""
+            if m.group(2) in MARKED_KINDS:
+                marks = [a for a in args if a.startswith("by=")]
+                args = [a for a in args if not a.startswith("by=")]
+                by = marks[-1][3:] if marks and BY_RE.fullmatch(marks[-1]) else ""
             cur = dict(ts=m.group(1), kind=m.group(2), args=args, body_lines=[],
-                       head=line)
+                       head=line, by=by)
             entries.append(cur)
             continue
         if cur is not None:
@@ -425,6 +438,61 @@ def parse_log(body):
         e["body"] = "\n".join(e["body_lines"]).strip()
         e["text"] = "\n".join([e["head"]] + ["  " + b if b else "" for b in e["body_lines"]])
     return entries
+
+
+def section_hash(text):
+    """The hash a `wrote` entry keeps of a section's text, so an edit after it reads as unknown."""
+    return hashlib.sha256((text or "").strip().encode()).hexdigest()[:16]
+
+
+def parse_quotes(text):
+    """The author's exact words inside an agent's text: a block of `> ` lines followed at once by
+    `-- <source>` (a chat turn, a transcript line, a log entry). [{text, source}]. A block with no
+    source is no quote: the reader cannot find the words, so they stay the agent's."""
+    lines, out, i = (text or "").splitlines(), [], 0
+    while i < len(lines):
+        if not lines[i].startswith(">"):
+            i += 1
+            continue
+        j, words = i, []
+        while j < len(lines) and lines[j].startswith(">"):
+            words.append(re.sub(r"^> ?", "", lines[j]))
+            j += 1
+        source = lines[j][3:].strip() if j < len(lines) and lines[j].startswith("-- ") else ""
+        if source and "".join(words).strip():
+            out.append(dict(text="\n".join(words).strip(), source=source))
+            j += 1
+        i = j
+    return out
+
+
+def _voice_of(by, text):
+    """Who composed a text from its `by` mark: author, agent (with its session) or unknown. Only an
+    agent's text has quotes, since all of an author's text is theirs."""
+    if by == "author":
+        return dict(who="author", session="", quotes=[])
+    if by.startswith("agent:"):
+        return dict(who="agent", session=by[6:], quotes=parse_quotes(text))
+    return dict(who="unknown", session="", quotes=[])
+
+
+def voice(t, entry):
+    """The one place that weighs a log entry's words: {who: author | agent | unknown, session,
+    quotes: [{text, source}]}. An entry with no mark reads unknown, which weighs as an agent's.
+    It says who composed the text, not whose pass it is: an answer, a correction or an accept
+    counts as the author's pass whoever wrote it (`author_marks`)."""
+    return _voice_of(entry.get("by", ""), entry.get("body", ""))
+
+
+def voice_of_section(t, name):
+    """The same for a section of the task file (`Goal`, `Background`), from its last `wrote`
+    entry. The entry keeps a hash of the text it wrote: a section edited by hand since, or with no
+    entry, reads unknown. The quotes are read from the section's own text."""
+    text = (t["sections"].get(name) or "").strip()
+    wrote = [e for e in t["log"] if e["kind"] == "wrote" and e["args"][:1] == [name]]
+    if not text or not wrote or wrote[-1]["args"][1:2] != [section_hash(text)]:
+        return _voice_of("", "")
+    return _voice_of(wrote[-1]["by"], text)
 
 
 def parse(text, task):
