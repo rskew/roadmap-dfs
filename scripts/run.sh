@@ -972,8 +972,13 @@ run_session() {
     # or write its JSON, until that child does: a chain lost an hour to one. The Stop hook writes
     # `$RUNDIR/stopped` once the model is done, and `stop_watch` ends what is left. `< /dev/null` as
     # for codex: a background command has no terminal input anyway.
-    "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" -p "$prompt" --output-format json --session-id "$SID" \
-      --settings "$inbox_settings" "${MODEL_ARGV[@]}" "${PERMISSION_ARGV[@]}" > "$log" < /dev/null &
+    # ⚠ THE BRIEFING IS STDIN, NOT AN ARGUMENT (W255). Linux refuses one argument over 131072 bytes
+    # (MAX_ARG_STRLEN), and a long task's briefing is larger, so it could not start. `-p` with no
+    # prompt argument reads the prompt from stdin. It is read from a file in the run's directory, not
+    # a pipe, so `$!` stays the agent's own pid and no temporary directory is needed.
+    printf '%s\n' "$prompt" > "$RUNDIR/prompt.txt"
+    "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" -p --output-format json --session-id "$SID" \
+      --settings "$inbox_settings" "${MODEL_ARGV[@]}" "${PERMISSION_ARGV[@]}" > "$log" < "$RUNDIR/prompt.txt" &
     agent_pid=$!
     AGENT_PID=$agent_pid
     stop_watch "$agent_pid" "$RUNDIR/stopped" &
@@ -1321,7 +1326,7 @@ elif [ "$AGENT" = opencode ]; then
 elif [ "$AGENT" = kiro ]; then
   echo "dfs_run: launching  ${AGENT_ARGV[*]} ${AGENT_SUB[*]} --output-format stream-json --agent dfs-inbox --no-interactive ${PERMISSION_ARGV[*]} [--model \$PLAN_MODEL to plan, \$IMPLEMENT_MODEL to implement, when set] <prompt>"
 else
-  echo "dfs_run: launching  ${AGENT_ARGV[*]} -p <prompt> --output-format json --settings <the inbox hooks> --model <\$PLAN_MODEL or opus to plan, \$IMPLEMENT_MODEL or sonnet to implement> ${PERMISSION_ARGV[*]}"
+  echo "dfs_run: launching  ${AGENT_ARGV[*]} -p --output-format json (the prompt on stdin) --settings <the inbox hooks> --model <\$PLAN_MODEL or opus to plan, \$IMPLEMENT_MODEL or sonnet to implement> ${PERMISSION_ARGV[*]}"
 fi
 total_turns=0
 total_cost=0

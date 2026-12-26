@@ -85,7 +85,8 @@ Evidence:
 STUB = r"""#!/usr/bin/env bash
 set -euo pipefail
 n=$(( $(cat "$COUNT_FILE") + 1 )); echo "$n" > "$COUNT_FILE"
-prompt="${2:-}"
+prompt="$(cat)"   # the briefing is stdin (W255), not an argument
+printf '%s' "$prompt" | wc -c > "$KINDS_FILE.promptsize"
 kind=work; case "$prompt" in *"You are the critic"*) kind=critic ;; *"You are the implementation reviewer"*) kind=review ;; esac
 echo "$kind" >> "$KINDS_FILE"
 echo "$kind $(printf '%s\n' "$@" | grep -A1 -x -e '--model' | tail -1)" >> "$KINDS_FILE.models"
@@ -2059,6 +2060,15 @@ class Chain(unittest.TestCase):
         self.assertEqual((rc, meta.get("stop")), (2, "brief"), out)
         self.assertEqual(meta.get("cause"), "state.py --brief failed: dfs_state: boom")
         self.assertIn("dfs_tree: a notice", out)
+
+    def test_a_briefing_longer_than_one_argument_may_be_still_reaches_the_session_on_stdin(self):
+        """Linux refuses a single argument over 131072 bytes, so a long task's briefing is stdin (W255)."""
+        rc, meta, out = self.chain_from_copy("state.py", "import sys as _s\nif '--brief' in _s.argv:\n"
+                                             "    print('x' * 300000)")
+        self.assertEqual(rc, 0, out)
+        self.assertGreater(int((self.aside / "kinds.promptsize").read_text()), 300000)
+        self.assertNotIn("x" * 1000, (self.aside / "kinds.argv").read_text())
+        self.assertIn("-p", (self.aside / "kinds.argv").read_text().split())
 
     def test_a_notice_the_briefing_prints_on_success_is_shown(self):
         rc, meta, out = self.chain_with_briefing("ok")
