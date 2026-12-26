@@ -1640,7 +1640,7 @@ const api = async (p, b) => { calls.push([p, b]); await new Promise(r => setTime
             self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
         src = (HERE / "web" / "index.html").read_text()
         dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
-        dialog = dialog.replace('<button class="btn" id="chat-stop"', '<span class="attach"><button type="button"></button></span><button class="btn" id="chat-stop"')   # the Attach button is added by code outside the part run here, and chatButtons turns it off
+        dialog = dialog.replace('<span id="chat-actions">', '<span class="attach"><button type="button"></button></span><span id="chat-actions">')   # the Attach button is added by code outside the part run here, and chatButtons turns it off
         body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
         js = """
 const $ = (s, el = document) => el.querySelector(s);
@@ -1688,7 +1688,7 @@ const wait = () => $("#chat-log .msg.wait .what").textContent;
             self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
         src = (HERE / "web" / "index.html").read_text()
         dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
-        dialog = dialog.replace('<button class="btn" id="chat-stop"', '<span class="attach"><button type="button"></button></span><button class="btn" id="chat-stop"')
+        dialog = dialog.replace('<span id="chat-actions">', '<span class="attach"><button type="button"></button></span><span id="chat-actions">')
         body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
         js = """
 const $ = (s, el = document) => el.querySelector(s);
@@ -1728,7 +1728,7 @@ const tag = () => { const el = $("#chat-context"); return { hidden: el.hidden, t
             self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
         src = (HERE / "web" / "index.html").read_text()
         dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
-        dialog = dialog.replace('<button class="btn" id="chat-stop"', '<span class="attach"><button type="button"></button></span><button class="btn" id="chat-stop"')
+        dialog = dialog.replace('<span id="chat-actions">', '<span class="attach"><button type="button"></button></span><span id="chat-actions">')
         body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
         js = """
 const $ = (s, el = document) => el.querySelector(s);
@@ -1775,7 +1775,7 @@ const btn = () => { const el = $("[data-act=chatcompact]"); return { hidden: el.
             self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
         src = (HERE / "web" / "index.html").read_text()
         dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
-        dialog = dialog.replace('<button class="btn" id="chat-stop"', '<span class="attach"><button type="button"></button></span><button class="btn" id="chat-stop"')   # the Attach button is added by code outside the part run here, and chatButtons turns it off
+        dialog = dialog.replace('<span id="chat-actions">', '<span class="attach"><button type="button"></button></span><span id="chat-actions">')   # the Attach button is added by code outside the part run here, and chatButtons turns it off
         body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
         js = """
 const $ = (s, el = document) => el.querySelector(s);
@@ -1818,6 +1818,42 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual((got["cannot"]["disabled"], got["cannot"]["label"]), (True, "Send"), "a turn that cannot take one keeps Send off")
         self.assertEqual(got["sent"], 2, "each of the two steers went to the server")
         self.assertEqual(got["nochange"]["disabled"], False, "Send is usable again after a steer that changes nothing drawn")
+
+    def test_the_chat_text_box_keeps_its_size_between_send_steer_and_stop(self):
+        """The chat dialog with the page's real stylesheets, laid out in headless chromium (skipped when there is none),
+        as `chatButtons` leaves it: Send alone (idle), Stop and Steer (a turn that takes a message), Stop alone (one that
+        takes none). The text box must have the same width and height in all three, at a phone width and a wide one.
+        The paperclip is a plain `+` button here, not the page's SVG one, so the Attach column is not the real width;
+        the three states share it, so the comparison between them holds."""
+        chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
+                  or shutil.which("google-chrome"))
+        if not chrome:
+            self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to lay the chat out")
+        src = (HERE / "web" / "index.html").read_text()
+        css = (HERE / "web" / "design.css").read_text() + src[src.index("<style>") + 7:src.index("</style>")]
+        dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
+        dialog = dialog.replace('<dialog id="chat"', '<dialog open id="chat"', 1).replace(
+            '<span id="chat-actions">', '<span class="attach"><button class="btn" type="button">+</button></span><span id="chat-actions">')
+        js = """
+const set = (stop, send) => { $("#chat-stop").hidden = !stop; $("#chat-send").hidden = !send; $("#chat-send").textContent = stop && send ? "Steer" : "Send"; };
+const $ = s => document.querySelector(s), out = {};
+const box = () => { const t = $("#chat-input").getBoundingClientRect(); return [Math.round(t.width), Math.round(t.height), Math.round($("#chat-form").getBoundingClientRect().height)]; };
+set(false, true); out.idle = box(); set(true, true); out.steer = box(); set(true, false); out.stop = box();
+document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
+"""
+        for width in (360, 800):
+            with tempfile.TemporaryDirectory() as d:
+                page = Path(d) / "chatbox.html"
+                page.write_text(f"<!doctype html><style>{css}#chat{{width:{width}px!important;max-width:{width}px!important}}</style><body>"
+                                f"{dialog}<script>{js}</script></body>")
+                dom = subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=2000",
+                                      f"--user-data-dir={d}/profile", "--dump-dom", page.as_uri()],
+                                     capture_output=True, text=True, timeout=60).stdout
+            m = re.search(r"RESULT(.*?)END", dom, re.S)
+            self.assertTrue(m, f"the page produced no result: {dom[:300]}")
+            got = json.loads(m.group(1))
+            self.assertEqual(got["idle"], got["steer"], f"the box keeps its size when Steer and Stop join Send ({width}px)")
+            self.assertEqual(got["idle"], got["stop"], f"and when Stop replaces Send ({width}px)")
 
     def test_the_work_panel_is_collapsed_until_the_reader_opens_it(self):
         """workHtml() in index.html, run under node (skipped when there is none): closed

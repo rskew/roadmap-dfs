@@ -432,16 +432,19 @@ hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line
 .chat-newest .btn { display: none; position: absolute; left: 50%; bottom: var(--s2); transform: translateX(-50%); pointer-events: auto; background: var(--panel); }
 .chat-newest.on .btn { display: inline-block; }
 #chat-form { flex: none; display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--s2); align-items: flex-end; padding: var(--s3) var(--s4); border-top: var(--rule) solid var(--line); }
-#chat-form textarea { flex: 1; width: auto; min-height: var(--hit); max-height: calc(var(--vvh, 100dvh) * .3); resize: none; }
+#chat-form textarea { flex: 1; width: auto; min-height: calc(var(--hit) * 2 + var(--s2)); max-height: calc(var(--vvh, 100dvh) * .3); resize: none; }
 #chat-form .btn { flex: none; }
 /* the chat's attach is one paperclip button on the box's row, before Stop and Send */
 #chat-form .attach { flex: none; display: flex; margin: 0; }
 #chat-form .attach .btn { display: flex; align-items: center; justify-content: center; min-width: var(--hit); padding: 0 var(--s2); }
 #chat-form .attach svg { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .msg .chatimg { display: block; margin: var(--s2) 0; } .msg .chatimg img { display: block; max-width: min(100%, 320px); max-height: 240px; height: auto; border: var(--rule) solid var(--line); }
-/* Stop takes Send's place while a turn runs (Send waits then anyway), so the text box keeps its width. */
+/* Stop and Send (Steer) are one column of buttons one button wide. A turn that takes a message shows both, stacked, and the
+   text box is always as tall as both, so it keeps its width and height between idle (Send), steerable (Stop and Steer) and
+   a turn that takes none (Stop alone). */
 #chat-stop[hidden], #chat-send[hidden], .chat-nav button[hidden] { display: none; }
-#chat-send, #chat-stop { min-width: calc(72px * var(--z)); }
+#chat-actions { flex: none; display: grid; grid-template-columns: calc(72px * var(--z)); gap: var(--s2); }
+#chat-actions .btn { min-width: 0; }
 
 /* A keyboard shrinks the VISUAL viewport and may leave the layout one as it was: the dialogs
    are fitted to the visual one (--vvh, --vvt, set below), their fields scroll, and the row of
@@ -531,7 +534,7 @@ hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line
   <div id="chat-log" role="log" aria-live="polite"></div>
   <p id="chat-backend" class="msg error" role="status" hidden></p>
   <p id="chat-lost" class="msg error" role="status" hidden></p>
-  <form id="chat-form"><textarea class="field" id="chat-input" rows="2" maxlength="4000" aria-label="Message" placeholder="Ask about this"></textarea><button class="btn" id="chat-stop" type="button" hidden>Stop</button><button class="btn primary" id="chat-send" type="submit">Send</button></form>
+  <form id="chat-form"><textarea class="field" id="chat-input" rows="2" maxlength="4000" aria-label="Message" placeholder="Ask about this"></textarea><span id="chat-actions"><button class="btn" id="chat-stop" type="button" hidden>Stop</button><button class="btn primary" id="chat-send" type="submit">Send</button></span></form>
   <nav class="sheet-nav chat-nav" aria-label="Chat"><button data-act="chattop" aria-label="Scroll to the top of this message" title="Scroll to the top of this message">↑</button><button data-act="chatend">Archive</button><button data-act="chatunarchive" hidden>Unarchive</button><button data-act="chatcompact" hidden title="Compact this conversation">Compact</button><button data-act="chatlist">Chats</button><button data-act="chatclose">Back</button></nav>
 </dialog>
 <div id="ctx" role="menu" hidden></div>
