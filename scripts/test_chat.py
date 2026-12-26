@@ -1465,6 +1465,26 @@ class Chat(unittest.TestCase):
         ui.start_chat("W3")
         self.assertEqual((started[-1][3], "--codex" in started[-1][1]), ("codex", True))
 
+    def test_the_screens_worker_presses_the_answer_keys_into_the_live_relay_and_the_headless_one_refuses(self):
+        import importlib.util
+        import work
+        spec = importlib.util.spec_from_file_location("dfs_tui", HERE / "tui.py")
+        tui = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tui)
+        pressed = []
+
+        class Relay:
+            def answer(s, keys): pressed.append(keys); return True
+        class Host:
+            def get(s, scope): return Relay() if scope == "W1" else None
+        ui = object.__new__(tui.UI)
+        ui.chat_host = Host()
+        worker = tui.UiWorker(ui)
+        self.assertTrue(worker.chat_answer("W1", [b"\r"]))
+        self.assertEqual(pressed, [[b"\r"]])
+        self.assertFalse(worker.chat_answer("W2", [b"\r"]), "no chat open there")
+        self.assertFalse(work.HeadlessWork().chat_answer("W1", [b"\r"]))
+
     def screen_serving(self, agent):
         """A page whose chats live on a screen (tui.UI with a real ChatHost, run.sh as the chat) under `agent`."""
         import importlib.util
@@ -1613,6 +1633,62 @@ class Chat(unittest.TestCase):
                                                                          "content": [{"type": "text", "text": text}]}}) + "\n")
         record(*said)
         return chats, record
+
+    def asked_chat(self, live=True, agent_asks=True, answer=True):
+        """A chat on a fake screen, whose claude has asked two questions (a pick-one and a multiple-choice) as its last message."""
+        class Screen:
+            has_screen = True
+            def __init__(s): s.pressed = []
+            def chat_live(s, scope): return live
+            def chat_active(s, scope): return False
+            def chat_answer(s, scope, keys): s.pressed.append(keys); return answer
+        screen = Screen()
+        chats = dfs_chat.Chats(worker=lambda: screen)
+        sid = "5e55a0b1-0000-4000-8000-000000000002"
+        chats.save_sid("W1", sid, "claude")
+        path = self.root / "home" / ".claude" / "projects" / "p" / (sid + ".jsonl")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ask = {"questions": [{"question": "Which colour?", "header": "Colour", "multiSelect": False,
+                              "options": [{"label": "Red", "description": "warm"}, {"label": "Blue", "description": "cool"}]},
+                             {"question": "Which fruits?", "header": "Fruit", "multiSelect": True,
+                              "options": [{"label": "Apple", "description": "a"}, {"label": "Pear", "description": "p"}]}]}
+        recs = [{"type": "user", "message": {"role": "user", "content": "ask me"}},
+                {"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": (
+                    [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}] if agent_asks else [{"type": "text", "text": "Hello."}])}}]
+        path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+        return chats, screen
+
+    def test_the_pages_answers_to_claudes_question_dialog_are_pressed_into_the_screens_chat_as_keys(self):
+        import ptyrelay
+        chats, screen = self.asked_chat()
+        answers = [{"other": "Teal"}, {"pick": [1, 0]}]
+        st = chats.answer("W1", answers)
+        self.assertEqual(screen.pressed, [ptyrelay.claude_answer_keys(
+            [dict(multi=False, options=[{"label": "Red"}, {"label": "Blue"}]), dict(multi=True, options=[{"label": "Apple"}, {"label": "Pear"}])], answers)])
+        self.assertEqual(st["messages"][-1]["role"], "agent", "nothing is shown as said until claude records the tool's result")
+        self.assertIn("answer to 2 question(s) sent as", self.record("W1"))
+
+    def test_an_answer_that_has_no_dialog_to_go_to_presses_no_key(self):
+        refused = (
+            ("not a claude chat", lambda c: c.save_sid("W1", "x1", "codex"), {}, "claude chat answers"),
+            ("not on the screen", None, dict(live=False), "not open on the screen"),
+            ("the screen refuses", None, dict(answer=False), "not open on the screen"),
+            ("no question is waiting", None, dict(agent_asks=False), "not waiting for an answer"))
+        for name, change, kw, why in refused:
+            with self.subTest(name):
+                chats, screen = self.asked_chat(**kw)
+                if change:
+                    change(chats)
+                with self.assertRaises(ValueError) as cm:
+                    chats.answer("W1", [{"pick": [0]}, {"pick": [0]}])
+                self.assertIn(why, str(cm.exception))
+                if name != "the screen refuses":
+                    self.assertEqual(screen.pressed, [])
+        chats, screen = self.asked_chat()
+        for answers in (None, [], [{"pick": [0]}], [{"pick": [5]}, {"pick": [0]}], [{"pick": [0]}, {"other": "x"}], [{"pick": [0]}, {"pick": []}]):
+            with self.subTest(answers=answers), self.assertRaises(ValueError):
+                chats.answer("W1", answers)
+        self.assertEqual(screen.pressed, [], "an answer that does not fit its question presses no key")
 
     def test_a_reply_shows_when_claude_recorded_the_message_merged_with_one_it_never_submitted(self):
         # as on 2026-10-19: "Continue" was typed into a fresh claude and not submitted, so the next

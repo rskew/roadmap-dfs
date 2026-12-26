@@ -427,6 +427,9 @@ a.shot { display: block; margin: var(--s2) 0; } a.shot img { display: block; max
 .msg .ask .ask-options { margin: 0; padding-left: var(--s4); }
 .msg .ask .ask-options.open { list-style: none; padding-left: 0; }
 .msg .ask .ask-pick { display: block; width: 100%; min-height: var(--hit); margin: 0 0 var(--s2); text-align: left; white-space: normal; }
+.msg .ask-form fieldset { border: 0; margin: 0 0 var(--s3); padding: 0; min-width: 0; }
+.msg .ask-form .ask-choice { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; min-height: var(--hit); }
+.msg .ask-form .ask-other { flex: 1 1 12ch; min-width: 0; }
 pre { margin: var(--s2) 0; padding: var(--s2) var(--s3); background: var(--paper); border: var(--rule) solid var(--line); overflow-x: auto; font-size: var(--fs-small); white-space: pre; }
 ul.md, ol.md { margin: var(--s1) 0; padding-left: 1.4em; white-space: normal; } ul.md li, ol.md li { margin: 0 0 2px; overflow-wrap: anywhere; }
 .msg .what table.md, .msg .what blockquote.md, .msg .what h4.md, .msg .what hr.md { white-space: normal; }
@@ -2169,21 +2172,48 @@ function chatWaitText(st) {
    `via` is how the words reach the agent: "" for the page's own turns (the next message resumes the chat); "claude" for a chat
    on the screen, where the words are typed into claude's question dialog (checked on claude 2.1.347). That takes the typed words as
    the answer only when the dialog has one question that takes one answer: with several questions the words answer the first and
-   the dialog waits for the rest, and a multiple-choice question does not take them. "screen" for a screen chat of codex or opencode,
-   whose prompts were not seen to take typed words (codex's takes a paste as a note on its highlighted option): every question is
-   listed, and answered in the screen's terminal. */
+   the dialog waits for the rest, and a multiple-choice question does not take them. Those dialogs are answered by one form for all
+   the questions (`chatAnswer`), which the server presses into the dialog as keys (`/api/chat/answer`, ptyrelay.py `claude_answer_keys`).
+   "screen" for a screen chat of codex or opencode, whose prompts were not seen to take typed words (codex's takes a paste as a
+   note on its highlighted option): every question is listed, and answered in the screen's terminal. */
 function questionCard(qs, open, via) {
-  return (qs || []).map(q => {
+  const keyed = !!open && via === "claude" && (qs || []).length > 0 && ((qs || []).length > 1 || (qs || []).some(q => q.multi));
+  const cards = (qs || []).map((q, qi) => {
     const tap = open && via !== "screen" && !(via === "claude" && (qs.length > 1 || q.multi));
     const item = o => {
       const words = `<strong>${esc(o.label)}</strong>${o.description ? `<span class="muted"> · ${esc(o.description)}</span>` : ""}`;
       return tap ? `<li><button class="btn ask-pick" type="button" data-act="chatpick" data-label="${esc(o.label)}" data-multi="${q.multi ? 1 : ""}">${words}</button></li>` : `<li>${words}</li>`;
     };
-    const options = (q.options || []).map(item).join("");
-    return `<section class="ask" aria-label="Question from the agent">${q.header ? `<span class="who cap">${esc(q.header)}</span>` : ""}`
-      + `<p class="ask-text">${esc(q.text)}</p>${options ? `<ul class="ask-options${tap ? " open" : ""}">${options}</ul>` : ""}`
-      + `${q.multi ? `<p class="muted">More than one may be chosen${tap ? ": tap each, then Send" : ""}.</p>` : ""}${open && !tap ? `<p class="muted">Answer this one in the screen's terminal: it cannot be answered by a typed message.</p>` : ""}</section>`;
+    const control = (o, oi) => `<label class="ask-choice"><input type="${q.multi ? "checkbox" : "radio"}" name="q${qi}" value="${oi}"> <strong>${esc(o.label)}</strong>${o.description ? `<span class="muted"> · ${esc(o.description)}</span>` : ""}</label>`;
+    const else_ = q.multi ? "" : `<label class="ask-choice"><input type="radio" name="q${qi}" value="other"> <strong>Something else</strong> <input type="text" class="ask-other" name="q${qi}-other" maxlength="500" aria-label="Your own answer to: ${esc(q.text)}"></label>`;
+    const options = keyed ? (q.options || []).map(control).join("") + else_ : (q.options || []).map(item).join("");
+    const list = keyed ? options : options ? `<ul class="ask-options${tap ? " open" : ""}">${options}</ul>` : "";
+    const head = `${q.header ? `<span class="who cap">${esc(q.header)}</span>` : ""}<p class="ask-text">${esc(q.text)}</p>`;
+    const note = `${q.multi ? `<p class="muted">More than one may be chosen${tap ? ": tap each, then Send" : ""}.</p>` : ""}${open && !tap && !keyed ? `<p class="muted">Answer this one in the screen's terminal: it cannot be answered by a typed message.</p>` : ""}`;
+    return keyed ? `<fieldset class="ask-q" data-multi="${q.multi ? 1 : ""}" aria-label="${esc(q.text)}">${head}${list}${note}</fieldset>`
+      : `<section class="ask" aria-label="Question from the agent">${head}${list}${note}</section>`;
   }).join("");
+  return keyed ? `<form class="ask ask-form" aria-label="Questions from the agent">${cards}<button class="btn primary" type="submit">Send answers</button></form>` : cards;
+}
+/* The answers of the form `questionCard` drew for a question dialog that typed words do not answer: one pick (`{pick: [n]}`, n counted from
+   0) or its own words (`{other}`) for each question, in order, posted for the server to press into the dialog as keys. Nothing is sent until every
+   question has an answer. */
+async function chatAnswer(form) {
+  const answers = [];
+  for (const fs of form.querySelectorAll("fieldset.ask-q")) {
+    const picked = [...fs.querySelectorAll("input[type=radio]:checked, input[type=checkbox]:checked")];
+    if (!picked.length) { toast("Answer every question first.", true); return; }
+    if (picked[0].value === "other") {
+      const words = fs.querySelector("input.ask-other").value.replace(/\s+/g, " ").trim();
+      if (!words) { toast("Type your own answer, or pick an option.", true); return; }
+      answers.push({ other: words });
+    } else answers.push({ pick: picked.map(x => +x.value) });
+  }
+  const send = form.querySelector("button[type=submit]");
+  send.disabled = true; CHAT.follow = true;
+  try { const st = await api("api/chat/answer", { scope: CHAT.scope, answers }); chatDraw(st); chatButtons(st); chatLoad(); }
+  catch (e) { toast(e.network ? NO_ANSWER + " The answers may or may not have gone: check the chat before sending them again." : e.message, true); send.disabled = false; if (e.network) chatLoad(); }
+  finally { CHAT.follow = false; }
 }
 /* A tap on an option of the question that ends the chat: its label is the author's answer, sent as typed words are. */
 function chatPick(label, multi) {
@@ -2394,6 +2424,7 @@ $("#chat-form").addEventListener("submit", async ev => {
   }
   finally { CHAT.follow = false; }  // follow is for the send's own draw; a draw that changed nothing must not leave it for a later poll
 });
+$("#chat-log").addEventListener("submit", ev => { const form = ev.target.closest("form.ask-form"); if (!form) return; ev.preventDefault(); chatAnswer(form); });
 $("#chat-stop").addEventListener("click", async () => {
   if (!CHAT.scope) return;
   $("#chat-stop").disabled = true;

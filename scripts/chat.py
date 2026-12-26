@@ -1260,6 +1260,35 @@ class Chats:
         self.on_change()
         return self.state(scope)
 
+    def answer(self, scope, answers):
+        """The author's answers to the question dialog a claude chat on the screen is waiting at, pressed into it as keys
+        (`ptyrelay.claude_answer_keys`): the last message of the conversation must be the agent's question, the chat must be
+        open on the screen, and `answers` (one per question, `{"pick": [option numbers]}` or `{"other": "words"}`) must fit it, or
+        nothing is pressed. The answer shows as the author's message once claude records the tool's result. For the questions
+        typed words do not answer (several, or a multiple-choice one); a single pick-one question is answered by typing its label."""
+        import ptyrelay
+        self.check(scope)
+        agent = self.agent(scope)
+        if agent != "claude":
+            raise ValueError("only a claude chat answers its question dialog by keys; %s's question is answered in the screen's terminal" % agent)
+        w = self.worker()
+        with self.lock:
+            if scope in self.busy or not (w and w.chat_live(scope)):
+                raise ValueError("the chat is not open on the screen: its question is answered there, or the answer is sent as a message")
+            messages = transcript_messages(self.sid(scope), agent)
+            asked = messages[-1].get("question") if messages and messages[-1]["role"] == "agent" else None
+            if not asked:
+                raise ValueError("the agent is not waiting for an answer")
+            keys = ptyrelay.claude_answer_keys(asked, answers)
+            if not w.chat_answer(scope, keys):
+                raise ValueError("the chat is not open on the screen")
+            chatlog.log(scope, "page: answer to %d question(s) sent as %d keys to the screen's chat" % (len(asked), len(keys)))
+            self.reopen(scope)
+            self.notes.pop(scope, None)
+            self.stops.pop(scope, None)
+        self.on_change()
+        return self.state(scope)
+
     def compact(self, scope):
         """Compact the chat's session so the agent has room again. An agent in `COMPACTS` is sent its own command
         (`COMPACT`) as a turn, through `send`, so the log, the inbox and the limit check are as for a message, and the

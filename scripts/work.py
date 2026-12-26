@@ -1206,6 +1206,9 @@ class HeadlessWork(WorkMixin):
     def chat_send(self, scope, text):
         return False
 
+    def chat_answer(self, scope, keys):
+        return False
+
     def chat_failure(self, scope):
         return None
 

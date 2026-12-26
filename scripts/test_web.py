@@ -589,6 +589,9 @@ class Web(unittest.TestCase):
             status, st, _ = self.call("POST", "/api/chat/interrupt", dict(scope="W1"))
             self.assertEqual((status, st["busy"]), (200, False), "Stop with nothing answering changes nothing")
             self.assertEqual(self.call("POST", "/api/chat/interrupt", dict(scope="W9"))[0], 409)
+            self.assertEqual(self.call("POST", "/api/chat/answer", dict(scope="W9", answers=[]))[0], 409)
+            self.assertEqual(self.call("POST", "/api/chat/answer", dict(scope="W1", answers=[{"pick": [0]}]))[0], 409,
+                             "no chat is open on a screen here, so there is no dialog to press keys into")
             status, st, _ = self.call("POST", "/api/chat/end", dict(scope="W1"))
             self.assertEqual((status, st["ended"]), (200, True), "Archive marks the chat and keeps what was said")
             self.assertTrue(st["messages"])
@@ -1840,6 +1843,82 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
         self.assertEqual((got["cannot"]["disabled"], got["cannot"]["label"]), (True, "Send"), "a turn that cannot take one keeps Send off")
         self.assertEqual(got["sent"], 2, "each of the two steers went to the server")
         self.assertEqual(got["nochange"]["disabled"], False, "Send is usable again after a steer that changes nothing drawn")
+
+    def test_a_screen_claudes_several_or_multiple_choice_questions_are_one_form_that_posts_the_picks(self):
+        """chatDraw, questionCard and chatAnswer from index.html, run in headless chromium (skipped when there is none) with `api`
+        stubbed: a screen chat of claude whose last message asks two questions (pick-one and multiple-choice) shows one form of radio
+        buttons, a "Something else" line and check boxes, not option buttons; it posts nothing until every question has an answer, then
+        posts each pick (counted from 0) or the author's own words to `api/chat/answer`. A lone pick-one question keeps its tap that sends
+        typed words, a lone multiple-choice question is a form too, codex's and opencode's are still listed to answer in the terminal,
+        and a question the conversation has gone past is only listed."""
+        chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
+                  or shutil.which("google-chrome"))
+        if not chrome:
+            self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
+        src = (HERE / "web" / "index.html").read_text()
+        dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
+        dialog = dialog.replace('<span id="chat-actions">', '<span class="attach"><button type="button"></button></span><span id="chat-actions">')
+        body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
+        js = """
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = s => esc(s), SCROLL = { at: {} }, TOP_SCROLL = { on: false }, PROJECT = "p", toasts = [];
+const toast = (m, bad) => toasts.push(m), chatGrow = () => {};
+const sent = []; let reply = null;
+const api = async (p, b) => { if (b) sent.push([p, b]); await new Promise(r => setTimeout(r, 5)); return JSON.parse(JSON.stringify(reply)); };
+""" + body + """
+const opt = (l) => ({ label: l, description: "d " + l });
+const colour = { text: "Which colour?", header: "Colour", multi: false, options: [opt("Red"), opt("Blue")] };
+const fruit = { text: "Which fruits?", header: "Fruit", multi: true, options: [opt("Apple"), opt("Pear"), opt("Plum")] };
+const base = { scope: "W9", busy: false, live: true, screen: true, elsewhere: false, note: "", agent: "claude" };
+let n = 0;
+const draw = (qs, extra = {}) => { const st = { ...base, ...extra, messages: [{ role: "you", text: "q" + n++ }, { role: "agent", text: "", question: qs }] }; chatDraw(st); return st; };
+const shape = () => ({ forms: document.querySelectorAll("#chat-log form.ask-form").length, sets: document.querySelectorAll("#chat-log fieldset").length,
+  radios: document.querySelectorAll("#chat-log input[type=radio]").length, boxes: document.querySelectorAll("#chat-log input[type=checkbox]").length,
+  texts: document.querySelectorAll("#chat-log input[type=text]").length, taps: document.querySelectorAll("#chat-log [data-act=chatpick]").length,
+  terminal: $("#chat-log").textContent.includes("screen's terminal") });
+const check = (q, v) => { const el = $("#chat-log " + q); el.checked = true; if (v) el.value = v; };
+const submit = async () => { $("#chat-log form.ask-form").requestSubmit(); await new Promise(r => setTimeout(r, 60)); };
+(async () => {
+  const out = {}; CHAT.scope = "W9";
+  const st = draw([colour, fruit]); reply = st;
+  out.two = shape();
+  await submit(); out.empty = { sent: sent.length, toast: toasts.slice() };
+  check("input[name=q0][value='1']"); await submit(); out.half = { sent: sent.length, toasts: toasts.length };
+  check("input[name=q1][value='0']"); check("input[name=q1][value='2']"); await submit();
+  out.picks = sent.slice();
+  sent.length = 0; draw([colour, fruit]);
+  check("input[name=q0][value=other]"); await submit(); out.noWords = { sent: sent.length, last: toasts[toasts.length - 1] };
+  $("#chat-log input.ask-other").value = "  Teal,  a bit dark "; check("input[name=q1][value='1']"); await submit(); out.words = sent.slice();
+  draw([fruit]); out.lonely = shape();
+  draw([colour]); out.pickOne = shape();
+  draw([colour, fruit], { agent: "codex" }); out.codex = shape();
+  draw([colour, fruit], { live: false, screen: true }); out.notLive = shape();
+  chatDraw({ ...base, messages: [{ role: "agent", text: "", question: [colour, fruit] }, { role: "you", text: "later" }] }); out.past = shape();
+  document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
+})();
+"""
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d) / "chat.html"
+            page.write_text("<!doctype html><body>" + dialog + "<script>" + js + "</script></body>")
+            dom = subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=8000",
+                                  f"--user-data-dir={d}/profile", "--dump-dom", page.as_uri()],
+                                 capture_output=True, text=True, timeout=60).stdout
+        m = re.search(r"RESULT(.*?)END", dom, re.S)
+        self.assertTrue(m, f"the page produced no result: {dom[:300]}")
+        got = json.loads(__import__("html").unescape(m.group(1)))
+        self.assertEqual(got["two"], dict(forms=1, sets=2, radios=3, boxes=3, texts=1, taps=0, terminal=False), "one form: the pick-one with its own-words line, the multiple-choice")
+        self.assertEqual(got["empty"], dict(sent=0, toast=["Answer every question first."]))
+        self.assertEqual(got["half"]["sent"], 0, "one question left unanswered sends nothing")
+        self.assertEqual(got["picks"], [["api/chat/answer", dict(scope="W9", answers=[dict(pick=[1]), dict(pick=[0, 2])])]])
+        self.assertEqual(got["noWords"], dict(sent=0, last="Type your own answer, or pick an option."))
+        self.assertEqual(got["words"], [["api/chat/answer", dict(scope="W9", answers=[dict(other="Teal, a bit dark"), dict(pick=[1])])]])
+        self.assertEqual(got["lonely"]["forms"], 1, "a lone multiple-choice question is a form")
+        self.assertEqual((got["lonely"]["radios"], got["lonely"]["boxes"]), (0, 3))
+        self.assertEqual((got["pickOne"]["forms"], got["pickOne"]["taps"]), (0, 2), "a lone pick-one question keeps its tap")
+        self.assertEqual((got["codex"]["forms"], got["codex"]["taps"], got["codex"]["terminal"]), (0, 0, True))
+        self.assertEqual((got["notLive"]["forms"], got["notLive"]["taps"]), (0, 5), "a chat not open on the screen answers by messages, so each option is a tap")
+        self.assertEqual((got["past"]["forms"], got["past"]["taps"]), (0, 0), "a question the chat has gone past is only listed")
 
     def test_the_chat_text_box_keeps_its_size_between_send_steer_and_stop(self):
         """The chat dialog with the page's real stylesheets, laid out in headless chromium (skipped when there is none),

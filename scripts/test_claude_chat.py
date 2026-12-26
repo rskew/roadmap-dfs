@@ -236,6 +236,54 @@ class QuestionDialogKeys(FirstMessage):
         self.assertIn("Teal, a bit dark", got)
         self.assertIn('=\\"Small\\"', got)
 
+    def test_the_pages_answers_go_through_chats_answer_to_a_real_claude_and_show_as_the_authors_message(self):
+        """The whole route but the browser: `Chats.answer` reads the question from claude's own transcript, checks the answers
+        against it, and the screen's worker presses the keys into this claude, whose tool result then shows as the author's message."""
+        import chat as dfs_chat
+        import paths as dfs_paths
+        ask = {"questions": [COLOUR, FRUIT]}
+        self.start(ask=ask)
+        root = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / ".dfs" / "items").mkdir(parents=True)
+        (root / ".dfs" / "ROADMAP.md").write_text("# Roadmap\n")
+        (root / ".dfs" / "items" / "W1.md").write_text("# W1 · sample\n\n## Goal\n\nDo it.\n")
+        saved = dfs_paths.work_root, os.environ.get("HOME"), os.environ.get("DFS_RUN_DIR")
+        dfs_paths.work_root = lambda: root
+        dfs_paths._TAG_CACHE.clear()
+        os.environ.update(HOME=str(self.home), DFS_RUN_DIR=str(root / ".dfs" / "runs"))
+
+        def restore():
+            dfs_paths.work_root = saved[0]
+            dfs_paths._TAG_CACHE.clear()
+            for k, v in zip(("HOME", "DFS_RUN_DIR"), saved[1:]):
+                os.environ.pop(k, None) if v is None else os.environ.update({k: v})
+        self.addCleanup(restore)
+        relay = self.relay
+
+        class Screen:
+            has_screen = True
+            def chat_live(s, scope): return True
+            def chat_active(s, scope): return False
+            def chat_answer(s, scope, keys): return relay.answer(keys)
+        chats = dfs_chat.Chats(worker=lambda: Screen())
+        relay.send("ask me")
+        self.assertTrue(until(lambda: len(self.model.requests) == 1, 30), self.logged)
+        self.assertTrue(until(lambda: glob.glob(str(self.home / ".claude/projects/*/*.jsonl")), 10))
+        sid = Path(glob.glob(str(self.home / ".claude/projects/*/*.jsonl"))[0]).stem
+        chats.save_sid("W1", sid, "claude")
+        self.assertTrue(until(lambda: (chats.state("W1")["messages"] or [{}])[-1].get("question"), 15), "the question is the last message")
+        time.sleep(4)                                   # the dialog is drawn
+        with self.assertRaises(ValueError):
+            chats.answer("W1", [{"pick": [0]}])         # one answer for two questions: nothing is pressed
+        chats.answer("W1", [{"other": "Teal"}, {"pick": [0, 2]}])
+        self.assertTrue(until(lambda: len(self.model.requests) >= 2, 40), "claude sent no answer: %s" % self.logged)
+        got = json.dumps(json.loads(self.model.requests[1])["messages"][-1])
+        self.assertIn("Teal", got)
+        self.assertIn("Apple, Plum", got)
+        self.assertTrue(until(lambda: any(m["role"] == "you" and "Teal" in m["text"] for m in chats.state("W1")["messages"]), 10),
+                        chats.state("W1")["messages"])
+
 
 @unittest.skipUnless(CLAUDE, "no claude here")
 class HeadlessTurn(unittest.TestCase):
