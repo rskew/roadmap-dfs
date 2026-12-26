@@ -1822,7 +1822,9 @@ const submit = async () => { $("#chat-input").value = "also check the tests"; $(
     def test_the_chat_text_box_keeps_its_size_between_send_steer_and_stop(self):
         """The chat dialog with the page's real stylesheets, laid out in headless chromium (skipped when there is none),
         as `chatButtons` leaves it: Send alone (idle), Stop and Steer (a turn that takes a message), Stop alone (one that
-        takes none). The text box must have the same width and height in all three, at a phone width and a wide one."""
+        takes none). The text box must have the same width and height in all three, at a phone width and a wide one.
+        The paperclip is a plain `+` button here, not the page's SVG one, so the Attach column is not the real width;
+        the three states share it, so the comparison between them holds."""
         chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
                   or shutil.which("google-chrome"))
         if not chrome:
