@@ -2479,6 +2479,68 @@ document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
         for act in ('data-act="${act}"', "approve: async", "own: async", 'api("api/approve"', 'api("api/own"'):
             self.assertIn(act, html)
 
+    def dump_page(self, route):
+        """The page's DOM after its own script has run against this server, from headless chromium's
+        `--dump-dom` (it needs no fonts: it reads the DOM, not pixels). Skipped when there is no chromium."""
+        chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
+                  or shutil.which("google-chrome"))
+        if not chrome:
+            self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the page")
+        # The page's `/api/events` stream never ends, and headless chromium waits for it before it dumps the DOM
+        # (90 s and a timeout here). The page falls back to polling with no EventSource, so serve it without one.
+        served = dfs_web.index_html
+        no_stream = lambda *a, **k: served(*a, **k).replace(b"<head>", b"<head><script>window.EventSource = undefined</script>", 1)
+        with mock.patch.object(dfs_web, "index_html", no_stream), tempfile.TemporaryDirectory() as d:
+            run = subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=8000",
+                                  f"--user-data-dir={d}/profile", "--dump-dom",
+                                  "http://127.0.0.1:%d/#/%s" % (self.port, route)],
+                                 capture_output=True, text=True, timeout=90)
+        self.assertIn("<html", run.stdout, run.stderr[-400:])
+        return run.stdout
+
+    def buttons(self, dom, act):
+        return re.findall(r'<button[^>]*data-act="%s"[^>]*>' % act, dom)
+
+    def test_the_page_run_against_texts_of_each_kind_draws_each_style_quote_and_button(self):
+        """The real page, loaded in headless chromium against this server and read as DOM (not a string
+        search of its source): an unknown Goal, an agent's Goal with a quoted source, and a node whose
+        corrections are the author's, an agent's with a quote, unknown and an approved agent's. Each is drawn in
+        its own `voice` class, the quote shows its source, and Approve and "These are my words" are offered on
+        every text but the author's (an approved text offers only the second)."""
+        dom = self.dump_page("t/W1")
+        self.assertRegex(dom, r'<div class="voice unknown">', "the unmarked Goal reads unknown")
+        self.assertIn("unknown origin", dom)
+        self.assertEqual(len(self.buttons(dom, "approve")), 1)
+        self.assertEqual(len(self.buttons(dom, "own")), 1)
+        self.assertIn('data-target="Goal"', dom)
+        self.call("POST", "/api/edit_task", dict(task="W1", name="One", goal="Agent's goal.", by="agent", session="talk-9",
+                                                  quotes=[dict(text="ship it", source="chat turn 2")]))
+        dom = self.dump_page("t/W1")
+        self.assertRegex(dom, r'<div class="voice agent">')
+        self.assertNotIn('<div class="voice unknown">', dom)
+        self.assertIn("talk-9", dom)
+        self.assertIn('<div class="quote">ship it</div><div class="source">the author\'s words, from chat turn 2</div>', dom)
+        self.call("POST", "/api/approve", dict(task="W1", target="Goal", by="author"))
+        dom = self.dump_page("t/W1")
+        self.assertEqual((len(self.buttons(dom, "approve")), len(self.buttons(dom, "own"))), (0, 1))
+        self.assertIn("approved", dom)
+        self.call("POST", "/api/own", dict(task="W1", target="Goal", by="author"))
+        dom = self.dump_page("t/W1")
+        self.assertRegex(dom, r'<div class="voice author">')
+        self.assertEqual((len(self.buttons(dom, "approve")), len(self.buttons(dom, "own"))), (0, 0))
+
+        for who, body in (("author", "Do A."), (dict(by="agent", session="app-2"), "Do B."), (None, "Do C.")):
+            mark = dict(by="author") if who == "author" else who or {}
+            self.call("POST", "/api/correct", dict(task="W1", node="W1.1", body=body, **mark))
+        dom = self.dump_page("t/W1/W1.1")
+        for cls in ("author", "agent", "unknown"):
+            self.assertRegex(dom, r'<div class="mark %s">' % cls)
+        self.assertEqual((len(self.buttons(dom, "approve")), len(self.buttons(dom, "own"))), (2, 2))
+        ts = [e["ts"] for e in dfs_tree.load("W1")["log"] if e["kind"] == "correct" and e["by"] == "agent:app-2"][0]
+        self.call("POST", "/api/approve", dict(task="W1", target=ts, by="author"))
+        dom = self.dump_page("t/W1/W1.1")
+        self.assertEqual((len(self.buttons(dom, "approve")), len(self.buttons(dom, "own"))), (1, 2))
+
     def test_a_write_must_be_json_and_a_read_changes_nothing(self):
         before = (self.root / ".dfs" / "items" / "W1.md").read_text()
         self.assertEqual(self.call("POST", "/api/accept", "task=W1",
