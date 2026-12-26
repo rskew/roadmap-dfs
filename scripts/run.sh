@@ -878,12 +878,15 @@ stop_watch() {
 # accepts ours up front.
 run_session() {
   local prompt="$1" log="$2" session_rc agent_pid
+  # ⚠ THE BRIEFING IS STDIN, NOT AN ARGUMENT (W255), FOR EVERY AGENT. Linux refuses one argument over 131072
+  # bytes (MAX_ARG_STRLEN), and a long task's briefing is larger, so it could not start. It is read from a file
+  # in the run's directory, not a pipe, so `$!` stays the agent's own pid and no temporary directory is needed.
+  printf '%s\n' "$prompt" > "$RUNDIR/prompt.txt"
   if [ "$AGENT" = opencode ]; then
     # As kiro, below, and for the same reasons: stderr goes into the log (a config
     # that does not parse, or a provider that cannot be reached, says so there and not
-    # in the stream), and the log is the transcript. The prompt is a positional, so it
-    # goes after every flag; `--format json` is the stream, and the run's exit status
-    # is 1 when it ends in an `error` event.
+    # in the stream), and the log is the transcript. The prompt is stdin; `--format json`
+    # is the stream, and the run's exit status is 1 when it ends in an `error` event.
     SID=""
     meta_set sid=""
     # The author's messages reach it through a plugin that reads the run's inbox after each
@@ -896,7 +899,7 @@ run_session() {
     opencode_config="$(python3 "$HERE/inbox.py" --opencode-config)"
     "${AGENT_ENV[@]}" DFS_INBOX="$RUNDIR/inbox" OPENCODE_CONFIG_CONTENT="$opencode_config" \
       "${AGENT_ARGV[@]}" run --standalone --format json "${PERMISSION_ARGV[@]}" \
-      "$prompt" > "$log" 2>&1 < /dev/null &
+      > "$log" 2>&1 < "$RUNDIR/prompt.txt" &
     agent_pid=$!
     AGENT_PID=$agent_pid
     stream_watch_sid "$log" "$agent_pid"
@@ -918,7 +921,7 @@ run_session() {
     # out of git status; a message arriving after the last tool call stays waiting.
     python3 "$HERE/inbox.py" --kiro-agent "$PWD" "$RUNDIR/inbox" > /dev/null
     "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" --output-format stream-json \
-      --agent dfs-inbox --no-interactive "${MODEL_ARGV[@]}" "${PERMISSION_ARGV[@]}" "$prompt" > "$log" 2>&1 < /dev/null &
+      --agent dfs-inbox --no-interactive "${MODEL_ARGV[@]}" "${PERMISSION_ARGV[@]}" > "$log" 2>&1 < "$RUNDIR/prompt.txt" &
     agent_pid=$!
     AGENT_PID=$agent_pid
     stream_watch_sid "$log" "$agent_pid"
@@ -930,10 +933,9 @@ run_session() {
   elif [ "$AGENT" = codex ]; then
     # ⚠️ BACKGROUNDED SO THE ID CAN BE READ WHILE THE RUN IS GOING — there is nothing
     # else to wait on, since codex mints the id itself and the chain is otherwise
-    # blocked in the agent for the whole session. `< /dev/null` is explicit rather
-    # than inherited: a background command in a shell without job control gets
-    # /dev/null anyway, and codex reads stdin when it is not a terminal, so saying it
-    # here keeps a foreground launch and a TUI-launched one reading the same thing.
+    # blocked in the agent for the whole session. The prompt is stdin (`-`), read from a file
+    # rather than inherited: codex reads stdin when it is not a terminal, so naming the file keeps a
+    # foreground launch and a TUI-launched one reading the same thing.
     SID=""
     meta_set sid=""
     # The author's messages reach it as claude's do: two hooks that read the run's inbox
@@ -942,8 +944,8 @@ run_session() {
     # among them), and codex then asks api.openai.com.
     local inbox_args=() inbox_arg
     while IFS= read -r inbox_arg; do inbox_args+=("$inbox_arg"); done < <(python3 "$HERE/inbox.py" --codex-args "$RUNDIR/inbox")
-    "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${inbox_args[@]}" exec --json "${PERMISSION_ARGV[@]}" "$prompt" \
-      > "$log" < /dev/null &
+    "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${inbox_args[@]}" exec --json "${PERMISSION_ARGV[@]}" - \
+      > "$log" < "$RUNDIR/prompt.txt" &
     agent_pid=$!
     AGENT_PID=$agent_pid
     stream_watch_sid "$log" "$agent_pid"
@@ -972,11 +974,7 @@ run_session() {
     # or write its JSON, until that child does: a chain lost an hour to one. The Stop hook writes
     # `$RUNDIR/stopped` once the model is done, and `stop_watch` ends what is left. `< /dev/null` as
     # for codex: a background command has no terminal input anyway.
-    # ⚠ THE BRIEFING IS STDIN, NOT AN ARGUMENT (W255). Linux refuses one argument over 131072 bytes
-    # (MAX_ARG_STRLEN), and a long task's briefing is larger, so it could not start. `-p` with no
-    # prompt argument reads the prompt from stdin. It is read from a file in the run's directory, not
-    # a pipe, so `$!` stays the agent's own pid and no temporary directory is needed.
-    printf '%s\n' "$prompt" > "$RUNDIR/prompt.txt"
+    # `-p` with no prompt argument reads the prompt from stdin.
     "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" -p --output-format json --session-id "$SID" \
       --settings "$inbox_settings" "${MODEL_ARGV[@]}" "${PERMISSION_ARGV[@]}" > "$log" < "$RUNDIR/prompt.txt" &
     agent_pid=$!
@@ -1320,11 +1318,11 @@ fi
 
 echo "dfs_run: task $ITEM, cap $CAP, agent $AGENT, logs in $RUNDIR"
 if [ "$AGENT" = codex ]; then
-  echo "dfs_run: launching  ${AGENT_ARGV[*]} exec --json ${PERMISSION_ARGV[*]} <prompt>"
+  echo "dfs_run: launching  ${AGENT_ARGV[*]} exec --json ${PERMISSION_ARGV[*]} - (the prompt on stdin)"
 elif [ "$AGENT" = opencode ]; then
-  echo "dfs_run: launching  ${AGENT_ARGV[*]} run --standalone --format json ${PERMISSION_ARGV[*]} <prompt>"
+  echo "dfs_run: launching  ${AGENT_ARGV[*]} run --standalone --format json ${PERMISSION_ARGV[*]} (the prompt on stdin)"
 elif [ "$AGENT" = kiro ]; then
-  echo "dfs_run: launching  ${AGENT_ARGV[*]} ${AGENT_SUB[*]} --output-format stream-json --agent dfs-inbox --no-interactive ${PERMISSION_ARGV[*]} [--model \$PLAN_MODEL to plan, \$IMPLEMENT_MODEL to implement, when set] <prompt>"
+  echo "dfs_run: launching  ${AGENT_ARGV[*]} ${AGENT_SUB[*]} --output-format stream-json --agent dfs-inbox --no-interactive ${PERMISSION_ARGV[*]} [--model \$PLAN_MODEL to plan, \$IMPLEMENT_MODEL to implement, when set] (the prompt on stdin)"
 else
   echo "dfs_run: launching  ${AGENT_ARGV[*]} -p --output-format json (the prompt on stdin) --settings <the inbox hooks> --model <\$PLAN_MODEL or opus to plan, \$IMPLEMENT_MODEL or sonnet to implement> ${PERMISSION_ARGV[*]}"
 fi

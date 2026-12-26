@@ -2874,6 +2874,10 @@ class Chain(unittest.TestCase):
         self.assertEqual((self.aside / "kinds.inbox").read_text().strip(), "<unset>", "the agent inherited the inbox, and so would what it runs")
         argv = (self.aside / "kinds.argv").read_text().splitlines()
         before = argv[:argv.index("exec")]
+        # The briefing is stdin (`-`), not an argument: one over 131072 bytes cannot be started (W255).
+        self.assertEqual(argv[-1], "-", argv)
+        self.assertTrue(all(len(x) < 5000 for x in argv), "an argument holds the briefing")
+        self.assertGreater(int((self.aside / "kinds.promptsize").read_text()), 100)
         box = str(named.resolve() / "inbox")
         self.assertIn("features.hooks=true", before)
         self.assertIn("--dangerously-bypass-hook-trust", before)

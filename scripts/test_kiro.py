@@ -94,6 +94,7 @@ STUB = r"""#!/usr/bin/env bash
 set -euo pipefail
 n=$(( $(cat "$COUNT_FILE") + 1 )); echo "$n" > "$COUNT_FILE"
 printf '%s\n' "$@" > "$ARGV_DIR/argv-$n"
+cat > "$ARGV_DIR/stdin-$n"   # the briefing is stdin (W255), not an argument
 printf '%s\n' "${KIRO_SESSION_ID:-<unset>} ${KIRO_NO_AUTO_UPDATE:-<unset>}" > "$ARGV_DIR/env-$n"
 if [ "${LIMIT:-0}" = 1 ]; then
   echo "error: The monthly usage limit has been reached" >&2; exit 1
@@ -159,7 +160,9 @@ class Chain(unittest.TestCase):
         argv = (self.aside / "argv-1").read_text().splitlines()
         self.assertEqual(argv[:8], ["chat", "--v3", "--output-format", "stream-json", "--agent", "dfs-inbox",
                                     "--no-interactive", "--trust-all-tools"], argv)
-        self.assertTrue(argv[8].startswith("Follow "), argv[8][:80])
+        # The briefing is stdin: an argument over 131072 bytes cannot be started (W255).
+        self.assertEqual(len(argv), 8, argv)
+        self.assertTrue((self.aside / "stdin-1").read_text().startswith("Follow "))
         # The session id is kiro's, read out of its own stream, and the peak is the
         # largest `used` in it.
         self.assertEqual(meta.get("sid"), SID % 2, out)

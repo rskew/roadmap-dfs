@@ -92,6 +92,7 @@ STUB = r"""#!/usr/bin/env bash
 set -euo pipefail
 n=$(( $(cat "$COUNT_FILE") + 1 )); echo "$n" > "$COUNT_FILE"
 printf '%s\n' "$@" > "$ARGV_DIR/argv-$n"
+cat > "$ARGV_DIR/stdin-$n"   # the briefing is stdin (W255), not an argument
 printf '%s\n' "${OPENCODE_DISABLE_AUTOUPDATE:-<unset>}" > "$ARGV_DIR/env-$n"
 printf '%s\n' "${DFS_INBOX:-<unset>}" > "$ARGV_DIR/inbox-$n"
 printf '%s\n' "${OPENCODE_CONFIG_CONTENT:-<unset>}" > "$ARGV_DIR/config-$n"
@@ -167,7 +168,9 @@ class Chain(unittest.TestCase):
         self.assertEqual(meta.get("agent"), "opencode")
         argv = (self.aside / "argv-1").read_text().splitlines()
         self.assertEqual(argv[:5], ["run", "--standalone", "--format", "json", "--auto"], argv)
-        self.assertTrue(argv[5].startswith("Follow "), argv[5][:80])
+        # The briefing is stdin: an argument over 131072 bytes cannot be started (W255).
+        self.assertEqual(len(argv), 5, argv)
+        self.assertTrue((self.aside / "stdin-1").read_text().startswith("Follow "))
         # The author's messages: the run's inbox, and the plugin that reads it after each tool call.
         inbox = (self.aside / "inbox-1").read_text().strip()
         self.assertTrue(inbox.endswith("/inbox"), inbox)
