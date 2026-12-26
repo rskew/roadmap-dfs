@@ -20,7 +20,7 @@ edited log line or a rewritten determination erases what the author reviews. So:
     - a node id used twice, a Parent that does not exist or comes later, a Status
       that is not open | parked | confirmed | refuted, a Corrects naming no correction
       or backtrack, a Prunes with no Corrects or naming a node that does not exist or is
-      not below the corrected one
+      neither the corrected node nor below it
     - a log line that is not a well-formed entry, an unknown kind, an answer naming
       no raise, a correction or a backtrack naming no node
     - AGAINST HEAD: a log entry removed or edited (the log only grows; merges may
@@ -500,7 +500,9 @@ def check_shape(task, text, archive="", tag="", whole=None, logtext=""):
             else:
                 corrected = next((e["args"][0] for e in w["log"] if e["ts"] == c
                                   and e["kind"] == "correct" and e["args"]), None)
-                below = {d["id"] for d in dfs_tree.descendants(w, corrected)} if corrected in nums else set()
+                # The corrected node itself may be named: it is dropped with its subtree.
+                below = ({corrected} | {d["id"] for d in dfs_tree.descendants(w, corrected)}
+                         if corrected in nums else set())
                 if corrected is None:
                     bad.append("%s says Prunes, but its Corrects %s is not an author's "
                                "correction (a backtrack already withdraws what is below)"
@@ -510,8 +512,8 @@ def check_shape(task, text, archive="", tag="", whole=None, logtext=""):
                     if i not in nums:
                         bad.append("%s says Prunes %s, which does not exist" % (nd["id"], i))
                     elif i not in below:
-                        bad.append("%s says Prunes %s, which is not below %s, the node the "
-                                   "correction at %s corrected" % (nd["id"], i, corrected, c))
+                        bad.append("%s says Prunes %s, which is neither %s, the node the "
+                                   "correction at %s corrected, nor below it" % (nd["id"], i, corrected, c))
                     elif i in dfs_tree.lineage(w, nd["id"]):
                         bad.append("%s says Prunes %s, which is %s: the node that carries a "
                                    "correction out cannot cut itself or an ancestor of itself"
