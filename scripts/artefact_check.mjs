@@ -61,12 +61,13 @@ const browser = await chromium.launch();
 // One render of the page at one viewport. `mobile` is a touch screen of `w` px, where a page
 // WITHOUT a width=device-width viewport meta is laid out at 980px and shrunk, which is how a
 // fixed-width page hides its overflow, so the meta is checked on its own below.
-async function pass(w, h, mobile) {
-  const tag = mobile ? `[${w}px] ` : '';
+// `dark` renders it as a viewer in dark mode shows it (the frame's prefers-color-scheme is dark).
+async function pass(w, h, mobile, dark = false) {
+  const tag = mobile ? `[${w}px] ` : dark ? '[dark] ' : '';
   const page = await browser.newPage(
     mobile
       ? { viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
-      : { viewport: { width: w, height: h } },
+      : { viewport: { width: w, height: h }, colorScheme: dark ? 'dark' : 'light' },
   );
   // A blank page is the worst failure available here — it looks like the agent
   // produced nothing — and its two usual causes are a script that threw and a
@@ -137,6 +138,40 @@ async function pass(w, h, mobile) {
       if (fs && fs < minFont) out.fails.push(`font: ${fs}px text in "${name(el)}" (minimum ${minFont})`);
     }
 
+    // A page that has a dark rule says it draws in both modes, so its text must be readable in each: 4.5:1
+    // against the first opaque background behind it (3:1 for large text). A page with no such rule is a light
+    // page the viewer leaves as it is, so it is not held to this. A gradient or picture behind text is not judged.
+    const darkAware = [...document.styleSheets].some((sh) => {
+      try { return [...sh.cssRules].some((r) => r.media && /prefers-color-scheme/.test(r.media.mediaText)); } catch (_) { return false; }
+    });
+    if (darkAware && !mobile) {
+      const rgba = (c) => { const m = c.match(/[\d.]+/g).map(Number); return { r: m[0], g: m[1], b: m[2], a: m.length > 3 ? m[3] : 1 }; };
+      const lum = ({ r, g, b }) => [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+        .reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const behind = (el) => {
+        for (let e = el; e; e = e.parentElement) {
+          const cs = getComputedStyle(e);
+          if (cs.backgroundImage !== 'none') return null;
+          const c = rgba(cs.backgroundColor);
+          if (c.a >= 0.99) return c;
+        }
+        return { r: 255, g: 255, b: 255, a: 1 };   // the canvas, when nothing paints one
+      };
+      for (const el of document.querySelectorAll('body *')) {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+        const bg = behind(el), fg = rgba(cs.color);
+        if (!bg || fg.a < 0.99) continue;
+        const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+        const ratio = (hi + 0.05) / (lo + 0.05);
+        const fs = parseFloat(cs.fontSize), large = fs >= 24 || (fs >= 18.66 && parseInt(cs.fontWeight, 10) >= 700);
+        if (ratio < (large ? 3 : 4.5)) {
+          out.fails.push(`contrast: "${name(el)}" text is ${ratio.toFixed(1)}:1 against its background (minimum ${large ? 3 : 4.5})`);
+        }
+      }
+    }
+
     // A diagram wider than the window is read by scrolling, which defeats it.
     if (doc.scrollWidth > doc.clientWidth + 1) {
       out.fails.push(`page: content is ${doc.scrollWidth}px wide against a ${doc.clientWidth}px viewport`);
@@ -162,7 +197,7 @@ async function pass(w, h, mobile) {
   // and <output>, is compared. A redraw may wait for a frame or a timer, so the page settles
   // before each snapshot; and the snapshot takes in the root element's attributes and each
   // element's size and look, since a bar's width can ride on a CSS variable set on <html>.
-  if (!mobile) {
+  if (!mobile && !dark) {
     const dead = await page.evaluate(async () => {
       const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 120))));
       const attrs = (e) => [...e.attributes].map((a) => a.name + '=' + a.value).join(';');
@@ -220,6 +255,8 @@ async function pass(w, h, mobile) {
 const desk = await pass(width, height, false);
 await desk.page.screenshot({ path: out, fullPage: true });
 const report = desk.report;
+const dk = await pass(width, height, false, true);
+await dk.page.screenshot({ path: out.replace(/\.png$/i, '') + '-dark.png', fullPage: true });
 let mobile = null;
 if (mobileWidth) {
   const mob = await pass(mobileWidth, MOBILE_HEIGHT, true);
@@ -237,6 +274,6 @@ if (mobile) console.log(`  phone ${mobileWidth}x${MOBILE_HEIGHT}, content ${mobi
 const seen = new Map();
 for (const f of fails) seen.set(f, (seen.get(f) || 0) + 1);
 for (const [f, n] of seen) console.log(`FAIL ${f}${n > 1 ? ` (x${n})` : ''}`);
-console.log(`screenshot: ${out}${mobileWidth ? ` and ${out.replace(/\.png$/i, '')}-mobile.png` : ''}`);
+console.log(`screenshot: ${out}, ${out.replace(/\.png$/i, '')}-dark.png${mobileWidth ? ` and ${out.replace(/\.png$/i, '')}-mobile.png` : ''}`);
 console.log(fails.length ? `${fails.length} failure${fails.length === 1 ? '' : 's'}` : 'clean');
 process.exit(fails.length ? 1 : 0);
