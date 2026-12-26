@@ -2374,6 +2374,67 @@ document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
         own = "http://127.0.0.1:%d" % self.port
         self.assertEqual(self.call("POST", "/api/answer", body, headers={"Origin": own})[0], 200)
 
+    # ── who composed the text ───────────────────────────────────────────────────
+    def raise_ts(self):
+        return self.task()["rows"][-1]["raises"][0]["ts"]
+
+    def voices(self, kind):
+        t = dfs_tree.load("W1")
+        return [dfs_tree.voice(t, e) for e in t["log"] if e["kind"] == kind]
+
+    def test_an_answer_with_by_agent_and_quotes_is_logged_marked_and_still_answers(self):
+        quotes = [dict(text="use the cache", source="chat turn 3")]
+        status, _, _ = self.call("POST", "/api/answer", dict(
+            task="W1", ts=self.raise_ts(), body="Cache it.", by="agent", session="hub-1", quotes=quotes))
+        self.assertEqual(status, 200)
+        v = self.voices("answer")[0]
+        self.assertEqual((v["who"], v["session"], v["quotes"]), ("agent", "hub-1", quotes))
+        self.assertEqual(dfs_tree.open_raises(dfs_tree.load("W1")), [])
+
+    def test_the_pages_own_forms_send_by_author_and_a_bare_request_writes_no_mark(self):
+        html = (HERE / "web" / "index.html").read_text()
+        for call in ('api("api/answer", {', 'api("api/correct", {', 'api("api/new", {',
+                     'api("api/edit_task", {', 'api("api/accept", {'):
+            i = html.index(call)
+            self.assertIn('by: "author"', html[i:html.index("\n", i)], call)
+        self.assertIn("by: 'author'", (HERE.parent / "templates" / "_TEMPLATE_ANSWER.html").read_text())
+        self.call("POST", "/api/answer", dict(task="W1", ts=self.raise_ts(), body="Many.", by="author"))
+        self.assertEqual(self.voices("answer")[0]["who"], "author")
+        bare = self.call("POST", "/api/new", dict(name="Bare", goal="No mark."))[1]["added"]
+        self.assertEqual(dfs_tree.voice_of_section(dfs_tree.load(bare), "Goal")["who"], "unknown")
+
+    def test_a_malformed_mark_is_a_400_and_writes_nothing(self):
+        ts = self.raise_ts()
+        for extra in (dict(by="robot"), dict(by="agent"), dict(by="agent", session=" "), dict(by=3),
+                      dict(by="agent", session="s", quotes=[dict(text="x")]),
+                      dict(by="agent", session="s", quotes="x"),
+                      dict(by="agent", session="s", quotes=[dict(text="x", source="")]),
+                      dict(session="s"), dict(by="author", quotes=[dict(text="x", source="y")])):
+            status, data, _ = self.call("POST", "/api/answer", dict(task="W1", ts=ts, body="a", **extra))
+            self.assertIn(status, (400, 409), extra)
+        self.assertEqual([e for e in self.log() if e["kind"] == "answer"], [])
+
+    def test_new_task_and_edit_task_with_by_agent_record_the_goal_as_the_agents(self):
+        quotes = [dict(text="make it fast", source="transcript line 12")]
+        new = self.call("POST", "/api/new", dict(name="Fast", goal="Speed up.", by="agent",
+                                                  session="talk-4", quotes=quotes))[1]["added"]
+        v = dfs_tree.voice_of_section(dfs_tree.load(new), "Goal")
+        self.assertEqual((v["who"], v["session"], v["quotes"]), ("agent", "talk-4", quotes))
+        self.call("POST", "/api/edit_task", dict(task=new, name="Fast", goal="Speed up more.", by="author"))
+        self.assertEqual(dfs_tree.voice_of_section(dfs_tree.load(new), "Goal")["who"], "author")
+
+    def test_a_correction_carries_the_mark_and_approve_and_own_are_recorded_beside_it(self):
+        self.call("POST", "/api/correct", dict(task="W1", node="W1.1", body="Do B.", by="agent", session="app-2"))
+        t = dfs_tree.load("W1")
+        c = [e for e in t["log"] if e["kind"] == "correct"][0]
+        self.assertEqual(dfs_tree.voice(t, c)["who"], "agent")
+        self.assertEqual(self.call("POST", "/api/approve", dict(task="W1", target=c["ts"], by="author"))[0], 200)
+        t = dfs_tree.load("W1")
+        self.assertEqual((dfs_tree.voice(t, c)["who"], dfs_tree.voice(t, c)["approved"]), ("agent", True))
+        self.assertEqual(self.call("POST", "/api/own", dict(task="W1", target=c["ts"], by="author"))[0], 200)
+        self.assertEqual(dfs_tree.voice(dfs_tree.load("W1"), c)["who"], "author")
+        self.assertEqual(self.call("POST", "/api/own", dict(task="W1", target="nope"))[0], 409)
+
     def test_a_write_must_be_json_and_a_read_changes_nothing(self):
         before = (self.root / ".dfs" / "items" / "W1.md").read_text()
         self.assertEqual(self.call("POST", "/api/accept", "task=W1",
