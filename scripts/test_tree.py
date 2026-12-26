@@ -2409,6 +2409,38 @@ class WritingTheMark(InARepo):
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(dfs_tree.main(["tree.py", "log", "W1", "answer", r, "--by=agent:x"]), 2)
 
+    def test_wrote_with_no_hash_marks_the_background_in_the_file_and_a_later_edit_voids_it(self):
+        self.write(task(node(1)).replace("## Tree", "## Background\n\nWhy it is so.\n\n## Tree"))
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Background")["who"], "unknown")
+        with mock.patch.object(dfs_tree, "read_body", return_value=""):
+            self.assertEqual(dfs_tree.main(["tree.py", "log", "W1", "wrote", "Background", "--by", "agent:s"]), 0)
+        v = dfs_tree.voice_of_section(self.read(), "Background")
+        self.assertEqual((v["who"], v["session"]), ("agent", "s"))
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Goal")["who"], "unknown")
+        p = self.root / ".dfs" / "items" / "W1.md"
+        p.write_text(p.read_text().replace("Why it is so.", "Why it is not so."))
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Background")["who"], "unknown")
+
+    def test_wrote_with_a_hash_still_works_and_without_by_or_with_no_text_is_refused(self):
+        self.write(task(node(1)).replace("## Tree", "## Background\n\nWhy it is so.\n\n## Tree"))
+        before = (self.root / ".dfs" / "items" / "W1.log.md")
+        with self.assertRaises(ValueError):
+            dfs_tree.append_log("W1", "wrote", ["Background"])                  # no `by`
+        with self.assertRaises(ValueError):
+            dfs_tree.append_log("W1", "wrote", ["Goal", "Background", "x"])    # too many args
+        self.assertFalse(before.exists())
+        with self.assertRaises(ValueError) as cm:
+            dfs_tree.append_log("W1", "wrote", ["Notes"], by="agent:s")
+        self.assertIn("Goal, Background", str(cm.exception))
+        dfs_tree.append_log("W1", "wrote", ["Background", dfs_tree.section_hash("Why it is so.")], by="agent:s")
+        self.assertEqual(dfs_tree.voice_of_section(self.read(), "Background")["who"], "agent")
+        self.write(task(node(1)))                                                # no Background section now
+        n = before.read_text()
+        with self.assertRaises(ValueError) as cm:
+            dfs_tree.append_log("W1", "wrote", ["Background"], by="agent:s")
+        self.assertIn("no Background", str(cm.exception))
+        self.assertEqual(before.read_text(), n)
+
 
 class ApprovalAndOwn(InARepo):
     """Approval is recorded and stays agent text; unknown weighs as agent; `own` makes a text the author's."""

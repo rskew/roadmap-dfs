@@ -50,6 +50,20 @@ the hub bridge, the body carries `by` (`"author"` or `"agent"`), `session` (requ
 `"agent"`) and `quotes` (`[{"text": ..., "source": ...}]`). A request with no `by` writes no
 mark, and the text reads unknown.
 
+## Marking a Goal or Background you wrote in the file
+
+When you write the Goal or Background into the task file yourself, mark it after the text is
+there:
+
+```
+python3 <scripts>/tree.py log W13 wrote Background --by agent:<session>   # or Goal
+```
+
+The command reads the section from the task file and records a hash of it, so you do not pass one.
+It is refused with no `--by`, or when the section is empty. Run it last: a later edit to the section
+voids the mark and the text reads unknown again. (`create_task` and `edit_task` record the Goal's
+mark themselves; the log command is the way to mark a Background.)
+
 ## Approving and owning
 
 ```

@@ -100,6 +100,9 @@ Usage:
     tree.py log <task> <kind> [args...] [--by author|agent:<session>] < body
                                                  append one log entry; --by says who composed an answer,
                                                      correct, accept or wrote text (quotes: `> ` lines, then `-- <source>`)
+    tree.py log <task> wrote Goal|Background --by agent:<session>
+                                                 record that a session composed the Goal or Background now in
+                                                     the file (run after writing it; a later edit voids the mark)
     tree.py log <task> approve|own <ts|Goal|Background> --by author
                                                  the author approved an agent's text (it stays the agent's),
                                                      or confirmed a text as their own words (docs/author-marks.md).
@@ -1254,8 +1257,16 @@ def append_log(task, kind, args=(), body="", at=None, by=None, quotes=None):
                          % (", ".join(MARKED_KINDS), kind))
     if quotes and not by.startswith("agent:"):
         raise ValueError("quotes of the author's words belong in an agent's text: give `by=agent:<session>`")
-    if kind == "wrote" and (not by or list(args[:1]) not in [[n] for n in WRITTEN_SECTIONS] or len(args) != 2):
-        raise ValueError("`wrote` takes a section (%s), its text's hash, and `by`" % ", ".join(WRITTEN_SECTIONS))
+    if kind == "wrote" and (not by or list(args[:1]) not in [[n] for n in WRITTEN_SECTIONS] or len(args) not in (1, 2)):
+        raise ValueError("`wrote` takes a section (%s) and `by`: `tree.py log <task> wrote Background --by agent:<session>`, "
+                         "run after the text is written (its hash is added, and a later edit voids the mark)"
+                         % ", ".join(WRITTEN_SECTIONS))
+    if kind == "wrote" and len(args) == 1:
+        text = (load(task)["sections"].get(args[0]) or "").strip()
+        if not text:
+            raise ValueError("%s has no %s to record: write the text in the task file first, then log `wrote`"
+                             % (task, args[0]))
+        args = [args[0], section_hash(text)]
     body = with_quotes(body, quotes) if quotes else body
     check_mark(by, body)
     if kind in ("approve", "own"):
