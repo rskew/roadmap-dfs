@@ -530,16 +530,26 @@ def node_card(t, row, archive="", commits=()):
         else:
             out += [("label", label), ("text", text)]
     for c in story["corrections"]:
-        out += [("label", "You corrected this to %s" % c["disp"])] + voiced(t, c["ts"], c["body"])
+        out += [("label", ("You corrected this to %s" if said_by_author(t, c["ts"]) else
+                           "Corrected to %s (words not marked as the author's)") % c["disp"])] + voiced(t, c["ts"], c["body"])
     c = story["carries"]
     if c:
         out += [("label", "Carries out %s of %s" % (
-            "your correction" if c["disp"] != "backtrack" else "the critic's backtrack", c["node"]))] \
+            ("your correction" if said_by_author(t, c["ts"]) else "a correction whose words are not marked as the author's")
+            if c["disp"] != "backtrack" else "the critic's backtrack", c["node"]))] \
             + voiced(t, c["ts"], c["body"])
     for raised, answer in story["answered"]:
-        out += [("label", "You answered a raise on this node"),
+        out += [("label", "You answered a raise on this node" if said_by_author(t, answer["ts"]) else
+                 "A raise on this node was answered (words not marked as the author's)"),
                 ("dim", (raised["body"].strip().splitlines() or [""])[0])] + voiced(t, answer["ts"], answer["body"])
     return out
+
+
+def said_by_author(t, ts):
+    """Whether the words logged at `ts` are the author's own (not an agent's or unknown): a label that
+    says "you" must not claim words the author did not write. An entry with no mark to read counts as theirs."""
+    v = dfs_tree.voice_of_entry(t, ts)
+    return v is None or v["who"] == "author"
 
 
 def voiced(t, ts, body):

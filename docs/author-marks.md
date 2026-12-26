@@ -48,7 +48,8 @@ later edit does not keep it.
 Over the web API (`/api/new`, `/api/answer`, `correct`, `accept`, `edit_task`, `approve`, `own`) and
 the hub bridge, the body carries `by` (`"author"` or `"agent"`), `session` (required with
 `"agent"`) and `quotes` (`[{"text": ..., "source": ...}]`). A request with no `by` writes no
-mark, and the text reads unknown.
+mark, and the text reads unknown. An answer page made from an older template does not send `by`
+either, so an answer given on it reads unknown until the author confirms it.
 
 ## Marking a Goal or Background you wrote in the file
 

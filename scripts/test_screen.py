@@ -1491,6 +1491,9 @@ class TheScreenShowsWhoseWordsATextIs(unittest.TestCase):
         self.assertTrue(marks[1][1].startswith("◆ author's words"))
         self.assertTrue(marks[2][1].startswith("? unknown origin"))
         self.assertEqual([b[0] for b in card if b[0] in ("agent", "author", "unknown")], ["agent", "author", "unknown"])
+        labels = [b[1] for b in card if b[0] == "label" and "orrected" in b[1]]
+        self.assertEqual(len(labels), 3, labels)       # only the author's own correction says "You"
+        self.assertEqual([l.startswith("You corrected") for l in labels], [False, True, False], labels)
         ui = self.screen()
         attrs = {l[0].strip(): l[1] for l in ui.card_lines(60, card)}
         self.assertEqual(attrs["Mine."], curses.color_pair(3))
