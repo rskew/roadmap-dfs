@@ -2267,7 +2267,7 @@ class Voice(unittest.TestCase):
                       "- 2026-09-25T09:01:00Z · answer · 2026-09-25T09:00:00Z · by=author\n  yes\n")
         e = self.entry(t, "answer")
         self.assertEqual(e["args"], ["2026-09-25T09:00:00Z"])
-        self.assertEqual(dfs_tree.voice(t, e), dict(who="author", session="", quotes=[]))
+        self.assertEqual(dfs_tree.voice(t, e), dict(who="author", session="", quotes=[], approved=False, owned=False))
 
     def test_a_marked_agent_entry_reads_agent_with_its_session_and_the_sourced_quotes_only(self):
         body = ("  Use the web form.\n  > keep the log readable\n  > by old tools\n  -- chat turn 4\n"
@@ -2408,6 +2408,78 @@ class WritingTheMark(InARepo):
         with mock.patch.object(dfs_tree, "read_body", return_value="> loose\n"), \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(dfs_tree.main(["tree.py", "log", "W1", "answer", r, "--by=agent:x"]), 2)
+
+
+class ApprovalAndOwn(InARepo):
+    """Approval is recorded and stays agent text; unknown weighs as agent; `own` makes a text the author's."""
+
+    def setUp(self):
+        super().setUp()
+        self.write(task(node(1)))
+        self.raise_ts = dfs_tree.append_log("W1", "raise", ["W1.1"], "q")
+
+    def t(self):
+        return dfs_tree.load("W1")
+
+    def entry(self, ts):
+        return next(e for e in self.t()["log"] if e["ts"] == ts)
+
+    def test_an_approved_agent_text_is_still_the_agents_and_says_it_was_approved(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "Use A.", by="agent:chat-1")
+        dfs_tree.append_log("W1", "approve", [a], by="author")
+        v = dfs_tree.voice(self.t(), self.entry(a))
+        self.assertEqual((v["who"], v["session"], v["approved"], v["owned"]), ("agent", "chat-1", True, False))
+
+    def test_an_unapproved_text_says_so_and_approving_a_section_follows_its_text(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "Use A.", by="agent:chat-1")
+        self.assertFalse(dfs_tree.voice(self.t(), self.entry(a))["approved"])
+        dfs_tree.edit_task("W1", "sample", "Goal one.", by="agent:talk-1")
+        dfs_tree.append_log("W1", "approve", ["Goal"], by="author")
+        v = dfs_tree.voice_of_section(self.t(), "Goal")
+        self.assertEqual((v["who"], v["approved"]), ("agent", True))
+        dfs_tree.edit_task("W1", "sample", "Goal two.", by="agent:talk-1")
+        self.assertFalse(dfs_tree.voice_of_section(self.t(), "Goal")["approved"])
+
+    def test_an_own_entry_makes_an_unmarked_text_the_authors_and_an_edit_after_it_makes_it_unknown_again(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "old words")      # no mark: unknown
+        self.assertEqual(dfs_tree.voice(self.t(), self.entry(a))["who"], "unknown")
+        dfs_tree.append_log("W1", "own", [a], by="author")
+        self.assertEqual(dfs_tree.voice(self.t(), self.entry(a)), dict(
+            who="author", session="", quotes=[], approved=False, owned=True))
+        dfs_tree.edit_task("W1", "sample", "Older goal.")                           # section, no mark
+        self.assertEqual(dfs_tree.voice_of_section(self.t(), "Goal")["who"], "unknown")
+        dfs_tree.append_log("W1", "own", ["Goal"], by="author")
+        self.assertEqual(dfs_tree.voice_of_section(self.t(), "Goal")["who"], "author")
+        dfs_tree.edit_task("W1", "sample", "Older goal, changed.")
+        self.assertEqual(dfs_tree.voice_of_section(self.t(), "Goal")["who"], "unknown")
+
+    def test_an_agent_answer_correct_and_accept_count_as_the_authors_pass_as_before(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "go", by="agent:chat-1")
+        t = self.t()
+        self.assertEqual(dfs_tree.open_raises(t), [])
+        self.assertEqual(dfs_tree.sessions_since_author(t), 0)
+        dfs_tree.append_log("W1", "session", ["work", "r/1"])
+        self.assertEqual(dfs_tree.sessions_since_author(self.t()), 1)
+        dfs_tree.append_log("W1", "approve", [a], by="author")
+        dfs_tree.append_log("W1", "own", [a], by="author")
+        self.assertEqual(dfs_tree.sessions_since_author(self.t()), 1)       # approve and own are not a new pass
+        self.assertEqual(len(dfs_tree.author_marks(self.t())), 1)
+        dfs_tree.append_log("W1", "accept", by="agent:hub-2")
+        self.assertEqual(dfs_tree.sessions_since_author(self.t()), 0)
+
+    def test_the_accept_that_merges_a_tree_approves_none_of_its_texts(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "go", by="agent:chat-1")
+        with mock.patch("branch.merge", return_value="none"):
+            dfs_tree.append_log("W1", "accept", by="author")
+        self.assertFalse(dfs_tree.voice(self.t(), self.entry(a))["approved"])
+
+    def test_a_target_that_is_not_there_is_refused_and_writes_nothing(self):
+        before = (self.root / ".dfs" / "items" / "W1.log.md").read_text()
+        for kind, args in (("approve", ["2020-01-01T00:00:00Z"]), ("own", [self.raise_ts]),
+                           ("own", ["Background"]), ("approve", []), ("own", ["Goal", "x"])):
+            with self.assertRaises(ValueError, msg=str((kind, args))):
+                dfs_tree.append_log("W1", kind, args, by="author")
+        self.assertEqual((self.root / ".dfs" / "items" / "W1.log.md").read_text(), before)
 
 
 class ReviewPromptWording(unittest.TestCase):

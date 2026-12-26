@@ -148,7 +148,7 @@ DETERMINED = ("confirmed", "refuted")
 # Who writes each kind is a convention the checker enforces only by shape; the
 # runner, the agent, the critic and the author's passes each append their own.
 KINDS = ("session", "end", "raise", "answer", "critic", "review", "correct", "backtrack",
-         "accept", "delete", "draft", "ready", "pr", "settled", "held", "ux", "noux", "wrote")
+         "accept", "delete", "draft", "ready", "pr", "settled", "held", "ux", "noux", "wrote", "approve", "own")
 FIELDS = ("Parent", "Status", "Approach", "Hypothesis", "Evidence", "Determination",
           "Ask", "Corrects", "Prunes")
 # Old names still read, as the field they became: determined nodes are history, so
@@ -163,7 +163,7 @@ CRITIC_EVERY = int(os.environ.get("DFS_CRITIC_EVERY", 5))     # work sessions be
 
 # The log kinds whose head may carry `by=author` or `by=agent:<session>`: who composed the text
 # (see `voice`). `parse_log` takes the mark out of `args`, so `args[0]` and `args[1:2]` read as they did.
-MARKED_KINDS = ("answer", "correct", "accept", "wrote")
+MARKED_KINDS = ("answer", "correct", "accept", "wrote", "approve", "own")
 # The sections of the task file whose author is recorded, by a `wrote` entry beside the file's text.
 WRITTEN_SECTIONS = ("Goal", "Background")
 BY_RE = re.compile(r"by=(author|agent:[^\s·]+)")
@@ -510,23 +510,42 @@ def _voice_of(by, text):
     return dict(who="unknown", session="", quotes=[])
 
 
+def _passes(t, kind, target, text_hash=None):
+    """The `approve` or `own` entries that name `target`: a log entry's timestamp, or a section's name with
+    the hash of the text it was given on (so an edit after it no longer counts)."""
+    return [e for e in t["log"] if e["kind"] == kind and e["args"][:1] == [target]
+            and (text_hash is None or e["args"][1:2] == [text_hash])]
+
+
 def voice(t, entry):
     """The one place that weighs a log entry's words: {who: author | agent | unknown, session,
-    quotes: [{text, source}]}. An entry with no mark reads unknown, which weighs as an agent's.
-    It says who composed the text, not whose pass it is: an answer, a correction or an accept
-    counts as the author's pass whoever wrote it (`author_marks`)."""
-    return _voice_of(entry.get("by", ""), entry.get("body", ""))
+    quotes: [{text, source}], approved, owned}. An entry with no mark reads unknown, which weighs as
+    an agent's. It says who composed the text, not whose pass it is: an answer, a correction or an
+    accept counts as the author's pass whoever wrote it (`author_marks`). An `approve` entry sets
+    `approved` and changes nothing else: approval is often a skim. Only an `own` entry makes a text the
+    author's (`owned`), for an older or unmarked one the author confirms as their own words."""
+    v = _voice_of(entry.get("by", ""), entry.get("body", ""))
+    owned = bool(_passes(t, "own", entry["ts"]))
+    if owned:
+        v = dict(who="author", session="", quotes=[])
+    return dict(v, approved=bool(_passes(t, "approve", entry["ts"])), owned=owned)
 
 
 def voice_of_section(t, name):
     """The same for a section of the task file (`Goal`, `Background`), from its last `wrote`
     entry. The entry keeps a hash of the text it wrote: a section edited by hand since, or with no
-    entry, reads unknown. The quotes are read from the section's own text."""
+    entry, reads unknown. The quotes are read from the section's own text. An `own` or `approve`
+    entry for the section counts only while the text still has the hash it was given on."""
     text = (t["sections"].get(name) or "").strip()
+    if not text:
+        return dict(_voice_of("", ""), approved=False, owned=False)
+    h = section_hash(text)
     wrote = [e for e in t["log"] if e["kind"] == "wrote" and e["args"][:1] == [name]]
-    if not text or not wrote or wrote[-1]["args"][1:2] != [section_hash(text)]:
-        return _voice_of("", "")
-    return _voice_of(wrote[-1]["by"], text)
+    v = _voice_of(wrote[-1]["by"], text) if wrote and wrote[-1]["args"][1:2] == [h] else _voice_of("", "")
+    owned = bool(_passes(t, "own", name, h))
+    if owned:
+        v = dict(who="author", session="", quotes=[])
+    return dict(v, approved=bool(_passes(t, "approve", name, h)), owned=owned)
 
 
 def parse(text, task):
@@ -1118,6 +1137,24 @@ def write_log_entry(task, entry):
     dfs_paths.write_atomically(p, old.rstrip("\n") + "\n\n" + entry["text"].rstrip() + "\n")
 
 
+def _pass_target(task, kind, args):
+    """The args of an `approve` or `own` entry: one target, which is a log entry of the author's side
+    (answer, correct, accept) by its timestamp, or a section (`Goal`, `Background`), to which the hash of
+    its text now is added. Refused when the target is not there."""
+    if len(args) != 1:
+        raise ValueError("`%s` takes one target: the timestamp of an answer, correction or accept, "
+                         "or Goal or Background" % kind)
+    t = load(task)
+    if args[0] in WRITTEN_SECTIONS:
+        text = (t["sections"].get(args[0]) or "").strip()
+        if not text:
+            raise ValueError("%s has no %s to %s" % (task, args[0], kind))
+        return [args[0], section_hash(text)]
+    if not any(e["ts"] == args[0] and e["kind"] in ("answer", "correct", "accept") for e in t["log"]):
+        raise ValueError("%s has no answer, correction or accept at %r to %s" % (task, args[0], kind))
+    return args
+
+
 def append_log(task, kind, args=(), body="", at=None, by=None, quotes=None):
     """Append one entry, keyed by a timestamp later than every other in this file,
     and re-render: the Log section is found by name, wherever it is. `at` is the time the
@@ -1140,6 +1177,8 @@ def append_log(task, kind, args=(), body="", at=None, by=None, quotes=None):
         raise ValueError("`wrote` takes a section (%s), its text's hash, and `by`" % ", ".join(WRITTEN_SECTIONS))
     body = with_quotes(body, quotes) if quotes else body
     check_mark(by, body)
+    if kind in ("approve", "own"):
+        args = _pass_target(task, kind, list(args))
     if by:
         args = list(args)
         args.insert(1 if kind == "wrote" else len(args), "by=" + by)
