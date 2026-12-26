@@ -730,6 +730,65 @@ const FLOWS = {
     await ctx.close();
   },
 
+  // A screen claude's dialog with several questions or a multiple-choice one is answered by one form on the page (`questionCard`,
+  // `chatAnswer`) that posts the picks to /api/chat/answer: here at 360px, with a tap on each control, as a phone does.
+  async chat_question_form(b) {
+    const { ctx, page, errors } = await open(b, { viewport: { width: 360, height: 640 }, hasTouch: true });
+    const long = "Which database should the app use, and where should it keep its one file when it runs on the phone?";
+    const question = [
+      { text: long, header: "Database", multi: false, options: [{ label: "SQLite", description: "One file, no server." }, { label: "Postgres", description: "" }] },
+      { text: "Which extras?", header: "Extras", multi: true, options: [{ label: "Backups", description: "" }, { label: "Metrics", description: "Counters and a page." }] }];
+    const state = { messages: [{ role: "you", text: "set up storage" }, { role: "agent", text: "Two choices.", question }],
+                    busy: false, busy_for: 0, live: true, screen: true, elsewhere: false, note: "", agent: "claude" };
+    await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
+    const posted = [];
+    await page.route("**/api/chat/answer", r => {
+      posted.push(JSON.parse(r.request().postData()));
+      state.messages = [state.messages[0], { ...state.messages[1], answered: true }];
+      r.fulfill({ contentType: "application/json", body: JSON.stringify(state) });
+    });
+    await task(page, "W9");
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    await page.waitForSelector("#chat-log form.ask-form");
+    same(await page.$$eval("#chat-log .ask-pick", e => e.length), 0, "a form, not buttons that send words");
+    same(await page.$$eval("#chat-log fieldset.ask-q", e => e.length), 2, "one fieldset for each question");
+    same(await page.$$eval("#chat-log fieldset.ask-q:nth-of-type(1) input[type=radio]", e => e.length), 3, "a pick-one question: its two options and Something else, as radio buttons");
+    same(await page.$$eval("#chat-log fieldset.ask-q:nth-of-type(2) input[type=checkbox]", e => e.length), 3, "a multiple-choice question: its two options and Something else, as checkboxes");
+    assert(!(await page.textContent("#chat-log .ask-form")).includes("in the screen's terminal"), "the form does not send the reader to the terminal");
+    // What is drawn is inside the screen: no sideways scroll, and each choice and the button as tall as a finger needs.
+    const fit = await page.evaluate(() => {
+      const log = document.querySelector("#chat-log"), edge = log.getBoundingClientRect().right, out = [];
+      for (const el of document.querySelectorAll("#chat-log .ask-form label.ask-choice, #chat-log .ask-form input.ask-other, #chat-log .ask-form button[type=submit]")) {
+        const r = el.getBoundingClientRect();
+        if (r.right > edge + 1 || r.left < 0) out.push(`${el.className || el.tagName} sticks out: ${Math.round(r.left)}..${Math.round(r.right)} of ${Math.round(edge)}`);
+        if (r.height < 40) out.push(`${el.className || el.tagName} is ${Math.round(r.height)}px tall`);
+      }
+      return { out, wide: log.scrollWidth > log.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1 };
+    });
+    same(fit.out, [], "every choice and the button fit the screen and are tall enough");
+    assert(!fit.wide, "the form does not scroll sideways");
+    // An unanswered question sends nothing.
+    await page.click("#chat-log .ask-form button[type=submit]");
+    await page.waitForFunction(() => document.querySelector("#toast").classList.contains("err") && /every question/.test(document.querySelector("#toast").textContent));
+    same(posted.length, 0, "nothing is sent while a question has no answer");
+    // Something else ticked with no words sends nothing either.
+    await page.click("#chat-log fieldset.ask-q:nth-of-type(1) input[value='1']");
+    await page.click("#chat-log fieldset.ask-q:nth-of-type(2) input[value=other]");
+    await page.click("#chat-log .ask-form button[type=submit]");
+    await page.waitForFunction(() => /Type your own answer/.test(document.querySelector("#toast").textContent));
+    same(posted.length, 0, "an own answer with no words sends nothing");
+    // Picks and own words go as one answer for each question.
+    await page.click("#chat-log fieldset.ask-q:nth-of-type(2) input[value='0']");
+    await page.fill("#chat-log fieldset.ask-q:nth-of-type(2) input.ask-other", "  Kiwi,   a ripe\none ");
+    await page.click("#chat-log .ask-form button[type=submit]");
+    for (let i = 0; i < 100 && !posted.length; i++) await page.waitForTimeout(50);
+    same(posted.length, 1, "one post");
+    same(posted[0], { scope: "W9", answers: [{ pick: [1] }, { other: "Kiwi, a ripe one", pick: [0] }] }, "the picks and the words, one answer for each question");
+    await page.waitForFunction(() => !document.querySelector("#chat-log form.ask-form") && /sent to claude's question dialog/.test(document.querySelector("#chat-log").textContent));
+    same(errors.length, 0, errors.join("; "));
+    await ctx.close();
+  },
+
   // Each chat message has a Copy button that puts that message's own text on the clipboard: an agent's reply as the markdown
   // it wrote, not as drawn. Where the page has no `navigator.clipboard` (plain http on a LAN) a selected box and execCommand do it.
   async chat_copy(b) {

@@ -1694,14 +1694,14 @@ class Chat(unittest.TestCase):
         for _ in range(2):
             with self.assertRaises(ValueError) as cm:
                 chats.answer("W1", [{"pick": [0]}, {"pick": [0]}])
-            self.assertIn("not open on the screen", str(cm.exception))
+            self.assertIn("dialog is not on the screen", str(cm.exception))
         self.assertEqual(len(screen.pressed), 2, "both were tried: the first was not taken as pressed")
 
     def test_an_answer_that_has_no_dialog_to_go_to_presses_no_key(self):
         refused = (
             ("not a claude chat", lambda c: c.save_sid("W1", "x1", "codex"), {}, "claude chat answers"),
             ("not on the screen", None, dict(live=False), "not open on the screen"),
-            ("the screen refuses", None, dict(answer=False), "not open on the screen"),
+            ("the screen refuses", None, dict(answer=False), "dialog is not on the screen"),
             ("no question is waiting", None, dict(agent_asks=False), "not waiting for an answer"))
         for name, change, kw, why in refused:
             with self.subTest(name):
@@ -1714,7 +1714,7 @@ class Chat(unittest.TestCase):
                 if name != "the screen refuses":
                     self.assertEqual(screen.pressed, [])
         chats, screen = self.asked_chat()
-        for answers in (None, [], [{"pick": [0]}], [{"pick": [5]}, {"pick": [0]}], [{"pick": [0]}, {"other": "x"}], [{"pick": [0]}, {"pick": []}]):
+        for answers in (None, [], [{"pick": [0]}], [{"pick": [5]}, {"pick": [0]}], [{"pick": [0]}, {"other": " "}], [{"pick": [0]}, {"pick": []}]):
             with self.subTest(answers=answers), self.assertRaises(ValueError):
                 chats.answer("W1", answers)
         self.assertEqual(screen.pressed, [], "an answer that does not fit its question presses no key")

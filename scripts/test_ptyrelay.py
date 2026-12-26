@@ -909,21 +909,18 @@ class Answering(unittest.TestCase):
     def test_answer_writes_the_keys_in_order_and_is_refused_when_the_agent_is_gone(self):
         r = ptyrelay.Relay(agent="plain")       # not claude: the keys go in with no dialog drawn (`test_claude_keys_wait_for_the_dialog`)
         self.assertFalse(r.answer([b"x"]))
-        out = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None)) / "heard"
-        self.addCleanup(shutil.rmtree, out.parent, ignore_errors=True)
-        r.start(["bash", "-c", "stty raw -echo; head -c 6 > '%s'; sleep 1" % out])
-        self.addCleanup(r.close)
+        r, out = self.raw_child(6, r)           # W250.13: pressed only once the child is in raw mode, or its `\r` is read as `\n`
         with mock.patch.object(ptyrelay, "KEY_GAP", 0.01):
             self.assertTrue(r.answer([b"ab", b"\r", b"c", b" ", b"d"]))
         self.assertTrue(until(lambda: out.exists() and out.read_bytes() == b"ab\rc d", 5), out.exists() and out.read_bytes())
         r.close(wait=True)
         self.assertFalse(r.answer([b"x"]))
 
-    def raw_child(self, n):
-        """A relay whose child is in raw mode (a marker file says so) and writes the first `n` bytes it is typed to a file."""
+    def raw_child(self, n, r=None):
+        """A relay (`r`, or a new one) whose child is in raw mode (a marker file says so) and writes the first `n` bytes it is typed to a file."""
         d = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR") or None))
         self.addCleanup(shutil.rmtree, d, ignore_errors=True)
-        r = ptyrelay.Relay(agent="plain")
+        r = r or ptyrelay.Relay(agent="plain")
         r.start(["bash", "-c", "stty raw -echo; : > '%s/raw'; echo go; head -c %d > '%s/heard'; sleep 1" % (d, n, d)])
         self.addCleanup(r.close)
         self.assertTrue(until(lambda: (d / "raw").exists()))

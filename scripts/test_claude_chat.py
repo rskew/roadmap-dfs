@@ -242,6 +242,14 @@ class QuestionDialogKeys(FirstMessage):
         self.assertIn('Apple, Plum, \\"Kiwi, a ripe one\\"', got)
         self.assertNotIn("Pear", got)
 
+    def test_the_longest_words_the_page_sends_reach_claude_whole_in_both_dialogs(self):
+        """W250.13: 500 characters (the form's limit) with accents, written in one go after the key gap, are not cut."""
+        words = " ".join("wörd%03d" % i for i in range(72))[:500].rstrip()
+        got = self.keyed({"questions": [COLOUR, FRUIT]}, [{"other": words}, {"pick": [1], "other": words}])
+        said = json.loads(got)["content"][0]["content"]           # the JSON text escapes the accents
+        self.assertGreater(len(words), 490)
+        self.assertEqual(said.count(words), 2, said)
+
     def test_words_alone_answer_a_multiple_choice_question_among_two_questions(self):
         got = self.keyed({"questions": [FRUIT, SIZE]}, [{"other": "Kiwi, a ripe one"}, {"pick": [1]}])
         self.assertIn('=\\"\\"Kiwi, a ripe one\\"', got)
