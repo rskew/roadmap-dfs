@@ -180,6 +180,7 @@ pre.runlog .r-err { color: var(--attention); }
 .listopt { justify-content: flex-end; margin: 0 0 var(--s2); }
 .tblhead, .noarch { display: none; }
 .item.tbl .itag { display: inline; margin-right: var(--s2); }
+.item.tbl .goal .tag { margin-right: var(--s2); }   /* the depth tag sits in front of the goal text */
 .item.tbl .cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); grid-column: 2; margin-top: 6px; font-size: var(--fs-control); }
 .item.tbl .cell { display: contents; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* read by a screen reader, not drawn: the table's column names */
@@ -1422,9 +1423,11 @@ function drawTasks(push) {
     const draft = it.draft && it.status === "open" && !it.blocked_by;
     const cls = `item${blocks ? " tint blocks" : assumes ? " tint assumes" : ""}${finished(it) ? " done" : ""}${draft ? " draft" : ""}`;
     const wait = S.reorder && S.pending.has(it.id) ? `<span class="tag pending-tag" role="status">saving\u2026</span>` : "";
+    // The indent stops at three levels so a phone keeps its width; a task nested deeper says its level in a tag.
+    const deep = it.depth > 3 ? `<span class="tag depth" title="Nested ${it.depth} levels under its root task">depth ${it.depth}</span>` : "";
     const inner = `<span class="iid">${iidHtml(it.id)}</span>
       <span class="body">${tagHtml(it.id)}<span class="goal">${esc(it.goal)}</span>
-        <span class="meta"><span class="st ${esc(stWord(it))}">${esc(stWord(it))}</span>
+        <span class="meta"><span class="st ${esc(stWord(it))}">${esc(stWord(it))}</span>${deep}
           ${workTags(it)}${draft ? `<span class="tag draft">draft</span>` : ""}${it.pr ? `<a class="tag" href="${esc(it.pr)}" target="_blank" rel="noopener">pull request</a>` : it.pr_ready ? `<span class="tag attention">ready to open a pull request</span>` : ""}
           ${it.rev ? `<span class="tag assumption">${esc(it.rev)}</span>` : ""}
           ${it.ahead ? `<span class="tag">${it.ahead} not on ${esc(it.base)}</span>` : ""}
@@ -1445,7 +1448,7 @@ function drawTasks(push) {
             `${it.pr ? `<a class="tag" href="${esc(it.pr)}" target="_blank" rel="noopener">pull request</a>` : it.pr_ready ? `<span class="tag attention">ready to open a pull request</span>` : ""}`
             + `${it.ahead ? `<span class="tag">${it.ahead} not on ${esc(it.base)}</span>` : ""}${it.uncommitted ? `<span class="tag">${it.ahead ? "+ " : ""}uncommitted ${it.uncommitted === "log" ? "log entries" : "edits"}, not on ${esc(it.base)}</span>` : ""}`)
         + cell("Run", "", workTags(it));
-      const row = `<span class="iid">${iidHtml(it.id)}</span><span class="goal" title="${esc(it.goal)}">${tagHtml(it.id)}${esc(it.goal)}</span><span class="cells">${cells}</span>`
+      const row = `<span class="iid">${iidHtml(it.id)}</span><span class="goal" title="${esc(it.goal)}">${tagHtml(it.id)}${deep}${esc(it.goal)}</span><span class="cells">${cells}</span>`
         + (it.status !== "open" && it.status !== "done" && it.why ? `<span class="why">${esc(it.why)}</span>` : "");
       const lead = it.archivable
         ? `<button class="archive" data-act="archive" data-id="${esc(it.id)}" aria-label="Archive ${esc(it.id)}" title="Archive ${esc(it.id)}"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="3" width="14" height="3.5"/><path d="M3 6.5v8h12v-8M7 10h4"/></svg></button>`

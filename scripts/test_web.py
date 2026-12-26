@@ -1366,6 +1366,29 @@ class Web(unittest.TestCase):
         self.assertNotIn("Remove the break above", a1, "A1 only ends A's branch")
         self.assertEqual(html.count("Remove the break above"), 1)
 
+    def test_a_task_nested_deeper_than_three_levels_says_its_depth(self):
+        """drawTasks() in index.html, run under node (skipped when there is none): the indent stops at
+        three levels, so a deeper task carries a `depth N` tag in the card, table and reorder views."""
+        node = shutil.which("node") or os.environ.get("DFS_NODE")
+        if not node:
+            self.skipTest("no node on PATH (or DFS_NODE) to run the page's drawTasks()")
+        src = (HERE / "web" / "index.html").read_text()
+        body = src[src.index("function drawTasks("):src.index("// One tap, one move")]
+        for mode in ("card", "table", "reorder"):
+            js = ("const esc = s => String(s), chatOn = () => false, workHtml = () => '', workTags = () => '', iidHtml = s => s, tagHtml = () => '', typingInBox = () => false, findEnter = () => null, findLeave = () => {}, document = {activeElement: null}, pinSizes = null, showArchived = () => false, wide = () => false, tableWide = () => true, finished = () => false, stWord = () => 'open', scrollY = 0, listStyle = () => '%s';" % ("table" if mode == "table" else "card")
+                  + "const view = {}; const $ = s => s === '#view' ? view : null;"
+                  "const row = (id, depth) => ({id, goal: 'g', depth, status: 'open', segment: 0, stop: false, raises: 0,"
+                  " assumptions: [], rev: '', waiting_on: '', blocked_by: '', why: '', needs_you: false});"
+                  "const S = {reorder: %s, moved: null, pending: new Set(), state: {needs_you: 0, items: ["
+                  "row('D0', 0), row('D3', 3), row('D4', 4), row('D7', 7)]}};" % ("true" if mode == "reorder" else "false")
+                  + body + "drawTasks(); console.log(JSON.stringify(view.innerHTML))")
+            html = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)
+            self.assertEqual(html.count('class="tag depth"'), 2, mode)
+            self.assertIn(">depth 4<", html, mode)
+            self.assertIn(">depth 7<", html, mode)
+            self.assertNotIn(">depth 3<", html, mode)
+            self.assertNotIn(">depth 0<", html, mode)
+
     def test_a_stop_break_is_drawn_apart_from_a_plain_one_and_offers_to_be_plain(self):
         """drawTasks() in index.html, run under node (skipped when there is none)."""
         node = shutil.which("node") or os.environ.get("DFS_NODE")
