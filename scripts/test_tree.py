@@ -2453,6 +2453,30 @@ class ApprovalAndOwn(InARepo):
         dfs_tree.edit_task("W1", "sample", "Older goal, changed.")
         self.assertEqual(dfs_tree.voice_of_section(self.t(), "Goal")["who"], "unknown")
 
+    def test_an_own_or_approve_marked_by_an_agent_or_unmarked_is_refused_and_one_in_a_log_is_ignored(self):
+        a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "Use A.", by="agent:chat-1")
+        log = self.root / ".dfs" / "items" / "W1.log.md"
+        before = log.read_text()
+        for kind in ("own", "approve"):
+            for by in ("agent:chat-2", "agent:chat-1", None, ""):
+                with self.assertRaises(ValueError, msg=(kind, by)):
+                    dfs_tree.append_log("W1", kind, [a], by=by)
+            with self.assertRaises(ValueError):
+                dfs_tree.append_log("W1", kind, ["Goal"], by="agent:chat-2")
+        self.assertEqual(log.read_text(), before)
+        # a hand-written or older entry in the log that has no `by=author` counts for nothing
+        for kind, mark in (("own", ""), ("own", " · by=agent:chat-2"), ("approve", ""), ("approve", " · by=agent:chat-2")):
+            with log.open("a") as f:
+                f.write("\n- 2099-01-0%dT00:00:00Z · %s · %s%s\n" % (1 + len(mark) % 7, kind, a, mark))
+        v = dfs_tree.voice(self.t(), self.entry(a))
+        self.assertEqual((v["who"], v["session"], v["owned"], v["approved"]), ("agent", "chat-1", False, False))
+        u = dfs_tree.append_log("W1", "answer", [self.raise_ts], "old words")         # unknown
+        with log.open("a") as f:
+            f.write("\n- 2099-02-01T00:00:00Z · own · %s\n" % u)
+        self.assertEqual(dfs_tree.voice(self.t(), self.entry(u))["who"], "unknown")
+        dfs_tree.append_log("W1", "own", [u], by="author")                           # the author's own does
+        self.assertEqual(dfs_tree.voice(self.t(), self.entry(u))["who"], "author")
+
     def test_an_agent_answer_correct_and_accept_count_as_the_authors_pass_as_before(self):
         a = dfs_tree.append_log("W1", "answer", [self.raise_ts], "go", by="agent:chat-1")
         t = self.t()

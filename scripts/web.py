@@ -1289,6 +1289,10 @@ def act(name, body):
         elif name in ("approve", "own"):
             # The author approves an agent's text (it stays the agent's) or confirms an older one as
             # their own words: `target` is the timestamp of an answer, correction or accept, or Goal or Background.
+            # Only `by: "author"` counts (the page's buttons send it); an agent's or no mark is a 400.
+            if by != "author":
+                raise Refused("`%s` is the author's: send `by: \"author\"`. An agent cannot approve a text "
+                              "or confirm it as the author's own words" % name)
             try:
                 dfs_tree.append_log(task, name, [need(body, "target", "the text")], by=by)
             except ValueError as e:

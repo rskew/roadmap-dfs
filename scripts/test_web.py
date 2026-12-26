@@ -2433,7 +2433,20 @@ document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
         self.assertEqual((dfs_tree.voice(t, c)["who"], dfs_tree.voice(t, c)["approved"]), ("agent", True))
         self.assertEqual(self.call("POST", "/api/own", dict(task="W1", target=c["ts"], by="author"))[0], 200)
         self.assertEqual(dfs_tree.voice(dfs_tree.load("W1"), c)["who"], "author")
-        self.assertEqual(self.call("POST", "/api/own", dict(task="W1", target="nope"))[0], 409)
+        self.assertEqual(self.call("POST", "/api/own", dict(task="W1", target="nope", by="author"))[0], 409)
+
+    def test_an_own_or_approve_with_an_agent_mark_or_none_is_a_400_and_writes_nothing(self):
+        self.call("POST", "/api/correct", dict(task="W1", node="W1.1", body="Do B.", by="agent", session="app-2"))
+        c = [e for e in dfs_tree.load("W1")["log"] if e["kind"] == "correct"][0]
+        before = (self.root / ".dfs" / "items" / "W1.log.md").read_text()
+        for act in ("own", "approve"):
+            for extra in ({}, dict(by="agent", session="app-9")):
+                code, out, _ = self.call("POST", "/api/" + act, dict(task="W1", target=c["ts"], **extra))
+                self.assertEqual(code, 400, (act, extra, out))
+                self.assertIn("is the author's", out["error"])
+        self.assertEqual((self.root / ".dfs" / "items" / "W1.log.md").read_text(), before)
+        v = dfs_tree.voice(dfs_tree.load("W1"), c)
+        self.assertEqual((v["who"], v["owned"], v["approved"]), ("agent", False, False))
 
     def test_the_task_the_page_reads_marks_whose_words_each_text_is(self):
         """The Goal, an answer and a correction are read with who composed them: the author's, an agent's

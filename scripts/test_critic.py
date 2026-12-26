@@ -87,7 +87,7 @@ class Marks(unittest.TestCase):
         self.raise_and("answer", "author", "Yes, do it.")                  # the author's answer
         self.raise_and("answer", "agent:chat-7", "They want it done.")      # an agent's answer
         ap = self.raise_and("answer", "agent:chat-8", "Probably so.")       # an approved agent answer
-        dfs_tree.append_log("W1", "approve", [ap])
+        dfs_tree.append_log("W1", "approve", [ap], by="author")
         self.raise_and("answer", None, "Old words.")                        # an unmarked answer
         for brief in (dfs_state.brief, dfs_state.critic_brief, dfs_state.review_brief):
             b = self.block(brief("W1"))
@@ -102,7 +102,7 @@ class Marks(unittest.TestCase):
 
     def test_an_owned_text_reads_as_the_authors_and_says_it_was_confirmed(self):
         a = self.raise_and("answer", None, "Old words.")
-        dfs_tree.append_log("W1", "own", [a])
+        dfs_tree.append_log("W1", "own", [a], by="author")
         self.assertIn("· answer: author's words (confirmed by the author as their own)",
                       self.block(dfs_state.brief("W1")))
 

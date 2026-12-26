@@ -1526,8 +1526,8 @@ class TheScreenShowsWhoseWordsATextIs(unittest.TestCase):
         self.assertIn("your own words", asked[1])
 
     def test_y_with_nothing_an_agent_wrote_or_unknown_says_there_is_nothing_to_do(self):
-        text = self.TEXT % dict(h="x") + "\n- 2026-10-01T00:00:09Z · own · 2026-10-01T00:00:04Z\n" \
-            "- 2026-10-01T00:00:10Z · own · 2026-10-01T00:00:02Z\n"
+        text = self.TEXT % dict(h="x") + "\n- 2026-10-01T00:00:09Z · own · 2026-10-01T00:00:04Z · by=author\n" \
+            "- 2026-10-01T00:00:10Z · own · 2026-10-01T00:00:02Z · by=author\n"
         self.t = TUI.dfs_tree.parse(text, "W1")
         ui = self.screen()
         ui.prompt = lambda *a, **k: self.fail("nothing to ask about")

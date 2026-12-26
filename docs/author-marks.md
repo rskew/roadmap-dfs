@@ -53,14 +53,20 @@ mark, and the text reads unknown.
 ## Approving and owning
 
 ```
-python3 <scripts>/tree.py log W13 approve <ts|Goal|Background>   # the author skimmed an agent's text
-python3 <scripts>/tree.py log W13 own <ts|Goal|Background>       # the author confirms it is their own
+python3 <scripts>/tree.py log W13 approve <ts|Goal|Background> --by author   # the author skimmed an agent's text
+python3 <scripts>/tree.py log W13 own <ts|Goal|Background> --by author       # the author confirms it is their own
 ```
 
 The target is the timestamp of an answer, correction or accept, or `Goal` or `Background`
 (the hash of its text then is recorded). `approve` leaves the text the agent's. `own` makes it
 the author's, so write it only when the author said so; an edit to a section after either entry
 voids it. The screens' buttons write the same entries.
+
+Only an entry marked `by=author` counts. `approve` and `own` marked `agent:<session>`, or with no
+mark, are refused when written (the web API answers 400), and one found in a log anyway is ignored,
+so an agent cannot make its own or an unknown text the author's. The limit: a session can still
+type `--by author`, so the mark is a claim, not a proof. An app acting for the author that has
+the author's word sends `by: "author"`; one that does not has no way to confirm a text.
 
 ## What a session does with the marks
 

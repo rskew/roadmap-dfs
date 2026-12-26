@@ -100,9 +100,10 @@ Usage:
     tree.py log <task> <kind> [args...] [--by author|agent:<session>] < body
                                                  append one log entry; --by says who composed an answer,
                                                      correct, accept or wrote text (quotes: `> ` lines, then `-- <source>`)
-    tree.py log <task> approve|own <ts|Goal|Background>
+    tree.py log <task> approve|own <ts|Goal|Background> --by author
                                                  the author approved an agent's text (it stays the agent's),
-                                                     or confirmed a text as their own words (docs/author-marks.md)
+                                                     or confirmed a text as their own words (docs/author-marks.md).
+                                                     Only `--by author` counts; an agent's or no mark is refused
     tree.py show <task>                          the tree, one line per node
     tree.py show <task> <id>... [--raw]          nodes whole, shelved fields put back; a moved task: the
                                                      folded section, children, what it replaced or was
@@ -560,8 +561,11 @@ def _voice_of(by, text):
 
 def _passes(t, kind, target, text_hash=None):
     """The `approve` or `own` entries that name `target`: a log entry's timestamp, or a section's name with
-    the hash of the text it was given on (so an edit after it no longer counts)."""
+    the hash of the text it was given on (so an edit after it no longer counts). Only an entry marked
+    `by=author` counts: one marked `agent:<session>`, or with no mark, is ignored, so an agent cannot
+    make a text the author's by writing `own` (a session can still type `--by author`: the mark is a claim)."""
     return [e for e in t["log"] if e["kind"] == kind and e["args"][:1] == [target]
+            and e.get("by") == "author"
             and (text_hash is None or e["args"][1:2] == [text_hash])]
 
 
@@ -1255,6 +1259,10 @@ def append_log(task, kind, args=(), body="", at=None, by=None, quotes=None):
     body = with_quotes(body, quotes) if quotes else body
     check_mark(by, body)
     if kind in ("approve", "own"):
+        if by != "author":
+            raise ValueError("`%s` is the author's: write it with `by=author` (`--by author`), not %s. An agent "
+                             "cannot approve a text or confirm it as the author's own words"
+                             % (kind, "`by=" + by + "`" if by else "with no mark"))
         args = _pass_target(task, kind, list(args))
     if by:
         args = list(args)
