@@ -12,26 +12,34 @@
   and widen them under @media (min-width: ...); the checker also renders it at 360px.
 -->
 <style>
-  body { margin: 0; padding: 16px; background: #fbfaf7; color: #1a1a1a;
+  /* Colours are properties, light by default and dark when the viewer is dark (it passes its theme to the frame, so
+     this follows its switch and not only the system's). Write a colour as var(--...), never as a literal, so a new
+     rule is right in both modes; a colour of your own gets a light value and a dark one in these two blocks. */
+  :root { --paper: #fbfaf7; --panel: #fff; --ink: #1a1a1a; --muted: #444; --soft: #555; --line: #333;
+          color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #171a1d; --panel: #1e2226; --ink: #e9e7e1; --muted: #c8ccd2; --soft: #bcc0c7; --line: #bcc0c7; }
+  }
+  body { margin: 0; padding: 16px; background: var(--paper); color: var(--ink);
          font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; }
   /* A long name or path wraps, not off a phone's edge. Prose only: on a table cell or grid column `anywhere`
      would shrink the column to one letter and split ordinary words (113 on the 175 pages made before). */
   p, li, h1, h2, h3, .box, .legend, .lede { overflow-wrap: break-word; }
   h1 { font-size: 20px; margin: 0 0 4px; }
-  .lede { margin: 0 0 20px; max-width: 62ch; color: #444; }
+  .lede { margin: 0 0 20px; max-width: 62ch; color: var(--muted); }
   /* The diagram is a flow: boxes stacked top to bottom with a labelled arrow between
      each, which reads on a phone. From 720px up the same markup runs left to right.
      Boxes size to their text, so none is clipped; add a column only if every box
      still fits at the width where it starts. */
   .dg { display: flex; flex-direction: column; align-items: stretch; margin: 0 0 20px; }
-  .box { box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #333;
-         border-radius: 6px; background: #fff; }
+  .box { box-sizing: border-box; padding: 10px 12px; border: 1.5px solid var(--line);
+         border-radius: 6px; background: var(--panel); }
   .box b { display: block; font-size: 16px; }
-  .box span { display: block; color: #555; font-size: 14px; margin-top: 2px; }
+  .box span { display: block; color: var(--soft); font-size: 14px; margin-top: 2px; }
   .link { display: flex; flex-direction: column; align-items: center; padding: 2px 0;
-          font-size: 14px; color: #333; }
+          font-size: 14px; color: var(--ink); }
   .link::after { content: "\2193"; font-size: 22px; line-height: 1; }
-  .legend { max-width: 62ch; color: #444; font-size: 14px; }
+  .legend { max-width: 62ch; color: var(--muted); font-size: 14px; }
   @media (min-width: 720px) {
     body { padding: 28px 32px; }
     .dg { flex-direction: row; align-items: center; }
