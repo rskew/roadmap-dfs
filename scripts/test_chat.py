@@ -2343,6 +2343,27 @@ class Chat(unittest.TestCase):
         self.settle("project_2")
         self.assertFalse(self.chats.state("project_2")["ended"])
 
+    def test_a_failed_move_of_the_ended_project_chat_puts_everything_back(self):
+        self.chats.send("project", "hello")
+        self.settle("project")
+        old = self.chats.sid("project")
+        self.chats.end("project")
+        real = os.replace
+
+        def fail_on_the_record(src, dst):
+            if Path(dst).name == "project_2.json":
+                raise OSError("disk full")
+            return real(src, dst)
+        with mock.patch.object(dfs_chat.os, "replace", fail_on_the_record):
+            with self.assertRaises(OSError):
+                self.chats.renew_ended("project")
+        self.assertEqual(self.chats.sid("project"), old, "the record is where it was")
+        self.assertTrue(self.chats.state("project")["ended"])
+        self.assertTrue(self.chats.path("project").exists() and not self.chats.path("project_2").exists())
+        self.assertTrue(self.chats.path("project").with_suffix(".log").exists() and not self.chats.path("project_2").with_suffix(".log").exists(), "the log is back too")
+        self.chats.open("project", fresh=True)      # and the next press works
+        self.assertEqual(self.chats.sid("project_2"), old)
+
     def test_chat_about_the_project_keeps_a_chat_that_was_not_ended_and_a_tasks_chat_after_an_end(self):
         self.chats.send("project", "hello")
         self.settle("project")

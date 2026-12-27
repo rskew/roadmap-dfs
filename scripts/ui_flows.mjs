@@ -617,6 +617,31 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // An ended project chat that made way for a new one is kept as project_<n>: the list files it under Archived, labelled "chat <n>", and its sheet says so.
+  async chat_project_archived(b) {
+    const { page, errors } = await open(b, { viewport: { width: 360, height: 640 }, hasTouch: true });
+    const state = { messages: [{ role: "you", text: "hello" }, { role: "agent", text: "I read it." }], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "claude", ended: true };
+    const now = Date.now() / 1000;
+    const chat = (scope, ended) => ({ scope, role: "agent", last: "I read it.", updated: now, live: false, busy: false, agent: "claude", ended });
+    await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
+    await page.route("**/api/chats", r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ chats: [chat("project", false), chat("project_2", true), chat("project_3", true)] }) }));
+    await task(page, "W9");
+    await page.evaluate(() => { location.hash = "#/chats"; });
+    await page.waitForSelector(".chatrow");
+    same(await page.$$eval(".chatrow", rs => rs.map(r => r.dataset.scope)), ["project", "project_2", "project_3"], "the new project chat and the two kept ones are listed");
+    same(await page.$$eval(".endedchats .chatrow", rs => rs.map(r => r.dataset.scope)), ["project_2", "project_3"], "the kept project chats are under Archived");
+    same(await page.$$eval(".endedchats .chatrow .tag", rs => rs.map(r => r.textContent).filter(x => x.startsWith("chat "))), ["chat 2", "chat 3"], "each is labelled with its number");
+    same(await page.$$eval(".chatrow .iid", rs => rs.map(r => r.textContent)), ["All", "All", "All"], "all three are about the project, not a task");
+    same(await page.$$eval(".crow .chatitem", rs => rs.length), 0, "none links to a task");
+    await page.$eval(".endedchats", e => { e.open = true; });
+    await page.click(".chatrow[data-scope=project_2]"); await page.waitForSelector("#chat[open]");
+    assert((await page.$eval("#chat-title", e => e.textContent)).endsWith("chat 2"), "the sheet of a kept project chat says which one it is");
+    await page.click("[data-act=chatclose]");
+    await page.click(".chatrow[data-scope=project]"); await page.waitForSelector("#chat[open]");
+    assert(!(await page.$eval("#chat-title", e => e.textContent)).includes("chat "), "the project chat itself has no number");
+    same(errors, [], "no page errors");
+  },
+
   // An agent's reply is markdown: a pipe table is drawn as a table (aligned, scrolling on a phone), with headings, quotes,
   // rules and italics; what the reply holds can never become an element.
   async chat_markdown(b) {

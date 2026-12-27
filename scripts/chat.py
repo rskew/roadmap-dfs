@@ -1686,12 +1686,21 @@ class Chats:
                 chatlog.log(scope, "the project chat was ended: a new one starts")
                 self.clear(scope)
                 return True
+            # No `chat_close` here, unlike `clear`: `state()["ended"]` was true above, so no turn is live to close.
             kept = self.new_project_scope()
             chatlog.log(scope, "the project chat was ended: a new one starts, and this one is kept as %s" % kept)
             dfs_inbox.remove_kiro_agent(str(dfs_paths.work_root()), dfs_inbox.kiro_agent_for(self.box(scope)))   # kiro's agent is over the box that moves
-            for was, now in ((self.dir(scope), self.dir(kept)), (chatlog.path(scope), chatlog.path(kept)), (self.path(scope), self.path(kept))):
-                if was.exists():
-                    os.replace(was, now)        # the record last: it is what makes the new key a chat
+            moved = []
+            try:
+                for was, now in ((self.dir(scope), self.dir(kept)), (chatlog.path(scope), chatlog.path(kept)), (self.path(scope), self.path(kept))):
+                    if was.exists():
+                        os.replace(was, now)        # the record last: it is what makes the new key a chat
+                        moved.append((was, now))
+            except OSError:
+                for was, now in reversed(moved):    # all or nothing: a half-moved chat would have its directory under one key and its record under another
+                    os.replace(now, was)
+                chatlog.log(scope, "the move to %s failed and was put back" % kept)
+                raise
             for table in (self.pending, self.kept, self.notes, self.stops, self.row_kept):
                 table.pop(scope, None)
         self.on_change()
