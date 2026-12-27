@@ -1384,7 +1384,7 @@ function drawChats() {
   // the middle of typing, so while the box is on the page only the rows are drawn again.
   if (S.chats.length && $("#chats-find") && $("#chatrows")) { $("#chatrows").innerHTML = list(); return; }
   $("#view").className = "col";
-  $("#view").innerHTML = `<div class="actions top-actions"><button class="btn" data-act="chat" data-scope="project" data-fresh="1">Chat about the project</button></div>`
+  $("#view").innerHTML = `<div class="actions top-actions"><button class="btn" data-act="chat" data-scope="project" data-fresh="1">Chat about the project</button><button class="btn" data-act="chatnew" data-task="project" aria-label="Start another chat about the project">Another project chat</button></div>`
     + `<p class="hint" style="margin-top:0">Start one from a task, or from the project. Each keeps going while you look at something else, and the terminal's <code>c</code> picks the same one up. Title a chat from its header to find it by its goal.</p>`
     + (S.chats.length ? `<textarea class="line field" id="chats-find" rows="1" autocomplete="off" enterkeyhint="search" spellcheck="false" aria-label="Find a chat" placeholder="Find a chat by title, item, goal or message">${esc(S.chatFind || "")}</textarea>` : "")
     + `<div id="chatrows">${list()}</div>`;
@@ -2368,14 +2368,15 @@ async function chatBegin(scope, fresh) {
   try { const st = await api("api/chat/open", fresh ? { scope, fresh: true } : { scope }); if (CHAT.scope === scope && $("#chat").open) chatDraw(st); } catch (e) { /* the log shows what there is */ }
   chatLoad();
 }
-/* "Chat +" on a node: with a chat of that node in progress, ask whether it stays in progress or is archived; with none, start the chat at once. */
+/* "Chat +" on a node, and "Another project chat" on the list (`task` is `project`): with a chat of that node in progress, ask whether it stays in progress or is archived; with none, start the chat at once. */
 async function chatNew(task) {
   const start = async archive_old => { const st = await api("api/chat/new", { task, archive_old }); chatOpen(st.scope); };
   try {
     const open = ((await api("api/chats")).chats || []).filter(c => chatTask(c.scope) === task && !c.ended && c.role);
     if (!open.length) return await start(false);
-    form(`<h3>Another chat about ${esc(task)}</h3>
-      <p class="muted" style="margin:0">${esc(task)} already has ${open.length === 1 ? "a chat" : open.length + " chats"} in progress. What should happen to ${open.length === 1 ? "it" : "them"}?</p>
+    const what = task === "project" ? "the project" : task;
+    form(`<h3>Another chat about ${esc(what)}</h3>
+      <p class="muted" style="margin:0">${esc(what[0].toUpperCase() + what.slice(1))} already has ${open.length === 1 ? "a chat" : open.length + " chats"} in progress. What should happen to ${open.length === 1 ? "it" : "them"}?</p>
       <label class="radio"><input type="radio" name="old" value="keep" checked> Keep ${open.length === 1 ? "it" : "them"} in progress</label>
       <label class="radio"><input type="radio" name="old" value="archive"> Archive ${open.length === 1 ? "it" : "them"} (the conversation is kept)</label>
       ${buttons("Start chat")}`,

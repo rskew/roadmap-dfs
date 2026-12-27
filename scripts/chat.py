@@ -22,6 +22,9 @@ Each scope keeps a log, `<run root>/chat/<scope>.log` (chatlog.py): what the pag
 it, each headless turn and why one failed, and, for a background chat, its start, its exit with the agent's
 last screen, who closed it and a note when it went quiet after a message (DFS_CHAT_STALL).
 
+A task can have more than one chat, and so can the project: `Chats.add` takes the next free `<task>_<n>`, or `project_<n>`
+for the project (the page's "Another project chat", `O` in the chats pane). Each is its own conversation, in progress together.
+
 A chat can be archived (`Chats.end`; the saved mark is `ended`): its agent is stopped and it is marked, so the Chats list keeps what is in
 progress apart from what is over. The conversation stays, and a message sent to it later makes it in progress again.
 Except that pressing "chat about the project" (the page's button, the screen's `C`) after the project chat was
@@ -1037,23 +1040,24 @@ class Chats:
 
     def new_scope(self, task):
         """The key for another chat on `task`: the first `<task>_<n>` (n from 2) with no record, steering
-        directory or log of its own. The task's first chat is the task's own key and is not offered here."""
+        directory or log of its own. The task's first chat is the task's own key and is not offered here. The project
+        is a scope like a task: its further chats are `project_<n>`, the keys `renew_ended` keeps an ended one under."""
         self.check(task)
-        if task == "project" or task_of(task) != task:
-            raise ValueError("another chat is started on a task, not on the project or on a chat")
+        if task_of(task) != task:
+            raise ValueError("another chat is started on a task or the project, not on a chat")
         n = 2
         while any(x.exists() for x in (self.path("%s_%d" % (task, n)), self.dir("%s_%d" % (task, n)), chatlog.path("%s_%d" % (task, n)))):
             n += 1
         return "%s_%d" % (task, n)
 
     def add(self, task, archive_old=False):
-        """Start another chat on `task`: take the next free key (`new_scope`) and keep it with an empty record, so a
+        """Start another chat on `task` (or on `project`): take the next free key (`new_scope`) and keep it with an empty record, so a
         second call does not hand the same key out again. It shows in the Chats list once it has a title or a message.
         With `archive_old`, the task's chats that are in progress are archived first (`end`), and none is started if one
         cannot be (it is still answering): the user chose to archive the old ones, not to leave them running."""
         if archive_old:
             for c in self.list():
-                if c["scope"] != "project" and task_of(c["scope"]) == task and not c["ended"] and self.sid(c["scope"]):
+                if task_of(c["scope"]) == task and not c["ended"] and self.sid(c["scope"]):
                     self.end(c["scope"])
         with self.lock:
             scope = self.new_scope(task)

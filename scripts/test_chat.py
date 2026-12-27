@@ -691,7 +691,7 @@ class Chat(unittest.TestCase):
         self.assertEqual(self.chats.sid("W1"), "", "each chat keeps its own conversation")
         self.assertEqual(self.chats.clear("W1_2")["title"], "", "New chat on one leaves the other")
         self.assertEqual(self.chats.title("W1"), "first")
-        for bad in ("project", "project_2", "W1_2", "W9"):
+        for bad in ("project_2", "W1_2", "W9"):
             with self.assertRaises(ValueError, msg=bad):
                 self.chats.new_scope(bad)
 
@@ -2303,6 +2303,36 @@ class Chat(unittest.TestCase):
         self.assertIn("page: chat unarchived", self.record("W1"))
         with self.assertRaises(ValueError):                      # and it cannot be done twice
             self.chats.unarchive("W1")
+
+    def test_the_project_can_have_more_than_one_chat_in_progress(self):
+        self.chats.send("project", "hello")
+        self.settle("project")
+        first = self.chats.sid("project")
+        two = self.chats.add("project")["scope"]
+        self.assertEqual(two, "project_2")
+        self.chats.send(two, "and another")
+        self.settle(two)
+        three = self.chats.add("project")["scope"]
+        self.assertEqual(three, "project_3", "a chat with a record is not handed out twice")
+        self.assertEqual(self.chats.sid("project"), first, "the first chat keeps its conversation")
+        self.assertNotEqual(self.chats.sid(two), first)
+        rows = {c["scope"]: c["ended"] for c in self.chats.list()}
+        self.assertEqual(rows, {"project": False, "project_2": False}, "both are in progress together (the empty third is not listed)")
+        self.assertEqual(dfs_chat.task_of(two), "project")
+
+    def test_another_project_chat_can_archive_the_ones_in_progress(self):
+        self.chats.send("project", "hello")
+        self.settle("project")
+        two = self.chats.add("project", archive_old=True)["scope"]
+        self.assertEqual(two, "project_2")
+        self.assertTrue([c for c in self.chats.list() if c["scope"] == "project"][0]["ended"])
+
+    def test_an_ended_project_chat_kept_as_project_2_is_not_taken_by_another_project_chat(self):
+        self.chats.send("project", "hello")
+        self.settle("project")
+        self.chats.end("project")
+        self.chats.open("project", fresh=True)      # the ended one moves to project_2
+        self.assertEqual(self.chats.add("project")["scope"], "project_3")
 
     def test_chat_about_the_project_after_an_end_starts_a_new_chat(self):
         self.chats.send("project", "hello")
