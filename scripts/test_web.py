@@ -492,7 +492,8 @@ class Web(unittest.TestCase):
             status, st, _ = self.call("POST", "/api/chat/new", dict(task="W1"))
             self.assertEqual((status, st["scope"]), (200, "W1_2"))
             self.assertEqual(self.call("POST", "/api/chat/new", dict(task="W1"))[1]["scope"], "W1_3", "the first is kept, not handed out twice")
-            for bad in ("W9", "project", "W1_2"):
+            self.assertEqual(self.call("POST", "/api/chat/new", dict(task="project"))[1]["scope"], "project_2", "the project has further chats too")
+            for bad in ("W9", "project_2", "W1_2"):
                 self.assertEqual(self.call("POST", "/api/chat/new", dict(task=bad))[0], 409, bad)
             self.assertEqual(self.call("POST", "/api/chat/new", {})[0], 400)
             self.call("POST", "/api/chat/title", dict(scope="W1_2", title="the second"))

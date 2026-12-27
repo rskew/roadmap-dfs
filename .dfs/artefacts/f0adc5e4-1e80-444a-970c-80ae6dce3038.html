@@ -1,0 +1,275 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Another chat about the project</title>
+<!--
+  An answer page: the page a raise names on its "Answer with:" line, or a node's
+  Hypothesis names. Copy this file to .dfs/artefacts/<uuid>.html. Everything above the
+  answer form is yours and has no layout to fill in: draw the issue the way it is best
+  seen, which is usually how the relevant part of the system works now and what each
+  option changes in it (docs/artefacts.md, "What an answer page shows"). Show, then
+  caption: a drawing the reader switches between options beats paragraphs.
+  The answer form at the end is the one shared part. Keep it as it is and edit only its
+  options (replace the two placeholder ones: a page that keeps them is refused); it is
+  what posts the author's answer or ruling.
+  Its buttons (dfs-send, dfs-correct) are the ones the commit and the log look for:
+  a page whose only buttons pick an option is refused. The drawing rules (.dg, .box, .link) are in
+  _TEMPLATE.html: copy them if the page draws boxes and arrows.
+  SELF-CONTAINED: no CDN, no fonts, no fetch but the form's own to /artefact-state (the
+  web page serves the page sandboxed, scripts allowed, the network off; the form asks that
+  page to make the request, so a reverse proxy's login is carried).
+  MOBILE FIRST: the author reads on a phone. Write the rules for a 360px screen, widen
+  them under @media (min-width: ...), and check the page with
+      <scripts>/artefact_check.sh .dfs/artefacts/<uuid>.html
+-->
+<style>
+  /* Colours are properties, light by default and dark when the viewer is dark (it passes its theme to the frame, so
+     this follows its switch and not only the system's). Write a colour as var(--...), never as a literal, so a new
+     rule is right in both modes; a colour of your own gets a light value and a dark one in these two blocks. */
+  :root { --paper: #fbfaf7; --panel: #fff; --ink: #1a1a1a; --muted: #444; --soft: #555; --line: #333;
+          color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #171a1d; --panel: #1e2226; --ink: #e9e7e1; --muted: #c8ccd2; --soft: #bcc0c7; --line: #bcc0c7; }
+  }
+  body { margin: 0; padding: 16px; background: var(--paper); color: var(--ink);
+         font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 720px; }
+  /* A long name or path wraps, not off a phone's edge. Prose only: on a table cell or grid column `anywhere`
+     would shrink the column to one letter and split ordinary words (113 on the 175 pages made before). */
+  p, li, h1, h2, h3, .box, .legend, .lede { overflow-wrap: break-word; }
+  @media (min-width: 720px) { body { padding: 28px 32px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 6px; }
+
+  .row2 { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+  .box { border: 1.5px solid var(--line); border-radius: 6px; background: var(--panel); padding: 8px 12px; }
+  .box b { display: block; }
+  .link { text-align: center; color: var(--soft); }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  .tabs button { font: inherit; min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
+  .tabs button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+  .view[hidden] { display: none; }
+</style>
+
+<h1>Another chat about the project</h1>
+<p>Today the project has one chat at a time. Tap an option to see what the button does.</p>
+<div class="tabs" role="group" aria-label="Option">
+  <button type="button" data-v="now" aria-pressed="true">Now</button>
+  <button type="button" data-v="a" aria-pressed="false">A: "Another chat" beside the first</button>
+  <button type="button" data-v="b" aria-pressed="false">B: the button always starts a new one</button>
+</div>
+
+<div class="view" id="v-now">
+  <div class="row2">
+    <div class="box" data-node="btn"><b>"Chat about the project"</b>page button, screen key C</div>
+    <div class="link">&darr;</div>
+    <div class="box" data-node="open"><b>Project chat in progress?</b>Yes: the same chat is reopened. No (ended): a new one starts.</div>
+    <div class="link">&darr;</div>
+    <div class="box" data-node="one"><b>Result</b>Never two project chats in progress. A task can have several (Chat +, key O); the project cannot.</div>
+  </div>
+</div>
+<div class="view" id="v-a" hidden>
+  <div class="row2">
+    <div class="box" data-node="btn2"><b>"Chat about the project"</b>unchanged: opens the project chat.</div>
+    <div class="box" data-node="add2"><b>New: "Another project chat" (page), O on a project chat (screen)</b>starts <code>project_2</code>, <code>project_3</code>, and so on, beside the one in progress. Same choice as for a task: keep the old ones or archive them.</div>
+    <div class="link">&darr;</div>
+    <div class="box" data-node="res2"><b>Result</b>Any number of project chats in progress at once, each listed as "chat 2", "chat 3". Reuses the way a task already gets more chats.</div>
+  </div>
+</div>
+<div class="view" id="v-b" hidden>
+  <div class="row2">
+    <div class="box" data-node="btn3"><b>"Chat about the project"</b>always starts a new project chat.</div>
+    <div class="link">&darr;</div>
+    <div class="box" data-node="res3"><b>Result</b>The first chat is reached only from the Chats list. One press makes a chat, so a stray press leaves an empty chat. It differs from how a task works.</div>
+  </div>
+</div>
+<p>Option A is the one I will build. Both assume you mean several chats about the project itself, not several about different tasks (those already work).</p>
+<script>
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.tabs button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      document.querySelectorAll('.view').forEach(function (v) { v.hidden = v.id !== 'v-' + b.dataset.v; });
+    });
+  });
+</script>
+
+<!-- ===== The answer form: keep from here to the end as it is; edit only the options. ===== -->
+<style>
+  /* The answer form. Its rules all start with .dfs-answer, so the page's own leave it be. Its colours are the
+     properties in the page's first style block (--panel, --ink, --muted, --soft, --line): keep that block. */
+  .dfs-answer { margin: 28px 0 0; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .dfs-answer h2 { font-size: 16px; margin: 0 0 8px; }
+  .dfs-answer p { margin: 8px 0 0; }
+  .dfs-answer fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  .dfs-answer legend { padding: 0; margin: 0 0 4px; color: var(--muted); }
+  /* An option's text is a flex item, which `overflow-wrap: break-word` cannot narrow: `anywhere` can, and a label is one
+     line of text in its own row, so it cannot squeeze a column of other words. */
+  .dfs-answer .opt { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+  .dfs-answer input[type=radio], .dfs-answer input[type=checkbox] { width: 32px; height: 32px; margin: 0; flex: none; }
+  .dfs-answer .note { display: block; margin: 8px 0 2px; }
+  .dfs-answer textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); }
+  .dfs-answer .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .dfs-answer button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid var(--line);
+                       border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
+  .dfs-answer button:disabled { opacity: .5; cursor: default; }
+  .dfs-answer .where { color: var(--soft); font-size: 14px; }
+  .dfs-answer [hidden] { display: none !important; }
+  /* the buttons stay on screen: a bar fixed to the foot of the frame, and room under the form so it hides nothing (only while the bar shows) */
+  .dfs-answer.with-bar { margin-bottom: 140px; }
+  .dfs-answer .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; box-sizing: border-box; max-height: 45vh; overflow-y: auto;
+                     padding: 4px 14px 10px; background: var(--panel); border-top: 1.5px solid var(--line); }
+  .dfs-answer .bar .row, .dfs-answer .bar p { margin-top: 6px; }
+</style>
+<section id="dfs-answer" class="dfs-answer" aria-label="Your answer">
+  <h2>Your answer</h2>
+  <!-- One label per option. Its value is the answer as the author should be seen to give
+       it, so write the decision, not a letter. A Hypothesis page whose Correct button
+       says it all may delete the fieldset. -->
+  <fieldset id="dfs-options">
+    <legend>Which way</legend>
+    <label class="opt"><input type="radio" name="dfs-option" value="Option A is right: keep the project chat button as it is and add a way to start another project chat beside it."> A: another project chat beside the first</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="Option B is right: the Chat about the project button always starts a new project chat."> B: the button always starts a new chat</label>
+    <label class="opt"><input type="radio" name="dfs-option" value="Neither: I meant something else, and say it below."> Neither: I meant something else</label>
+  </fieldset>
+  <label class="note" for="dfs-note">In your words (optional)</label>
+  <textarea id="dfs-note" rows="3"></textarea>
+  <p class="where" id="dfs-ruleinfo" hidden>Correcting overrules the decision at this node, which then reads as refuted. Nothing is cut for you: the next
+    session keeps, reworks or cuts it as you say, and writes down what it did. Say what to do instead above.</p>
+  <!-- The send and Correct buttons sit in a bar fixed to the foot of the frame, so they are on screen however far
+       up the page the reader is, and need no scroll in the frame. -->
+  <div id="dfs-bar" class="bar" hidden>
+    <div id="dfs-answerbox" hidden>
+      <div class="row"><button type="button" id="dfs-send">Send as my answer</button></div>
+      <p id="dfs-answer-status" aria-live="polite"></p>
+    </div>
+    <div id="dfs-rulebox" hidden>
+      <div class="row"><button type="button" id="dfs-correct">Correct this decision</button></div>
+      <p id="dfs-rule-status" aria-live="polite"></p>
+    </div>
+  </div>
+  <p class="where" id="dfs-where" aria-live="polite"></p>
+</section>
+
+<script>
+  // The answer form. Every id in it starts with dfs-, so a page above it may use any id of its own.
+  // The page's own script may call dfsAnswer.choose(value) to pick an
+  // option from its own controls, define window.dfsPageState() to return what the page
+  // should reopen with, and listen for the "dfs-state" event, whose detail is that state.
+  // A control that changes that state without picking an option calls dfsAnswer.keep(), or
+  // nothing is saved. window.dfsAnswer does not exist while the page's own script runs
+  // (this one comes after it): call it from a handler, or guard with if (window.dfsAnswer).
+  //
+  // The server this page came from keeps what the reader chose, so the page opens as they
+  // left it; it records the answer when an open raise names this page ("Answer with: ...")
+  // and rules on the node whose Hypothesis names it (a correction with your directive). Opened
+  // from a file (the artefact check) there is no server and the form only says so. Send
+  // text/plain (a JSON string, no header): that needs no preflight, which the server never grants.
+  (function () {
+    // Relative to this page (served at artefacts/<name>), so the roadmap may be mounted under a prefix by another app.
+    var API = /^https?:$/.test(location.protocol) ? '../artefact-state/' + location.pathname.split('/').pop() : '';
+    // The web page serves this one sandboxed, so the browser sends its own fetches with no login, and a reverse proxy that
+    // wants one refuses them. Framed by the web page, then, ask it to make the request: it is same-origin and has the login
+    // (it answers "state-ping" at once, and a "state" with the reply). Opened alone, or under a page that does not answer, fetch.
+    var bridge = null, asked = {}, seq = 0;
+    window.addEventListener('message', function (ev) {
+      var m = ev.data, w;
+      if (ev.source !== parent || !m || m.dfs !== 'state-reply' || !(w = asked[m.id])) return;
+      delete asked[m.id];
+      clearTimeout(w.timer);
+      w.done(m);
+    });
+    function ask(msg, ms) {
+      return new Promise(function (resolve, reject) {
+        var id = ++seq, w = asked[id] = { done: resolve };
+        w.timer = setTimeout(function () { delete asked[id]; reject(new Error(msg.method === 'POST'
+          ? 'the roadmap’s web page did not reply in time, so this may already be recorded: reload this page before sending again'
+          : 'the roadmap’s web page did not reply')); }, ms);
+        parent.postMessage(Object.assign({ id: id }, msg), '*');
+      });
+    }
+    function framed() {
+      if (bridge !== null) return Promise.resolve(bridge);
+      if (window.parent === window) return Promise.resolve(bridge = false);
+      return ask({ dfs: 'state-ping' }, 1500).then(function () { return bridge = true; }, function () { return bridge = false; });
+    }
+    function reply(ok, status, j, error) {
+      // The reason is kept, not only that it failed: a login the proxy wants, a server that said no, or one that is not there.
+      if (!ok) throw new Error(error || (j && j.error) || 'HTTP ' + status + (status === 401 || status === 403 ? ' (a login is wanted)' : ''));
+      return j;
+    }
+    function call(method, body) {
+      if (!API) return Promise.reject(new Error('no server'));
+      return framed().then(function (viaParent) {
+        if (viaParent) {
+          return ask({ dfs: 'state', method: method, body: body }, 30000).then(function (m) { return reply(m.ok, m.status, m.data, m.error); });
+        }
+        return fetch(API, { method: method, body: body && JSON.stringify(body) }).then(function (r) {
+          return r.json().then(function (j) { return j; }, function () { return {}; }).then(function (j) { return reply(r.ok, r.status, j); });
+        }, function () { throw new Error('the roadmap’s server did not answer'); });
+      });
+    }
+    function $(id) { return document.getElementById(id); }
+    function radios() { return Array.prototype.slice.call(document.querySelectorAll('#dfs-answer input[name="dfs-option"]')); }
+    function option() { var r = radios().filter(function (r) { return r.checked; })[0]; return r ? r.value : ''; }
+    // What the author reads in the log: the option, then their own words.
+    function said() { return [option(), $('dfs-note').value.trim()].filter(Boolean).join('\n\n'); }
+    var touched = false, saving;
+    function mine() {
+      return { option: option(), note: $('dfs-note').value,
+               page: typeof window.dfsPageState === 'function' ? window.dfsPageState() : null };
+    }
+    function keep() {
+      touched = true;
+      clearTimeout(saving);
+      saving = setTimeout(function () { call('POST', { state: mine() }).catch(function () {}); }, 300);
+    }
+    window.dfsAnswer = {
+      choose: function (value) { radios().forEach(function (r) { r.checked = r.value === value; }); keep(); },
+      keep: keep
+    };
+    radios().forEach(function (r) { r.addEventListener('change', keep); });
+    $('dfs-note').addEventListener('input', keep);
+
+    function done(status, text) {
+      status.textContent = text;
+      parent.postMessage({ dfs: 'answered' }, '*');   // the web page's form closes; nothing, opened alone
+    }
+    function correct() {
+      var status = $('dfs-rule-status'), button = $('dfs-correct'), text = said();
+      if (!text) { status.textContent = 'Say what the work should do instead, above first.'; $('dfs-note').scrollIntoView({ block: 'center' }); return; }
+      button.disabled = true;
+      call('POST', { state: mine(), directive: text, by: 'author' }).then(function () {
+        done(status, 'Recorded: the node is corrected.');
+      }).catch(function (e) {
+        button.disabled = false;
+        status.textContent = 'Not recorded: ' + e.message;
+      });
+    }
+    $('dfs-correct').addEventListener('click', correct);
+    $('dfs-send').addEventListener('click', function () {
+      var status = $('dfs-answer-status'), send = $('dfs-send'), text = said();
+      if (!text) { status.textContent = 'Choose an option, or write your answer, above first.'; $('dfs-note').scrollIntoView({ block: 'center' }); return; }
+      send.disabled = true;
+      call('POST', { state: mine(), answer: text, by: 'author' }).then(function () {
+        done(status, 'Recorded as your answer.');
+      }).catch(function (e) { send.disabled = false; status.textContent = 'Not recorded: ' + e.message; });
+    });
+
+    if (!API) { $('dfs-where').textContent = 'Opened as a file: send the answer from the roadmap’s web page.'; return; }
+    call('GET').then(function (j) {
+      var s = j.state || {};
+      if (!touched) {
+        if (s.option) radios().forEach(function (r) { r.checked = r.value === s.option; });
+        if (s.note) $('dfs-note').value = s.note;
+      }
+      if (s.page != null) document.dispatchEvent(new CustomEvent('dfs-state', { detail: s.page }));
+      $('dfs-rulebox').hidden = !j.node;
+      $('dfs-ruleinfo').hidden = !j.node;
+      $('dfs-answerbox').hidden = !j.raise;
+      $('dfs-bar').hidden = !(j.node || j.raise);
+      $('dfs-answer').classList.toggle('with-bar', !!(j.node || j.raise));
+      $('dfs-where').textContent = j.raise || j.node ? '' : 'Nothing waits on this page now: its raise is answered, or its node ruled on.';
+    }).catch(function (e) {
+      $('dfs-where').textContent = 'This page could not read its state: ' + e.message + '. Open the roadmap’s web page again (and sign in), or answer in the terminal.';
+    });
+  })();
+</script>
