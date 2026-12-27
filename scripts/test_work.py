@@ -887,6 +887,24 @@ class Parallel(Ticks, unittest.TestCase):
         self.assertEqual(ui.started, [("W7", "8")], "the live chain holds all 8: W8 waits")
         self.assertTrue(ui.work_on, "reserved is not spent: the work stays on and takes W8 later")
 
+    def test_tasks_that_become_workable_later_fill_the_free_workers_beside_a_lone_chain(self):
+        # The work was set to 4 at a time. One task is workable at first; two more appear while
+        # its chain runs. Every worker set should then be busy: a lone chain must not reserve
+        # the whole budget and leave the free slots with nothing to start on.
+        ui = self.ui(work_parallel=4, work_budget=20)
+        ui.event = lambda kind, text: text
+        dirs = iter("/runs/%d" % n for n in range(10))
+        ui.start_chain = lambda item, cap: (ui.started.append((item, cap)) or next(dirs))
+        self.tasks(ui, "W7")
+        self.live(ui, [])
+        ui.work_tick()
+        self.tasks(ui, "W7", "W8", "W9")
+        self.live(ui, [self.chain(dir=c["dir"], item=c["item"], live=True) for c in ui.work_chains])
+        ui.work_tick()
+        self.assertEqual([i for i, _ in ui.started], ["W7", "W8", "W9"])
+        self.assertLessEqual(sum(int(c["cap"]) for c in ui.work_chains), 20,
+                             "the caps of the chains running at once stay inside the budget")
+
     def test_one_slot_is_filled_once_and_the_other_task_waits_for_it(self):
         ui = self.two(work_budget=10)
         self.live(ui, [])
