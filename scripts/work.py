@@ -604,10 +604,13 @@ class WorkMixin:
             if self.work_pending:
                 self.work_pending = False
                 self.event("work", "work: %s is workable — resuming" % item)
-            # Shared among the chains this tick starts, not among the free slots: a slot with
-            # no task to work would otherwise hold back budget no chain will ever use, and
-            # one workable task among four workers got a quarter of it.
-            cap = max(1, avail // (len(picks) - picks.index(item)))
+            # ⚠ SHARED AMONG THE FREE SLOTS, not among the chains this tick starts. A lone
+            # chain given the whole budget reserved all of it, so a task that became workable
+            # beside it found `avail < 1` and waited: fewer chains ran than the workers set.
+            # The slots with no task keep their share unreserved for a task that appears; a
+            # chain that uses its cap with the task open is carried and restarted first. With
+            # one worker the cap is the whole of what is left, as before.
+            cap = max(1, avail // (free - picks.index(item)))
             pin = self.work_next == item
             self.work_next = None if pin else self.work_next
             self.work_carry = [c for c in self.work_carry if c != item]
