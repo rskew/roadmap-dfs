@@ -3306,6 +3306,7 @@ class UI(WorkMixin):
             out.append(("  no conversation yet — c chats about the item, C about the project", look("chrome")))
             return out
         part = None
+        sw = max(8, max(len(c["scope"]) for c in rows))     # `project_12` is longer than a task's `W260_2`: the columns after it stay lined up
         for i, c in enumerate(rows):
             if c["ended"] != part:
                 part = c["ended"]
@@ -3321,7 +3322,7 @@ class UI(WorkMixin):
                 state, attr = "● open", curses.color_pair(2)
             else:
                 state, attr = "", 0
-            head = "%s %-8s %-8s %-10s  " % (">" if sel else " ", c["scope"], c["agent"], state)
+            head = "%s %-*s %-8s %-10s  " % (">" if sel else " ", sw, c["scope"], c["agent"], state)
             who = {"you": "you: ", "agent": "", "error": "error: "}.get(c["role"], "")
             ctx = c.get("context") or {}
             if ctx.get("text"):     # how full the session is, ahead of the last message; at the checkpoint it is bold and marked
@@ -4867,13 +4868,13 @@ class UI(WorkMixin):
         meanwhile (it draws nothing), so the page's work Start is run and a work goes on ticking.
         `C` on a project chat that was ended starts a new one (`Chats.renew_ended`). The chats pane
         passes `renew=False`: Enter there opens the conversation under the cursor, so an archived
-        project chat is read and resumed, never cleared."""
+        project chat is read and resumed, never renewed."""
         if scope == "project" and renew:
             import chat as dfs_chat
             try:
                 dfs_chat.Chats(worker=lambda: UiWorker(self)).renew_ended(scope)
             except (ValueError, OSError) as e:
-                self.msg = "the ended project chat was not cleared: %s" % e
+                self.msg = "the ended project chat was not renewed: %s" % e
         relay = self.start_chat(scope)
         self.event("run", "chat %s" % scope)
         curses.def_prog_mode()
