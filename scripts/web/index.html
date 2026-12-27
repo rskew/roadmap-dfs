@@ -1357,19 +1357,19 @@ function drawChatsOff(why) {
     + `<div class="actions top-actions"><button class="btn" data-act="all">Back to the tasks</button></div>`;
 }
 function drawChats() {
-  const goal = scope => scope === "project" ? "The project as a whole" : (((S.state || {}).items || []).find(i => i.id === chatTask(scope)) || {}).goal || "";
+  const goal = scope => chatTask(scope) === "project" ? "The project as a whole" : (((S.state || {}).items || []).find(i => i.id === chatTask(scope)) || {}).goal || "";
   const who = { you: "You", agent: "Agent", error: "Not answered", note: "Note" };
   // A link cannot sit inside the row's button, so the id is drawn in a link laid over the button's id column (`.chatitem`) and the
   // button's own id cell is left empty; the project chat is about no item and has no link.
-  const row = c => `<div class="crow">${c.scope === "project" ? "" : `<a class="chatitem" href="#/t/${encodeURIComponent(chatTask(c.scope))}" aria-label="Open ${esc(chatTask(c.scope))}" title="Open ${esc(chatTask(c.scope))}">${iidHtml(chatTask(c.scope))}</a>`}<button class="item chatrow" data-act="chat" data-scope="${esc(c.scope)}">
-      <span class="iid">${c.scope === "project" ? "All" : ""}</span>
+  const row = c => `<div class="crow">${chatTask(c.scope) === "project" ? "" : `<a class="chatitem" href="#/t/${encodeURIComponent(chatTask(c.scope))}" aria-label="Open ${esc(chatTask(c.scope))}" title="Open ${esc(chatTask(c.scope))}">${iidHtml(chatTask(c.scope))}</a>`}<button class="item chatrow" data-act="chat" data-scope="${esc(c.scope)}">
+      <span class="iid">${chatTask(c.scope) === "project" ? "All" : ""}</span>
       <span>${tagHtml(chatTask(c.scope))}${chatNo(c.scope) ? `<span class="tag">chat ${esc(chatNo(c.scope))}</span>` : ""}${c.title ? `<span class="ctitle">${esc(c.title)}</span>` : ""}<span class="goal">${esc(goal(c.scope))}</span>
         <span class="meta">${c.busy ? `<span class="tag settled">answering</span>` : ""}${c.live ? `<span class="tag">running</span>` : ""}${c.ended ? `<span class="tag">archived</span>` : ""}<span class="tag">${esc(c.agent)}</span>${c.context && c.context.text ? `<span class="tag${c.context.warn ? " attention" : ""}">${esc(c.context.text)}</span>` : ""}<span class="muted">${esc(ago(c.updated))}</span></span>
         ${c.draft ? `<span class="why draft"><span class="cap">Draft</span> ${esc(c.draft.length > 140 ? c.draft.slice(0, 140) + "…" : c.draft)}</span>` : ""}${c.last ? `<span class="why"><span class="cap">${esc(who[c.role] || c.role)}</span> ${esc(c.last)}</span>` : ""}</span></button></div>`;
   // The filter keeps the chats whose title, item, goal or last message holds every word typed, so a chat is found by what it is for.
   const list = () => {
     const words = (S.chatFind || "").toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = c => { const hay = [c.title, c.scope === "project" ? "project" : c.scope, goal(c.scope), c.last].join(" ").toLowerCase(); return words.every(w => hay.includes(w)); };
+    const shown = c => { const hay = [c.title, chatTask(c.scope) === "project" ? "project" : c.scope, goal(c.scope), c.last].join(" ").toLowerCase(); return words.every(w => hay.includes(w)); };
     // A chat whose box holds unsent text goes under Drafts, archived or not, and is not drawn again below. The text is the browser's own
     // (chatDraft), read again at each draw, so a draft typed in the chat sheet shows when the sheet closes.
     const found = S.chats.map(c => Object.assign({}, c, { draft: chatDraft(c.scope).trim() })).filter(shown);
@@ -2372,7 +2372,7 @@ async function chatBegin(scope, fresh) {
 async function chatNew(task) {
   const start = async archive_old => { const st = await api("api/chat/new", { task, archive_old }); chatOpen(st.scope); };
   try {
-    const open = ((await api("api/chats")).chats || []).filter(c => c.scope !== "project" && chatTask(c.scope) === task && !c.ended && c.role);
+    const open = ((await api("api/chats")).chats || []).filter(c => chatTask(c.scope) === task && !c.ended && c.role);
     if (!open.length) return await start(false);
     form(`<h3>Another chat about ${esc(task)}</h3>
       <p class="muted" style="margin:0">${esc(task)} already has ${open.length === 1 ? "a chat" : open.length + " chats"} in progress. What should happen to ${open.length === 1 ? "it" : "them"}?</p>
@@ -2384,7 +2384,7 @@ async function chatNew(task) {
 }
 function chatOpen(scope, fresh) {
   CHAT.scope = scope; CHAT.last = ""; CHAT.fresh = true; chatLost(false); RECALL.sent = []; recallEnd();
-  $("#chat-title").textContent = "Chat · " + (scope === "project" ? PROJECT : scope);
+  $("#chat-title").textContent = "Chat · " + (chatTask(scope) === "project" ? PROJECT + (chatNo(scope) ? " · chat " + chatNo(scope) : "") : scope);
   $("#chat-log").innerHTML = ""; $("#chat-input").value = chatDraft(scope); $("#chat-agent").hidden = true; $("#chat-context").hidden = true;
   CHAT.title = ""; $("#chat-titlebox").value = ""; chatTitleGrow();
   // The last chat's buttons are not this one's: Send waits for the first draw, which says whether a turn is running.

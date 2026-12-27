@@ -676,7 +676,9 @@ class Chat(unittest.TestCase):
         self.assertEqual([dfs_chat.task_of(x) for x in ("W1", "W1_2", "W1_13", "W1_1", "W1_0", "project")],
                          ["W1", "W1", "W1", "W1_1", "W1_0", "project"], "only _2 and up name a further chat")
         self.chats.check("W1_2")
-        for bad in ("W1_1", "W1_0", "W9_2", "project_2", "W1_2_3", "W1-2"):
+        self.chats.check("project_2")       # an ended project chat that made way for a new one (`renew_ended`)
+        self.assertEqual(dfs_chat.task_of("project_2"), "project")
+        for bad in ("W1_1", "W1_0", "W9_2", "project_1", "project_2_3", "W1_2_3", "W1-2"):
             with self.assertRaises(ValueError, msg=bad):
                 self.chats.check(bad)
         self.assertEqual(self.chats.new_scope("W1"), "W1_2")
@@ -689,7 +691,7 @@ class Chat(unittest.TestCase):
         self.assertEqual(self.chats.sid("W1"), "", "each chat keeps its own conversation")
         self.assertEqual(self.chats.clear("W1_2")["title"], "", "New chat on one leaves the other")
         self.assertEqual(self.chats.title("W1"), "first")
-        for bad in ("project", "W1_2", "W9"):
+        for bad in ("project", "project_2", "W1_2", "W9"):
             with self.assertRaises(ValueError, msg=bad):
                 self.chats.new_scope(bad)
 
@@ -2314,7 +2316,32 @@ class Chat(unittest.TestCase):
         self.settle("project")
         self.assertNotEqual(self.chats.sid("project"), old, "the project button after an end starts over")
         self.assertFalse(self.chats.state("project")["ended"])
-        self.assertIn("a new one starts", self.record("project"))
+        self.assertIn("a new one starts", self.record("project_2"), "the log went with the chat it is about")
+
+    def test_the_ended_project_chat_stays_in_the_archived_list_when_a_new_one_starts(self):
+        self.chats.send("project", "hello")
+        self.settle("project")
+        old = self.chats.sid("project")
+        self.chats.end("project")
+        self.chats.open("project", fresh=True)
+        self.chats.send("project", "again")
+        self.settle("project")
+        rows = {c["scope"]: c for c in self.chats.list()}
+        self.assertEqual(sorted(rows), ["project", "project_2"])
+        self.assertFalse(rows["project"]["ended"])
+        self.assertTrue(rows["project_2"]["ended"], "the old project chat is still archived")
+        self.assertEqual(self.chats.sid("project_2"), old)
+        self.assertNotEqual(self.chats.sid("project"), old)
+        self.assertIn("kept as project_2", self.record("project_2"))
+        self.assertTrue([m for m in self.chats.state("project_2")["messages"] if m["role"] == "agent"], "it can still be read")
+        self.chats.end("project")
+        self.chats.open("project", fresh=True)      # a second round keeps the second chat too, under the next key
+        self.chats.send("project", "third")
+        self.settle("project")
+        self.assertEqual(sorted(c["scope"] for c in self.chats.list()), ["project", "project_2", "project_3"])
+        self.chats.send("project_2", "back again")      # an archived project chat is picked up like any other
+        self.settle("project_2")
+        self.assertFalse(self.chats.state("project_2")["ended"])
 
     def test_chat_about_the_project_keeps_a_chat_that_was_not_ended_and_a_tasks_chat_after_an_end(self):
         self.chats.send("project", "hello")

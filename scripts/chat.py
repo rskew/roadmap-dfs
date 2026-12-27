@@ -25,7 +25,7 @@ last screen, who closed it and a note when it went quiet after a message (DFS_CH
 A chat can be archived (`Chats.end`; the saved mark is `ended`): its agent is stopped and it is marked, so the Chats list keeps what is in
 progress apart from what is over. The conversation stays, and a message sent to it later makes it in progress again.
 Except that pressing "chat about the project" (the page's button, the screen's `C`) after the project chat was
-ended starts a new chat (`Chats.renew_ended`): the ended one is cleared.
+ended starts a new chat (`Chats.renew_ended`): the ended one moves to `project_<n>` and stays in the Archived list.
 
 A message sent on the page while a headless turn is answering STEERS it: it is left in the scope's inbox
 (`<run root>/chat/<scope>/inbox`), and the hooks the turn runs under (inbox.py, as a chain session has them) hand it to
@@ -1032,7 +1032,7 @@ class Chats:
     def check(self, scope):
         if not SCOPE.fullmatch(scope or ""):
             raise ValueError("a chat is about a task, or the project")
-        if scope != "project" and not dfs_tree.exists(task_of(scope)):
+        if task_of(scope) != "project" and not dfs_tree.exists(task_of(scope)):
             raise ValueError("no task %s" % task_of(scope))
 
     def new_scope(self, task):
@@ -1671,18 +1671,38 @@ class Chats:
         return answered
 
     def renew_ended(self, scope):
-        """Pressing "chat about the project" after the project chat was ended starts a new one: the ended
-        conversation is cleared (`clear`), so what opens next is a new session. Only the project chat: a
-        task's chat keeps its conversation, which a later message picks up. True if it was renewed."""
+        """Pressing "chat about the project" after the project chat was ended starts a new one. The ended
+        conversation is not thrown away: its record, steering directory and log move to the next free
+        `project_<n>` key (as a task's further chats are `W1_2`), still ended, so it stays in the Archived list,
+        and `project` is free for the new chat. Only the project chat: a task's chat keeps its conversation,
+        which a later message picks up. True if it was renewed."""
         if scope != "project":
             return False
         self.check(scope)
         with self.lock:
             if not self.state(scope)["ended"]:
                 return False
-            chatlog.log(scope, "the project chat was ended: a new one starts")
-            self.clear(scope)
+            if not self.sid(scope):
+                chatlog.log(scope, "the project chat was ended: a new one starts")
+                self.clear(scope)
+                return True
+            kept = self.new_project_scope()
+            chatlog.log(scope, "the project chat was ended: a new one starts, and this one is kept as %s" % kept)
+            dfs_inbox.remove_kiro_agent(str(dfs_paths.work_root()), dfs_inbox.kiro_agent_for(self.box(scope)))   # kiro's agent is over the box that moves
+            for was, now in ((self.dir(scope), self.dir(kept)), (chatlog.path(scope), chatlog.path(kept)), (self.path(scope), self.path(kept))):
+                if was.exists():
+                    os.replace(was, now)        # the record last: it is what makes the new key a chat
+            for table in (self.pending, self.kept, self.notes, self.stops, self.row_kept):
+                table.pop(scope, None)
+        self.on_change()
         return True
+
+    def new_project_scope(self):
+        """The next free `project_<n>` (n from 2) for a project chat that was ended and made way for a new one."""
+        n = 2
+        while any(x.exists() for x in (self.path("project_%d" % n), self.dir("project_%d" % n), chatlog.path("project_%d" % n))):
+            n += 1
+        return "project_%d" % n
 
     def open(self, scope, fresh=False):
         """The page opened this chat. A conversation that has begun is left as it is; a new one
@@ -1772,7 +1792,7 @@ class Chats:
             self.row_kept.pop(gone, None)     # a chat that was deleted keeps no row
         for p in files:
             scope = p.stem
-            if not SCOPE.fullmatch(scope) or (scope != "project" and not dfs_tree.exists(task_of(scope))):
+            if not SCOPE.fullmatch(scope) or (task_of(scope) != "project" and not dfs_tree.exists(task_of(scope))):
                 continue
             sid, agent = self.sid(scope), self.agent(scope)
             key, newest = self.row_key(scope, sid, agent)
