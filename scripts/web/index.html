@@ -2372,7 +2372,7 @@ async function chatBegin(scope, fresh) {
 async function chatNew(task) {
   const start = async archive_old => { const st = await api("api/chat/new", { task, archive_old }); chatOpen(st.scope); };
   try {
-    const open = ((await api("api/chats")).chats || []).filter(c => c.scope !== "project" && chatTask(c.scope) === task && !c.ended && c.count);
+    const open = ((await api("api/chats")).chats || []).filter(c => c.scope !== "project" && chatTask(c.scope) === task && !c.ended && c.role);
     if (!open.length) return await start(false);
     form(`<h3>Another chat about ${esc(task)}</h3>
       <p class="muted" style="margin:0">${esc(task)} already has ${open.length === 1 ? "a chat" : open.length + " chats"} in progress. What should happen to ${open.length === 1 ? "it" : "them"}?</p>

@@ -42,10 +42,11 @@
 </style>
 
 <h1>A Chats row may be kept while its files look unchanged</h1>
-<p>Each visit to Chats read every chat's whole transcript again: 2.6 to 3.6 s for 40 real chats (259 MB), and the page waits for
-  it. Now a chat's row (its message count, last words, time and context) is kept while the chat's record file and the transcript
-  of each of its sessions have the same modification time and size, and none is younger than 50 ms. Pick a case to see what the
-  page shows.</p>
+<p>Each visit to Chats read every chat's whole transcript again: 2.6 to 3.6 s for 40 real chats (259 MB), 5 to 7 s for 165 (600 MB),
+  and the page waits for it. Now a chat's row is built from the <b>end</b> of its transcript (its last words, and its context size), and
+  kept while the chat's record file and the transcript of each of its sessions have the same modification time and size, and none is
+  younger than 50 ms. The list shows no message count, since only reading the whole conversation can give one. Pick a case to see
+  what the page shows.</p>
 <style>
   .case { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
   .case button { font: inherit; padding: 10px 14px; min-height: 44px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
@@ -70,12 +71,25 @@
 <h2>What is kept, and what is asked each time</h2>
 <table>
   <tr><th>Kept while the stamps hold</th><th>Asked on every visit</th></tr>
-  <tr><td>message count, last words (160 characters), when the conversation last changed, context size</td>
+  <tr><td>last words (160 characters, read from the end of the transcript), when the conversation last changed, context size</td>
       <td>title, backend limit, whether an agent is running on it or answering, whether another terminal has it open, whether it is archived</td></tr>
 </table>
 <p>The same change also finds each session's transcript file once (it was a glob over every claude project folder, or over every codex
-  rollout, five times for each chat), reads the machine's processes once for a whole list (it was once for each archived chat),
-  and has the server read every chat once as it starts. On 40 real chats the rows were identical (same hash) before and after.</p>
+  rollout, five times for each chat), reads the machine's processes once for a whole list (it was once for each archived chat), reads
+  each chat's record once for a list, and has the server read every chat once as it starts. The last words are read from the last 128 KB,
+  then 1 MB, then 8 MB, then the whole file, stopping at the first read that holds a whole message with something before it. On 2,223 real
+  transcripts (2.9 GB) that gave the same last message as parsing the whole of each (no mismatch), at 3 to 4 ms for each where the whole
+  parse was 17 ms.</p>
+<h2>What would show it wrong</h2>
+<ul>
+  <li>A chat's last words in the list differ from the last message the chat shows when it is opened: a message of several lines cut at
+    the start of the read, or a last message that is not within reach of the end of the file and is not found by widening.</li>
+  <li>A chat is missing from the list, or listed with no words, though it has a conversation: its last words are further from the end than
+    the widest read, or the agent's transcript has a shape the end of the file does not show.</li>
+  <li>A chat that has just been written to shows its words from before the write on the next visit (a transcript that changed without its size
+    or its modification time changing, older than 50 ms).</li>
+  <li>You want the number of messages in the list: it is not there, and costs a whole parse of each chat to bring back.</li>
+</ul>
 <script>
   var CASES = {
     msg:  ['ok', 'Seen at once', 'The transcript grows, so its size and time change and that chat is read again (only that one). The page is also pushed a change and asks again.'],

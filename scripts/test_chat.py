@@ -512,7 +512,7 @@ class Chat(unittest.TestCase):
         self.assertEqual(self.chats.state("W1")["title"], "")
         st = self.chats.set_title("W1", "  Plan the\n  rollout  ")
         self.assertEqual(st["title"], "Plan the rollout", "one line, trimmed")
-        self.assertEqual([(c["scope"], c["title"], c["count"]) for c in self.chats.list()], [("W1", "Plan the rollout", 0)],
+        self.assertEqual([(c["scope"], c["title"], c["last"]) for c in self.chats.list()], [("W1", "Plan the rollout", "")],
                          "a chat named before it began is listed")
         self.chats.save_sid("W1", "s-1", "claude")
         self.assertEqual(self.chats.title("W1"), "Plan the rollout", "the session id being saved keeps it")
@@ -551,15 +551,16 @@ class Chat(unittest.TestCase):
             self.chats.save_sid(scope, sid, "claude")
             self.a_transcript(sid, [("one", "first answer")])
         time.sleep(ROW_RACY_WAIT)      # the records are as old as the clock can tell apart too
-        parsed = self.counted("transcript_messages")
+        parsed = self.counted("last_message")
         first = self.chats.list()
-        self.assertEqual({c["scope"]: (c["count"], c["last"]) for c in first}, {"W1": (2, "first answer"), "project": (2, "first answer")})
+        self.assertEqual({c["scope"]: c["last"] for c in first}, {"W1": "first answer", "project": "first answer"})
+        self.assertTrue(all("count" not in c for c in first), "no count: that would take every message read")
         read = len(parsed)
         self.assertEqual(self.chats.list(), first, "the same rows again")
         self.assertEqual(len(parsed), read, "no transcript was read again")
         self.a_transcript("s-1", [("one", "first answer"), ("two", "second answer")])      # one chat moves on
-        rows = {c["scope"]: (c["count"], c["last"]) for c in self.chats.list()}
-        self.assertEqual(rows, {"W1": (4, "second answer"), "project": (2, "first answer")}, "the chat that changed is read again")
+        rows = {c["scope"]: c["last"] for c in self.chats.list()}
+        self.assertEqual(rows, {"W1": "second answer", "project": "first answer"}, "the chat that changed is read again")
         self.assertEqual(len(parsed), read + 1, "and only that one")
 
     def test_a_change_that_keeps_the_size_is_seen_by_its_time_and_a_file_as_young_as_the_clock_is_not_kept(self):
@@ -569,7 +570,7 @@ class Chat(unittest.TestCase):
         self.assertEqual(self.chats.list()[0]["last"], "AAAA")
         self.a_transcript("s-1", [("one", "BBBB")], age=30)         # as long as before: only the mtime moved
         self.assertEqual(self.chats.list()[0]["last"], "BBBB")
-        parsed = self.counted("transcript_messages")
+        parsed = self.counted("last_message")
         self.a_transcript("s-1", [("one", "CCCC")], age=0)          # written this instant: a write in the same tick could keep the mtime
         self.chats.list()
         self.chats.list()
@@ -581,19 +582,80 @@ class Chat(unittest.TestCase):
 
     def test_a_deleted_chat_keeps_no_row_and_an_earlier_session_changing_is_seen(self):
         self.chats.save_sid("W1", "s-1", "claude")
-        self.a_transcript("s-1", [("now", "current")])
         self.a_transcript("s-0", [("then", "earlier")])
         self.chats.set_prior("W1", [dict(sid="s-0", agent="claude")])
-        self.assertEqual(self.chats.list()[0]["count"], 4, "the earlier session counts")
+        time.sleep(ROW_RACY_WAIT)
+        self.assertEqual(self.chats.list()[0]["last"], "earlier", "a session with no words yet shows what the one before it said")
+        self.a_transcript("s-1", [("now", "current")])
+        self.assertEqual(self.chats.list()[0]["last"], "current", "its own words, once it has some")
+        self.a_transcript("s-1", [])
         self.a_transcript("s-0", [("then", "earlier"), ("more", "still earlier")])
-        self.assertEqual(self.chats.list()[0]["count"], 6, "a change to an earlier session's transcript is seen")
+        self.assertEqual(self.chats.list()[0]["last"], "still earlier", "a change to an earlier session's transcript is seen")
         self.chats.path("W1").unlink()
         self.assertEqual(self.chats.list(), [])
         self.assertEqual(self.chats.row_kept, {}, "nothing is kept for a chat that is gone")
 
+    def test_the_last_words_are_read_from_the_end_of_a_long_transcript_and_are_the_ones_the_chat_shows(self):
+        real = dfs_chat.TAIL_WINDOWS
+        dfs_chat.TAIL_WINDOWS = (4096, 32768, 262144)       # small, so that a transcript is longer than the widest read without being large
+        self.addCleanup(setattr, dfs_chat, "TAIL_WINDOWS", real)
+        wide = dfs_chat.TAIL_WINDOWS[0]
+        proj = self.root / "home" / ".claude" / "projects" / "proj"
+        proj.mkdir(parents=True, exist_ok=True)
+
+        def write(sid, said, tail=()):
+            lines = []
+            for i, (you, agent) in enumerate(said):
+                lines.append(json.dumps(dict(type="user", message=dict(content=you))))
+                lines.append(json.dumps(dict(type="assistant", message=dict(id="m%d" % i, content=[dict(type="text", text=agent)]))))
+            lines += list(tail)
+            (proj / (sid + ".jsonl")).write_text("\n".join(lines) + "\n")
+            old = time.time() - 60
+            os.utime(proj / (sid + ".jsonl"), (old, old))
+
+        def block(mid, text):        # one line of an agent's message: a message is a line for each of its blocks
+            return json.dumps(dict(type="assistant", message=dict(id=mid, content=[dict(type="text", text=text)])))
+        filler = [("question %d" % i, "answer %d " % i + "x" * 200) for i in range(3000)]     # more than a megabyte: longer than the widest read
+        cases = {
+            "s-plain": (filler + [("the last question", "the last answer")], []),
+            "s-lines": (filler, [json.dumps(dict(type="user", message=dict(content="go"))), block("z", "first block"), block("z", "second block")]),
+            "s-huge": (filler, [json.dumps(dict(type="user", message=dict(content="go"))), block("h", "H" * (3 * wide))]),
+            "s-tools": (filler + [("ask", "the answer")], [json.dumps(dict(type="assistant", message=dict(id="t", content=[dict(type="tool_use", id="1", name="Read", input={})]))) for _ in range(4000)]),       # 460 KB of tool calls after the last words: past the widest read
+        }
+        for n, (sid, (said, tail)) in enumerate(cases.items()):
+            write(sid, said, tail)
+            p = self.chats.path("W1" if n == 0 else "W1_%d" % (n + 1))
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(dict(sid=sid, agent="claude")))
+        time.sleep(ROW_RACY_WAIT)
+        whole = self.counted("turns")
+        rows = {c["scope"]: c["last"] for c in self.chats.list()}
+        self.assertEqual(len(whole), 1, "only the chat whose last words are not within reach of its end is read whole (%d reads)" % len(whole))
+        for n, sid in enumerate(cases):
+            want = [m for m in dfs_chat.transcript_messages(sid, "claude") if m["role"] != "prompt"][-1]["text"][:160]
+            self.assertEqual(rows["W1" if n == 0 else "W1_%d" % (n + 1)], want, "%s: the last words are the ones the chat shows" % sid)
+        self.assertEqual(rows["W1_2"], "first block\nsecond block", "a message of several lines is whole")
+
+    def test_the_last_words_of_an_opencode_chat_are_read_from_the_last_rows_of_its_store(self):
+        d = self.root / "home" / ".local" / "share" / "opencode"
+        d.mkdir(parents=True)
+        db = sqlite3.connect(str(d / "opencode.db"))
+        db.execute("create table session_v2 (id text primary key, time_updated integer not null)")
+        db.execute("create table session_message (id text primary key, session_id text not null, type text not null, seq integer not null, time_created integer not null, time_updated integer not null, data text not null)")
+        db.execute("insert into session_v2 values ('oc-1', ?)", (int(time.time() * 1000) - 60000,))
+        for n in range(1, 301):        # more rows than the first read takes
+            kind, data = ("user", {"text": "question %d" % n}) if n % 2 else ("assistant", {"content": [{"type": "text", "text": "answer %d" % n}]})
+            db.execute("insert into session_message values (?, 'oc-1', ?, ?, 0, 0, ?)", ("m%04d" % n, kind, n, json.dumps(data)))
+        db.commit()
+        db.close()
+        self.assertEqual(dfs_chat.last_message("oc-1", "opencode"), ("agent", "answer 300"))
+        self.assertEqual([t[1] for t in dfs_chat.opencode_turns("oc-1", 3)], ["answer 298", "question 299", "answer 300"], "the last rows, in order")
+        self.assertEqual(len(dfs_chat.opencode_turns("oc-1")), 300, "and with no limit, all of them")
+        self.assertIsNone(dfs_chat.last_message("oc-none", "opencode"))
+
     def test_the_chats_list_finds_each_transcript_once_and_looks_at_the_processes_once(self):
         for i in range(4):
-            sid = "s-%d" % i
+            sid = "w248-archived-%d" % i
             self.a_transcript(sid, [("hi", "there")])
             p = self.chats.path("W1" if i == 0 else "W1_%d" % (i + 1))
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -845,7 +907,7 @@ class Chat(unittest.TestCase):
         self.assertEqual(talk(st["messages"]),
                          [("you", "how is it?"), ("agent", "Let me read the tree."), ("agent", "It is open at W1.2."),
                           ("you", "and next?"), ("agent", "W1.3.")])
-        self.assertEqual([c["count"] for c in self.chats.list() if c["scope"] == "W1"], [5])
+        self.assertEqual([(c["role"], c["last"]) for c in self.chats.list() if c["scope"] == "W1"], [("agent", "W1.3.")], "the list shows its last words")
         self.assertEqual([c["agent"] for c in self.chats.list() if c["scope"] == "W1"], ["codex"])   # the page's list names it
 
     def test_a_conversation_keeps_its_agent_and_a_new_one_takes_the_screens(self):
@@ -1244,7 +1306,7 @@ class Chat(unittest.TestCase):
         self.assertEqual(self.chats.sid("W1"), new)
         self.assertEqual([m["text"] for m in st["messages"] if m["role"] == "you"], ["hello", "next"], "the seeded summary is not the author's message")
 
-    def test_a_prior_row_is_kept_once_and_the_list_counts_what_the_chat_view_shows_after_a_compaction(self):
+    def test_a_prior_row_is_kept_once_and_the_list_shows_the_last_words_the_chat_view_shows_after_a_compaction(self):
         old = self.a_kiro_chat()
         os.environ["CHAT_STUB_SAY"] = "The plan is X."
         self.chats.compact("W1")
@@ -1256,7 +1318,7 @@ class Chat(unittest.TestCase):
         st = self.chats.state("W1")
         shown = [m for m in st["messages"] if m["role"] not in ("prompt", "note")]
         listed = [c for c in self.chats.list() if c["scope"] == "W1"][0]
-        self.assertEqual(listed["count"], len(shown), "the list counts the earlier sessions' messages the chat view shows")
+        self.assertEqual((listed["role"], listed["last"]), (shown[-1]["role"], shown[-1]["text"][:160]), "the list shows the last words the chat view shows")
 
     def test_a_summary_over_the_cap_loses_its_middle_and_says_so(self):
         self.use_kiro()

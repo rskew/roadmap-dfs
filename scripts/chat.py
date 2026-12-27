@@ -165,8 +165,14 @@ def transcript_messages(sid, agent="claude"):
     A screen chat's claude keeps the tool (its dialog is answered by the keys of `ptyrelay.claude_answer_keys`), and its codex
     and opencode are asked in the opening prompt to put a question in words (`run.sh --chat`); a question tool they call anyway
     is read here as a card. codex and opencode in a headless turn were not run."""
+    return conversation(turns(sid, agent))
+
+
+def conversation(pieces):
+    """`transcript_messages` over the (role, text, message key[, questions]) pieces `turns` gives, or over the last
+    of them (`tail_turns`): the same rules, so the last message of a tail is the last message of the whole."""
     out, agent_at = [], {}
-    for role, text, key, *ask in turns(sid, agent):
+    for role, text, key, *ask in pieces:
         text = text.strip()
         if ask and ask[0]:                                   # a question asked through the agent's own tool
             if key and key in agent_at:                      # it joins the message its words came in
@@ -253,6 +259,58 @@ def turns(sid, agent):
             except ValueError:
                 continue
             yield from read(rec)
+
+
+TAIL_WINDOWS = (128 * 1024, 1024 * 1024, 8 * 1024 * 1024)   # how much of the end of a transcript is read for the last words, then the whole of it
+STORE_ROWS = (40, 400)      # and how many of the last rows of opencode's store, then all of them
+
+
+def tail_turns(sid, agent, window):
+    """(pieces, whole): what `turns` gives for the last `window` bytes of a session's transcript (or its last `window`
+    rows of opencode's store), and whether that is the whole conversation (`window` None, or as big as it). A line the
+    read cut is dropped."""
+    read = READERS.get(agent)
+    if not sid or not read:
+        return [], True
+    if agent in STORES:
+        return list(opencode_turns(sid, window)), window is None
+    path = transcript_file(sid, agent)
+    try:
+        size = os.path.getsize(path) if path else 0
+    except OSError:
+        return [], True
+    if window is None or window >= size:
+        return list(turns(sid, agent)), True
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(size - window)
+            data = fh.read()
+    except OSError:
+        return [], True
+    out = []
+    for line in data.decode("utf-8", errors="replace").splitlines()[1:]:       # the first is cut
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        out += read(rec)
+    return out, False
+
+
+def last_message(sid, agent):
+    """(role, text) of the last message of a conversation, as `transcript_messages` shows it (not an opening prompt), or
+    None when it has none. Read from the end of the transcript, a wider piece of it each time until that holds a whole
+    message that something comes before (a message of several lines, or one longer than the piece, may begin before it),
+    so a chat's last words cost the end of the file and not the whole of it."""
+    for window in (*(STORE_ROWS if agent in STORES else TAIL_WINDOWS), None):
+        pieces, whole = tail_turns(sid, agent, window)
+        got = conversation(pieces)
+        said = [i for i, m in enumerate(got) if m["role"] != "prompt"]
+        if said and (whole or said[-1] > 0):
+            return got[said[-1]]["role"], got[said[-1]]["text"]
+        if whole:
+            return None
+    return None
 
 
 def claude_turns(rec):
@@ -345,7 +403,7 @@ def opencode_query(sql, args=(), unreadable=()):
         return unreadable
 
 
-def opencode_turns(sid):
+def opencode_turns(sid, last=None):
     """(role, text, message id) for an opencode session, from its `session_message` table
     (opencode 2.1.1): a row's `type` is `user`, `assistant` or `idle` (a turn marker), and its
     `data` holds the words, a user's as `text` and an assistant's as the `text` items of
@@ -356,9 +414,14 @@ def opencode_turns(sid):
     (a Bun bug), and the crashed attempt may already have stored the message the new one stores.
     The rows alone cannot tell that from an author who sends the same words again after a turn
     that stored no answer (an error, or Stop): that is read once too."""
-    rows = opencode_query(
-        "select id, type, data from session_message where session_id = ? and type in ('user', 'assistant') "
-        "order by seq, id", (sid,))
+    if last:        # only the last rows (the Chats list wants the last words): the newest first, then put in order
+        rows = opencode_query(
+            "select id, type, data from session_message where session_id = ? and type in ('user', 'assistant') "
+            "order by seq desc, id desc limit ?", (sid, last))[::-1]
+    else:
+        rows = opencode_query(
+            "select id, type, data from session_message where session_id = ? and type in ('user', 'assistant') "
+            "order by seq, id", (sid,))
     out, last = [], None        # last: the (type, text) of the row before, to see a repeated message
     for mid, kind, data in rows:
         try:
@@ -943,6 +1006,7 @@ class Chats:
         self.kept = {}      # scope -> [(a message whose turn was stopped or failed before the transcript recorded it, how many transcript messages came before it)]
         self.row_kept = {}  # scope -> (what its Chats row was read from, the parts of the row that took reading a conversation)
         self.list_lock = threading.Lock()   # one Chats list is built at a time
+        self.reading = threading.local()    # `.records`: the records read so far by the list this thread is building
 
     # ── the record: just the session id ────────────────────────────────────────────────
     def path(self, scope):
@@ -1000,11 +1064,18 @@ class Chats:
         return self.state(scope)
 
     def record(self, scope):
+        memo = getattr(self.reading, "records", None)       # while this thread builds the Chats list, each record is read once
+        if memo is not None and scope in memo:
+            return memo[scope]
         try:
             rec = json.loads(self.path(scope).read_text())
         except (OSError, ValueError):
-            return {}
-        return rec if isinstance(rec, dict) else {}
+            rec = {}
+        if not isinstance(rec, dict):
+            rec = {}
+        if memo is not None:
+            memo[scope] = rec
+        return rec
 
     def sid(self, scope):
         return self.record(scope).get("sid", "")
@@ -1660,13 +1731,19 @@ class Chats:
         return (tuple(sessions), tuple(stamps)), max((st[0] for st in stamps if st), default=0)
 
     def row_parts(self, scope, sid, agent):
-        """The parts of a Chats row that come from reading a conversation: the numbers and the last words, when it
-        last changed, and how full its context is. Parsing the transcripts is the cost, so these are kept
-        (`row_kept`) while the files they were read from are as they were."""
-        messages = [m for m in transcript_messages(sid, agent) if m["role"] != "prompt"]   # the conversation, not what opened it
-        before = [m for m in self.earlier(scope, sid) if m["role"] != "note"]    # what a compaction by summary left: the chat view shows it too
-        last = (messages or before or [dict(role="", text="")])[-1]
-        return dict(has=bool(messages or before), count=len(before) + len(messages), role=last["role"], last=last["text"][:160],
+        """The parts of a Chats row that come from reading a conversation: its last words (read from the end of the
+        transcript, not the whole of it: `last_message`; an earlier session's when this one has none yet, as a
+        compaction by summary leaves it), when it last changed, and how full its context is. Kept (`row_kept`) while
+        the files they were read from are as they were."""
+        got = last_message(sid, agent)
+        if got is None:     # what a compaction by summary left: the chat view shows it too
+            for r in reversed(self.prior(scope)):
+                if r["sid"] != sid:
+                    got = last_message(r["sid"], r.get("agent") if r.get("agent") in AGENTS else "claude")
+                    if got is not None:
+                        break
+        role, text = got or ("", "")
+        return dict(has=got is not None, role=role, last=text[:160],
                     mtime=transcript_mtime(sid, agent), context=context_of(sid, agent))
 
     def list(self):
@@ -1677,7 +1754,11 @@ class Chats:
         has it open) is asked each time. One list is built at a time, so a page that asks while the server's first
         build runs waits for it and then finds every row kept, and does not read every transcript again beside it."""
         with self.list_lock:
-            return self.build_list()
+            self.reading.records = {}       # a row asks for its record seven times; the list changes none, so it is read once
+            try:
+                return self.build_list()
+            finally:
+                self.reading.records = None
 
     def build_list(self):
         out = []
@@ -1716,7 +1797,7 @@ class Chats:
                     cmds = list(process_commands())
                 elsewhere = running_elsewhere(sid, agent=agent, cmds=cmds)
             updated = parts["mtime"] or p.stat().st_mtime
-            out.append(dict(scope=scope, title=title, count=parts["count"], role=parts["role"], last=parts["last"],
+            out.append(dict(scope=scope, title=title, role=parts["role"], last=parts["last"],
                             updated=updated, live=live, busy=busy, agent=agent, backend=self.backend(scope),
                             context=dict(parts["context"]) if parts["context"] else None,
                             ended=self.is_ended(scope, live, busy or elsewhere, mtime=parts["mtime"])))

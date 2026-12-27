@@ -3321,7 +3321,7 @@ class UI(WorkMixin):
                 state, attr = "● open", curses.color_pair(2)
             else:
                 state, attr = "", 0
-            head = "%s %-8s %-8s %-10s %3d  " % (">" if sel else " ", c["scope"], c["agent"], state, c["count"])
+            head = "%s %-8s %-8s %-10s  " % (">" if sel else " ", c["scope"], c["agent"], state)
             who = {"you": "you: ", "agent": "", "error": "error: "}.get(c["role"], "")
             ctx = c.get("context") or {}
             if ctx.get("text"):     # how full the session is, ahead of the last message; at the checkpoint it is bold and marked

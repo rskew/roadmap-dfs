@@ -601,7 +601,7 @@ const FLOWS = {
     const { page, errors } = await open(b, { viewport: { width: 360, height: 520 }, hasTouch: true });
     const state = { messages: [{ role: "you", text: "where are we?" }, { role: "agent", text: "W81.10 is open." }], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "codex" };
     await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
-    await page.route("**/api/chats", r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ chats: [{ scope: "W9", count: 2, role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "codex" }] }) }));
+    await page.route("**/api/chats", r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ chats: [{ scope: "W9", role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "codex" }] }) }));
     await task(page, "W9");
     await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
     await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg").length === 2);
@@ -657,8 +657,8 @@ const FLOWS = {
       r.fulfill({ contentType: "application/json", body: JSON.stringify(state) });
     });
     const chats = () => [
-      { scope: "W9", title: state.title, count: 2, role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "claude", ended: false },
-      { scope: "project", title: "", count: 1, role: "agent", last: "Nothing else is open.", updated: Date.now() / 1000 - 60, live: false, busy: false, agent: "claude", ended: false }];
+      { scope: "W9", title: state.title, role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "claude", ended: false },
+      { scope: "project", title: "", role: "agent", last: "Nothing else is open.", updated: Date.now() / 1000 - 60, live: false, busy: false, agent: "claude", ended: false }];
     await page.route("**/api/chats", r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ chats: chats() }) }));
     await task(page, "W9");
     await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
@@ -974,8 +974,8 @@ const FLOWS = {
   async chat_end(b) {
     const { page, errors } = await open(b, { viewport: { width: 360, height: 640 }, hasTouch: true });
     const state = { messages: [{ role: "you", text: "where are we?" }, { role: "agent", text: "W81.10 is open." }], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "claude", ended: false };
-    const chats = [{ scope: "W9", count: 2, role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "claude", ended: false },
-                   { scope: "project", count: 2, role: "agent", last: "All done.", updated: Date.now() / 1000 - 90, live: false, busy: false, agent: "claude", ended: true }];
+    const chats = [{ scope: "W9", role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "claude", ended: false },
+                   { scope: "project", role: "agent", last: "All done.", updated: Date.now() / 1000 - 90, live: false, busy: false, agent: "claude", ended: true }];
     let ended = 0;
     await page.route("**/api/chat/**", r => {
       if (r.request().url().endsWith("/api/chat/end")) { ended++; state.ended = true; chats[0].ended = true; }
@@ -1055,8 +1055,8 @@ const FLOWS = {
   async chat_drafts(b) {
     const { page, errors } = await open(b, { viewport: { width: 360, height: 640 }, hasTouch: true });
     const state = { messages: [{ role: "you", text: "where are we?" }, { role: "agent", text: "W81.10 is open." }], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "claude", ended: true };
-    const chats = [{ scope: "W9", count: 2, role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "claude", ended: true },
-                   { scope: "project", count: 2, role: "agent", last: "All done.", updated: Date.now() / 1000 - 90, live: false, busy: false, agent: "claude", ended: true }];
+    const chats = [{ scope: "W9", role: "agent", last: "W81.10 is open.", updated: Date.now() / 1000, live: false, busy: false, agent: "claude", ended: true },
+                   { scope: "project", role: "agent", last: "All done.", updated: Date.now() / 1000 - 90, live: false, busy: false, agent: "claude", ended: true }];
     await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
     await page.route("**/api/chats", r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ chats }) }));
     await page.evaluate(() => { location.hash = "#/chats"; }); await page.waitForSelector(".endedchats");

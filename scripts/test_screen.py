@@ -1066,7 +1066,7 @@ class LOpensTheLastRunAtItsEnd(unittest.TestCase):
 
 
 def a_chat(scope, ended=False, **kw):
-    return dict(dict(scope=scope, count=2, role="agent", last="hello", updated=1, live=False,
+    return dict(dict(scope=scope, role="agent", last="hello", updated=1, live=False,
                      busy=False, agent="claude", ended=ended), **kw)
 
 
