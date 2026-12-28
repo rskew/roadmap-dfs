@@ -384,6 +384,11 @@ if [ "$MODE" = chat ]; then
   # from chat.py's record) the session is started under that id, or RESUMED when it already has
   # a transcript, so what is said here is on the page and what was said on the page is here.
   # A resumed session needs no opening prompt: it already has one.
+  # The model the author chose for this chat on the page (tui.py `chat_env` sets CHAT_MODEL from chat.py's record):
+  # claude and kiro are told it here as on a page turn, first launch or resumed; codex and opencode read theirs
+  # from their own config and are never given it.
+  chat_model=()
+  { [ "$AGENT" = claude ] || [ "$AGENT" = kiro ]; } && [ -n "${CHAT_MODEL:-}" ] && chat_model=(--model "$CHAT_MODEL")
   chat_session=()
   if [ "$AGENT" = claude ] && [ -n "${CHAT_SID:-}" ]; then
     if [ -n "${CHAT_RESUME:-}" ]; then
@@ -404,7 +409,7 @@ if [ "$MODE" = chat ]; then
         printf '%s' "$CHAT_PROMPT" | "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" exec --json "${PERMISSION_ARGV[@]}" - \
           | python3 "$HERE/chat.py" --codex-result > "$opening_json" || true
       elif [ "$AGENT" = kiro ]; then
-        "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" --output-format stream-json --no-interactive "${PERMISSION_ARGV[@]}" -- "$CHAT_PROMPT" 2>&1 < /dev/null \
+        "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" --output-format stream-json --no-interactive "${PERMISSION_ARGV[@]}" "${chat_model[@]}" -- "$CHAT_PROMPT" 2>&1 < /dev/null \
           | python3 "$HERE/chat.py" --kiro-result > "$opening_json" || true
       else
         printf '%s' "$CHAT_PROMPT" | opencode_turn "${PERMISSION_ARGV[@]}" \
@@ -427,9 +432,9 @@ if [ "$MODE" = chat ]; then
   fi
   echo "dfs_run: opening an interactive $AGENT session for $chat_subject"
   if [ -n "$CHAT_PROMPT" ]; then
-    exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${PERMISSION_ARGV[@]}" "${CHAT_PROMPT_FLAG[@]}" "$CHAT_PROMPT"
+    exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${chat_model[@]}" "${PERMISSION_ARGV[@]}" "${CHAT_PROMPT_FLAG[@]}" "$CHAT_PROMPT"
   fi
-  exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${PERMISSION_ARGV[@]}"
+  exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${chat_model[@]}" "${PERMISSION_ARGV[@]}"
 fi
 
 # One turn of a chat, for the web page: the author's message on stdin, the agent's reply as

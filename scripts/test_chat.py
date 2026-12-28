@@ -565,6 +565,41 @@ class Chat(unittest.TestCase):
         self.chats.save_sid("W1", "sess_k1", "claude")      # the chat is under another agent than the model was chosen for
         self.assertEqual(self.chats.model("W1"), "", "a kiro name is not passed to claude")
 
+    def test_a_screen_chat_runs_on_the_model_chosen_for_it_when_new_and_when_resumed(self):
+        import tui      # chat_env is what the terminal screen's `c` starts the chat with
+        chat_env = lambda agent: tui.UI.chat_env(None, "W1", agent)
+        run = lambda *args, **env: subprocess.run([str(HERE / "run.sh"), *args, "W1"], cwd=self.root, text=True, capture_output=True,
+                                                  env=dict(os.environ, **env))
+        # claude: a new screen chat and a resumed one are both told the model
+        self.assertNotIn("CHAT_MODEL", chat_env("claude"), "none chosen: the agent's own")
+        r = run("--chat", **{k: v for k, v in chat_env("claude").items() if k.startswith("CHAT_")})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("--model", self.calls()[-1])
+        self.chats.set_model("W1", "haiku")
+        self.assertEqual(chat_env("claude")["CHAT_MODEL"], "haiku")
+        for resume in ("", "1"):
+            self.log.unlink(missing_ok=True)
+            env = {k: v for k, v in chat_env("claude").items() if k.startswith("CHAT_")}
+            env.pop("CHAT_RESUME", None)
+            r = run("--chat", **env, **({"CHAT_RESUME": resume} if resume else {}))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("--model haiku", self.calls()[0], "a screen chat is told the model chosen on the page")
+            self.assertEqual("--resume" in self.calls()[0], bool(resume))
+        # kiro: the opening turn (headless) and the resumed interactive chat are both told it
+        self.chats.clear("W1")
+        self.use_kiro()
+        self.chats.set_model("W1", "claude-sonnet-5.5")
+        env = chat_env("kiro")
+        self.assertEqual(env["CHAT_MODEL"], "claude-sonnet-5.5")
+        self.log.unlink(missing_ok=True)
+        r = run("--kiro", "--chat", CHAT_SHARE="1", CHAT_MODEL=env["CHAT_MODEL"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        opening, interactive = [c for c in self.calls() if c.startswith("chat") and "--list-models" not in c][:2]
+        self.assertIn("--no-interactive", opening)
+        self.assertIn("--model claude-sonnet-5.5", opening, "the opening turn is on the chosen model")
+        self.assertIn("--resume-id", interactive)
+        self.assertIn("--model claude-sonnet-5.5", interactive, "so is the chat that resumes it")
+
     def a_transcript(self, sid, said, age=60):
         """A claude transcript of `sid` holding these (you, agent) exchanges, `age` seconds old: old enough to be trusted."""
         p = self.root / "home" / ".claude" / "projects" / "proj" / (sid + ".jsonl")
