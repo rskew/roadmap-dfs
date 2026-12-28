@@ -543,6 +543,22 @@ class Web(unittest.TestCase):
             dfs_web.WORK["enabled"] = True
             dfs_web.CHAT["chats"] = saved
 
+    def test_a_chat_is_given_a_model_through_the_page_and_it_is_off_with_the_work(self):
+        saved = dfs_web.CHAT["chats"]
+        dfs_web.CHAT["chats"] = None
+        try:
+            status, st, _ = self.call("POST", "/api/chat/model", dict(scope="W1", model="haiku"))
+            self.assertEqual((status, st["model"]), (200, "haiku"))
+            self.assertEqual(self.call("GET", "/api/chat/W1")[1]["model"], "haiku")
+            self.assertEqual(self.call("POST", "/api/chat/model", dict(scope="W1", model="-x"))[0], 409)
+            self.assertEqual(self.call("POST", "/api/chat/model", dict(scope="W9", model="haiku"))[0], 409)
+            self.assertEqual(self.call("POST", "/api/chat/model", dict(scope="W1", model=""))[1]["model"], "")
+            dfs_web.WORK["enabled"] = False
+            self.assertEqual(self.call("POST", "/api/chat/model", dict(scope="W1", model="haiku"))[0], 403)
+        finally:
+            dfs_web.WORK["enabled"] = True
+            dfs_web.CHAT["chats"] = saved
+
     def test_a_chat_is_titled_through_the_page_and_the_title_is_off_with_the_work(self):
         saved = dfs_web.CHAT["chats"]
         dfs_web.CHAT["chats"] = None

@@ -169,6 +169,7 @@ for a in "$@"; do
   if [ "$rest" = 1 ]; then prompt="$a"; continue; fi
   [ "$a" = -- ] && { rest=1; continue; }
   [ "$prev" = --resume-id ] && sid="$a"
+  [ "$prev" = --model ] && echo "model: $a" >> "$CHAT_STUB_LOG"
   prev="$a"
 done
 echo "prompt: $prompt" >> "$CHAT_STUB_LOG"
@@ -525,6 +526,44 @@ class Chat(unittest.TestCase):
         self.chats.set_title("W1", "again")
         self.assertEqual(self.chats.clear("W1")["title"], "", "a new chat has a new aim: the title goes with the record")
         self.assertEqual(self.chats.list(), [])
+
+    def test_a_chat_runs_its_turns_on_the_model_chosen_for_it(self):
+        self.assertEqual(self.chats.state("W1")["model"], "", "none chosen: the agent's own")
+        self.assertIn("opus", self.chats.state("W1")["model_choices"], "claude's list")
+        self.chats.send("W1", "first")
+        self.settle("W1")
+        self.assertNotIn("--model", self.calls()[-1], "no choice, no flag")
+        self.assertEqual(self.chats.set_model("W1", " haiku ")["model"], "haiku")
+        self.chats.send("W1", "second")
+        self.settle("W1")
+        self.assertIn("--resume ", self.calls()[-1], "a resumed turn")
+        self.assertIn("--model haiku", self.calls()[-1], "is told the model")
+        self.assertEqual(self.chats.save_sid("W1", self.chats.sid("W1"), "claude"), None)
+        self.assertEqual(self.chats.model("W1"), "haiku", "the session id being saved keeps it")
+        self.assertEqual(self.chats.set_model("W1", "")["model"], "", "blank takes it off")
+        self.chats.send("W1", "third")
+        self.settle("W1")
+        self.assertNotIn("--model", self.calls()[-1])
+
+    def test_a_model_is_refused_when_it_is_not_a_name_or_the_agent_is_not_told_one(self):
+        for bad in ("-x", "a b", "x;y", 5):
+            with self.assertRaises(ValueError):
+                self.chats.set_model("W1", bad)
+        self.chats.save_sid("W1", "s-codex", "codex")
+        with self.assertRaises(ValueError):
+            self.chats.set_model("W1", "gpt")
+        self.assertEqual(self.chats.state("W1")["model_choices"], [], "codex reads its own config: nothing to offer")
+
+    def test_a_kiro_chat_is_told_the_model_chosen_for_it_and_a_claude_name_is_refused(self):
+        self.chats.save_sid("W1", "sess_k1", "kiro")
+        with self.assertRaises(ValueError):
+            self.chats.set_model("W1", "opus")      # a claude name: kiro has no such model
+        self.chats.set_model("W1", "claude-sonnet-5.5")
+        self.chats.send("W1", "hello kiro")
+        self.settle("W1")
+        self.assertIn("model: claude-sonnet-5.5", self.calls())
+        self.chats.save_sid("W1", "sess_k1", "claude")      # the chat is under another agent than the model was chosen for
+        self.assertEqual(self.chats.model("W1"), "", "a kiro name is not passed to claude")
 
     def a_transcript(self, sid, said, age=60):
         """A claude transcript of `sid` holding these (you, agent) exchanges, `age` seconds old: old enough to be trusted."""
