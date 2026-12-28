@@ -963,6 +963,35 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // The chat's top bar offers the agent's models for claude and kiro, none for codex; a choice is posted, and a running agent's list is fixed.
+  async chat_model(b) {
+    const { page, errors } = await open(b, { viewport: { width: 720, height: 520 } });
+    const state = { messages: [{ role: "you", text: "where are we?" }, { role: "agent", text: "W9.2 is open." }], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "claude",
+                    model: "sonnet", model_choices: ["opus", "sonnet", "haiku"] };
+    const posted = [];
+    await page.route("**/api/chat/**", r => {
+      if (r.request().method() === "POST" && r.request().url().endsWith("/api/chat/model")) { const m = JSON.parse(r.request().postData()).model; posted.push(m); state.model = m; }
+      r.fulfill({ contentType: "application/json", body: JSON.stringify(state) });
+    });
+    await task(page, "W9");
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    await page.waitForFunction(() => !document.querySelector("#chat-model").hidden);
+    same(await page.$eval("#chat-model", e => [...e.options].map(o => o.value)), ["", "opus", "sonnet", "haiku"], "the agent's own first, then its models");
+    same(await page.$eval("#chat-model", e => e.value), "sonnet", "the list shows the chat's model");
+    if (process.env.DFS_SHOT) await page.screenshot({ path: process.env.DFS_SHOT });
+    await page.selectOption("#chat-model", "haiku");
+    await page.waitForFunction(() => /haiku/.test(document.querySelector("#toast").textContent));
+    same(posted, ["haiku"], "the choice is posted");
+    state.live = true;
+    await page.click("[data-act=chatclose]"); await page.click("#tabs [data-act=chat]");
+    await page.waitForFunction(() => document.querySelector("#chat-model").disabled);
+    assert(/fixed/.test(await page.$eval("#chat-log", e => e.textContent)), "the log says a running agent's model is fixed");
+    state.live = false; state.agent = "codex"; state.model = ""; state.model_choices = [];
+    await page.click("[data-act=chatclose]"); await page.click("#tabs [data-act=chat]");
+    await page.waitForFunction(() => document.querySelector("#chat-model").hidden);
+    same(errors, [], "no page errors");
+  },
+
   // A request that never gets an answer (a phone's browser after another app was on top) must not wipe the chat or
   // stop its poll: the conversation stays under a notice, the page asks again, and it reads at once on coming back.
   async chat_lost(b) {

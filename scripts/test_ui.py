@@ -331,6 +331,9 @@ class Flows(unittest.TestCase):
     def test_a_chat_at_its_usage_limit_says_so_above_the_box_and_when_it_resets(self):
         self.flow("chat_backend")
 
+    def test_a_chat_lists_its_agents_models_posts_a_choice_and_fixes_a_running_agents(self):
+        self.flow("chat_model")
+
     def test_a_chat_keeps_its_log_and_asks_again_when_the_server_cannot_be_reached(self):
         self.flow("chat_lost")
 
