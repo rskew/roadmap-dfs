@@ -1211,7 +1211,7 @@ class Chats:
             raise ValueError("%s reads its model from its own config, not from here" % agent)
         if name and name != "default" and not MODEL_NAME.match(name):
             raise ValueError("%r is not a model name: letters, digits and . _ : [ ] -, not starting with -" % name)
-        if agent == "kiro" and name in MODEL_CHOICES["claude"] and name != "default" and name not in kiro_models():
+        if agent == "kiro" and name in MODEL_CHOICES["claude"] and name not in kiro_models():
             raise ValueError("kiro has no model %r (that is a claude name); its models are: %s" % (name, ", ".join(kiro_models())))
         with self.lock:
             rec = self.record(scope)

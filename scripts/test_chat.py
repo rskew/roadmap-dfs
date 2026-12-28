@@ -558,6 +558,8 @@ class Chat(unittest.TestCase):
         self.chats.save_sid("W1", "sess_k1", "kiro")
         with self.assertRaises(ValueError):
             self.chats.set_model("W1", "opus")      # a claude name: kiro has no such model
+        with self.assertRaises(ValueError):
+            self.chats.set_model("W1", "default")   # claude's "default" is no kiro model either: run.sh would pass it on
         self.chats.set_model("W1", "claude-sonnet-5.5")
         self.chats.send("W1", "hello kiro")
         self.settle("W1")
