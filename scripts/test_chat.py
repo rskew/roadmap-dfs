@@ -169,6 +169,7 @@ for a in "$@"; do
   if [ "$rest" = 1 ]; then prompt="$a"; continue; fi
   [ "$a" = -- ] && { rest=1; continue; }
   [ "$prev" = --resume-id ] && sid="$a"
+  [ "$prev" = --model ] && echo "model: $a" >> "$CHAT_STUB_LOG"
   prev="$a"
 done
 echo "prompt: $prompt" >> "$CHAT_STUB_LOG"
@@ -525,6 +526,81 @@ class Chat(unittest.TestCase):
         self.chats.set_title("W1", "again")
         self.assertEqual(self.chats.clear("W1")["title"], "", "a new chat has a new aim: the title goes with the record")
         self.assertEqual(self.chats.list(), [])
+
+    def test_a_chat_runs_its_turns_on_the_model_chosen_for_it(self):
+        self.assertEqual(self.chats.state("W1")["model"], "", "none chosen: the agent's own")
+        self.assertIn("opus", self.chats.state("W1")["model_choices"], "claude's list")
+        self.chats.send("W1", "first")
+        self.settle("W1")
+        self.assertNotIn("--model", self.calls()[-1], "no choice, no flag")
+        self.assertEqual(self.chats.set_model("W1", " haiku ")["model"], "haiku")
+        self.chats.send("W1", "second")
+        self.settle("W1")
+        self.assertIn("--resume ", self.calls()[-1], "a resumed turn")
+        self.assertIn("--model haiku", self.calls()[-1], "is told the model")
+        self.assertEqual(self.chats.save_sid("W1", self.chats.sid("W1"), "claude"), None)
+        self.assertEqual(self.chats.model("W1"), "haiku", "the session id being saved keeps it")
+        self.assertEqual(self.chats.set_model("W1", "")["model"], "", "blank takes it off")
+        self.chats.send("W1", "third")
+        self.settle("W1")
+        self.assertNotIn("--model", self.calls()[-1])
+
+    def test_a_model_is_refused_when_it_is_not_a_name_or_the_agent_is_not_told_one(self):
+        for bad in ("-x", "a b", "x;y", 5):
+            with self.assertRaises(ValueError):
+                self.chats.set_model("W1", bad)
+        self.chats.save_sid("W1", "s-codex", "codex")
+        with self.assertRaises(ValueError):
+            self.chats.set_model("W1", "gpt")
+        self.assertEqual(self.chats.state("W1")["model_choices"], [], "codex reads its own config: nothing to offer")
+
+    def test_a_kiro_chat_is_told_the_model_chosen_for_it_and_a_claude_name_is_refused(self):
+        self.chats.save_sid("W1", "sess_k1", "kiro")
+        with self.assertRaises(ValueError):
+            self.chats.set_model("W1", "opus")      # a claude name: kiro has no such model
+        with self.assertRaises(ValueError):
+            self.chats.set_model("W1", "default")   # claude's "default" is no kiro model either: run.sh would pass it on
+        self.chats.set_model("W1", "claude-sonnet-5.5")
+        self.chats.send("W1", "hello kiro")
+        self.settle("W1")
+        self.assertIn("model: claude-sonnet-5.5", self.calls())
+        self.chats.save_sid("W1", "sess_k1", "claude")      # the chat is under another agent than the model was chosen for
+        self.assertEqual(self.chats.model("W1"), "", "a kiro name is not passed to claude")
+
+    def test_a_screen_chat_runs_on_the_model_chosen_for_it_when_new_and_when_resumed(self):
+        import tui      # chat_env is what the terminal screen's `c` starts the chat with
+        chat_env = lambda agent: tui.UI.chat_env(None, "W1", agent)
+        run = lambda *args, **env: subprocess.run([str(HERE / "run.sh"), *args, "W1"], cwd=self.root, text=True, capture_output=True,
+                                                  env=dict(os.environ, **env))
+        # claude: a new screen chat and a resumed one are both told the model
+        self.assertNotIn("CHAT_MODEL", chat_env("claude"), "none chosen: the agent's own")
+        r = run("--chat", **{k: v for k, v in chat_env("claude").items() if k.startswith("CHAT_")})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("--model", self.calls()[-1])
+        self.chats.set_model("W1", "haiku")
+        self.assertEqual(chat_env("claude")["CHAT_MODEL"], "haiku")
+        for resume in ("", "1"):
+            self.log.unlink(missing_ok=True)
+            env = {k: v for k, v in chat_env("claude").items() if k.startswith("CHAT_")}
+            env.pop("CHAT_RESUME", None)
+            r = run("--chat", **env, **({"CHAT_RESUME": resume} if resume else {}))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("--model haiku", self.calls()[0], "a screen chat is told the model chosen on the page")
+            self.assertEqual("--resume" in self.calls()[0], bool(resume))
+        # kiro: the opening turn (headless) and the resumed interactive chat are both told it
+        self.chats.clear("W1")
+        self.use_kiro()
+        self.chats.set_model("W1", "claude-sonnet-5.5")
+        env = chat_env("kiro")
+        self.assertEqual(env["CHAT_MODEL"], "claude-sonnet-5.5")
+        self.log.unlink(missing_ok=True)
+        r = run("--kiro", "--chat", CHAT_SHARE="1", CHAT_MODEL=env["CHAT_MODEL"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        opening, interactive = [c for c in self.calls() if c.startswith("chat") and "--list-models" not in c][:2]
+        self.assertIn("--no-interactive", opening)
+        self.assertIn("--model claude-sonnet-5.5", opening, "the opening turn is on the chosen model")
+        self.assertIn("--resume-id", interactive)
+        self.assertIn("--model claude-sonnet-5.5", interactive, "so is the chat that resumes it")
 
     def a_transcript(self, sid, said, age=60):
         """A claude transcript of `sid` holding these (you, agent) exchanges, `age` seconds old: old enough to be trusted."""

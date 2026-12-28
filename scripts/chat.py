@@ -62,7 +62,7 @@ import context as dfs_context   # noqa: E402
 import chatlog   # noqa: E402
 import limit as dfs_limit   # noqa: E402
 import uuid
-from work import AGENTS, agent_file, read_agent   # noqa: E402
+from work import AGENTS, MODEL_AGENTS, MODEL_CHOICES, MODEL_NAME, agent_file, kiro_models, read_agent   # noqa: E402
 
 
 def turn_limit(agent, stdout, error):
@@ -1098,7 +1098,7 @@ class Chats:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
         rec = dict(sid=sid, agent=agent)
-        for kept in ("ended", "backend", "title", "prior"):       # ending a chat, the limit its backend is under, its title and the earlier sessions a compaction left are kept when its session id is rewritten
+        for kept in ("ended", "backend", "title", "prior", "model", "model_agent"):       # ending a chat, the limit its backend is under, its title, its model and the earlier sessions a compaction left are kept when its session id is rewritten
             if kept in self.record(scope):
                 rec[kept] = self.record(scope)[kept]
         tmp.write_text(json.dumps(rec))
@@ -1174,6 +1174,60 @@ class Chats:
             tmp.write_text(json.dumps(rec))
             os.replace(tmp, p)
             chatlog.log(scope, "chat titled: %s" % (title or "(none)"))
+        self.on_change()
+        return self.state(scope)
+
+    def model(self, scope):
+        """The model the author chose for this chat's next turns: "" when none (the agent's own default), and
+        for a chat that has begun under another agent than the choice was made for, since a model's name is one
+        agent's (claude's `opus`, kiro's `claude-opus-5.5`)."""
+        rec = self.record(scope)
+        name = rec.get("model")
+        agent = self.agent(scope)
+        if not isinstance(name, str) or agent not in MODEL_AGENTS or rec.get("model_agent") != agent:
+            return ""
+        return name
+
+    def model_choices(self, scope):
+        """The models the page offers for this chat's agent, as the work does (`kiro_models()` for kiro, claude's
+        aliases for claude); empty for codex and opencode, which read theirs from their own config. A name kept
+        that is not listed is added."""
+        agent = self.agent(scope)
+        listed = kiro_models() if agent == "kiro" else list(MODEL_CHOICES.get(agent, []))
+        kept = self.model(scope)
+        if listed and kept and kept not in listed:
+            listed.append(kept)
+        return listed
+
+    def set_model(self, scope, name):
+        """Choose the model this chat's agent (claude or kiro) runs on from its next turn; "" takes the choice
+        away (the agent's own default). A turn already answering is not changed. ValueError says why not."""
+        self.check(scope)
+        if not isinstance(name, str):
+            raise ValueError("a model is a name")
+        name = name.strip()
+        agent = self.agent(scope)
+        if agent not in MODEL_AGENTS:
+            raise ValueError("%s reads its model from its own config, not from here" % agent)
+        if name and name != "default" and not MODEL_NAME.match(name):
+            raise ValueError("%r is not a model name: letters, digits and . _ : [ ] -, not starting with -" % name)
+        if agent == "kiro" and name in MODEL_CHOICES["claude"] and name not in kiro_models():
+            raise ValueError("kiro has no model %r (that is a claude name); its models are: %s" % (name, ", ".join(kiro_models())))
+        with self.lock:
+            rec = self.record(scope)
+            if name:
+                rec["model"], rec["model_agent"] = name, agent
+            elif "model" in rec:
+                del rec["model"]
+                rec.pop("model_agent", None)
+            else:
+                return self.state(scope)
+            p = self.path(scope)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rec))
+            os.replace(tmp, p)
+            chatlog.log(scope, "chat model: %s" % (name or "(the agent's own)"))
         self.on_change()
         return self.state(scope)
 
@@ -1267,6 +1321,7 @@ class Chats:
                         activity=activity(sid, agent, started - 1) if started else None,   # -1: the turn's first line may be stamped just before it began here
                         screen=bool(w and w.has_screen), live=live,
                         elsewhere=elsewhere, agent=agent, backend=backend, context=context_of(sid, agent),
+                        model=self.model(scope), model_choices=self.model_choices(scope),   # the page's list: empty for an agent that is not told a model
                         compact=agent in CHAT_AGENTS and bool(sid), compact_by="command" if agent in COMPACTS else "summary",      # the page offers Compact; by the agent's own command (the session stays) or by a summary (a new session)
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
 
@@ -1596,6 +1651,10 @@ class Chats:
             env.pop("CHAT_SID", None)
             env.pop("CHAT_RESUME", None)
             env.pop("CHAT_INBOX", None)
+            env.pop("CHAT_MODEL", None)
+            chosen = self.model(scope)
+            if chosen and agent == self.agent(scope):
+                env["CHAT_MODEL"] = chosen     # run.sh adds `--model` for claude and kiro, a first turn or a resumed one
             if agent in STEERED:
                 env["CHAT_INBOX"] = self.box(scope)      # run.sh names it in the agent's hooks
             if not new_sid and agent == "claude":

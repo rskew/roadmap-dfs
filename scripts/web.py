@@ -1448,6 +1448,8 @@ def chat_act(name, body=None, scope=None):
             return chats().unarchive(need(body, "scope", "a scope"))
         if name == "chat/new":
             return chats().add(need(body, "task", "a task"), archive_old=bool(body.get("archive_old")))
+        if name == "chat/model":
+            return chats().set_model(need(body, "scope", "a scope"), body.get("model", ""))
         if name == "chat/title":
             return chats().set_title(need(body, "scope", "a scope"), body.get("title", ""))
         if name == "chat":

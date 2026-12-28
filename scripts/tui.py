@@ -4844,6 +4844,11 @@ class UI(WorkMixin):
         env = dict(os.environ, **({"CHAT_SID": sid} if sid else {}), **({"CHAT_RESUME": "1"} if resume else {}))
         if agent != "claude":
             env["CHAT_SHARE"] = "1"
+        env.pop("CHAT_MODEL", None)
+        chats = dfs_chat.Chats()
+        chosen = chats.model(scope)
+        if chosen and agent == chats.agent(scope) and agent in dfs_chat.MODEL_AGENTS:
+            env["CHAT_MODEL"] = chosen      # run.sh --chat adds `--model` for claude and kiro, as on a page turn
         return env
 
     chat_host = None        # the chats running in the background, by scope (ptyrelay.ChatHost)

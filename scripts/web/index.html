@@ -397,6 +397,8 @@ a.shot { display: block; margin: var(--s2) 0; } a.shot img { display: block; max
 #chat[open] { display: flex; }
 .chat-top { flex: none; display: flex; align-items: center; justify-content: center; min-height: calc(48px * var(--z)); padding: 0 var(--s4); border-bottom: var(--rule) solid var(--line); }
 .chat-top .tag { margin-left: var(--s2); }
+/* the model list is a tag-sized drop-down beside the agent's tag: as wide as its longest name, never more than the bar can spare */
+.chat-top select#chat-model { flex: 0 1 auto; width: auto; min-width: 0; max-width: 50%; min-height: 0; padding: 1px var(--s2); }
 /* the chat's title: one wrapped line under the header, saved when Enter is pressed or the box is left */
 #chat-titleform { flex: none; margin: 0; padding: var(--s2) var(--s4); border-bottom: var(--rule) solid var(--line); }
 #chat-titlebox { font-weight: var(--w-strong); }
@@ -544,7 +546,7 @@ hr.md { margin: var(--s2) 0; border: 0; border-top: var(--rule) solid var(--line
 <div id="scrim"></div>
 <dialog id="form"></dialog>
 <dialog id="chat" aria-label="Chat">
-  <div class="chat-top"><span class="cap" id="chat-title"></span><span class="tag" id="chat-agent" hidden></span><span class="tag" id="chat-context" hidden></span></div>
+  <div class="chat-top"><span class="cap" id="chat-title"></span><span class="tag" id="chat-agent" hidden></span><select id="chat-model" class="tag" hidden aria-label="Model for this chat" title="The model this chat's agent runs on, from its next message"></select><span class="tag" id="chat-context" hidden></span></div>
   <form id="chat-titleform"><textarea class="line" id="chat-titlebox" rows="1" maxlength="80" autocomplete="off" enterkeyhint="done" spellcheck="false" aria-label="Chat title" placeholder="Title this chat, to find it by its goal"></textarea></form>
   <div id="chat-log" role="log" aria-live="polite"></div>
   <p id="chat-backend" class="msg error" role="status" hidden></p>
@@ -2235,14 +2237,14 @@ function chatDraw(st) {
   const log = $("#chat-log"), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const who = { prompt: "Prompt", you: "You", agent: "Agent", error: "Not answered", note: "Note" };
   const from = { prompt: "the prompt", you: "you", agent: "the agent", error: "the error line" };   // each Copy button's name says whose message it is
-  const sig = JSON.stringify([st.messages, st.busy, st.busy_for, st.activity, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text]);
+  const sig = JSON.stringify([st.messages, st.busy, st.busy_for, st.activity, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text, st.model, st.model_choices]);
   if (sig === CHAT.last) return;
   // A busy turn changes only the seconds in "Working on it" on most polls. Say them in place: replacing the whole log every 1.5s
   // would tear the Copy buttons out from under a reader's focus or a tap that is in progress.
   // `busy_for` and `activity` are the fields of the signature that may be skipped here: the body below leaves them out and is compared whole,
   // so any other field added to `sig` must be added to `body` too, or its change would be dropped (no redraw, no buttons, no scroll).
   // Both are drawn only in the waiting line, which is written in place whole (`chatWaitText`), so a change in either shows without a redraw.
-  const body = JSON.stringify([st.messages, st.busy, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text]);
+  const body = JSON.stringify([st.messages, st.busy, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text, st.model, st.model_choices]);
   const wait = st.busy && CHAT.last && body === CHAT.body ? log.querySelector(".msg.wait .what") : null;
   CHAT.last = sig; CHAT.body = body; CHAT.messages = st.messages;
   if (wait) { wait.textContent = chatWaitText(st); return; }
@@ -2254,6 +2256,7 @@ function chatDraw(st) {
     if (at === undefined) recallEnd(); else RECALL.at = at;
   }
   $("#chat-agent").textContent = st.agent || ""; $("#chat-agent").hidden = !st.agent;
+  chatModelDraw(st);
   // How full the session is, from its transcript: nothing when the agent gave no reading; at the checkpoint the tag turns to attention, the number stays.
   const cx = st.context && st.context.text ? st.context : null;
   $("#chat-context").hidden = !cx; $("#chat-context").textContent = cx ? cx.text : ""; $("#chat-context").classList.toggle("attention", !!(cx && cx.warn));
@@ -2270,7 +2273,7 @@ function chatDraw(st) {
   // A new message does replace the log: a Copy button that had focus gets it back (the same message's, by index).
   const kept = document.activeElement?.closest?.("#chat-log") && document.activeElement.dataset.act === "chatcopy" ? document.activeElement.dataset.i : null;
   log.innerHTML = (st.ended ? `<p class="muted">Archived. Send a message to pick it up again.</p>` : "")
-    + (st.elsewhere ? `<p class="muted">Another terminal has this conversation open. Type there; what is said shows here.</p>` : st.live ? `<p class="muted">The agent is running in the background: type here, or press <code>c</code> in the terminal to look at it.</p>` : "")
+    + (st.elsewhere ? `<p class="muted">Another terminal has this conversation open. Type there; what is said shows here. Its model is fixed while it runs.</p>` : st.live ? `<p class="muted">The agent is running in the background: type here, or press <code>c</code> in the terminal to look at it. Its model is fixed while it runs.</p>` : "")
     + (st.note ? `<p class="muted">${esc(st.note)}</p>` : "")
     + st.messages.map((m, i) => `<div class="msg ${esc(m.role)}"><div class="msghead"><span class="who cap">${who[m.role] || esc(m.role)}${m.steer ? ` · steering, ${m.steer === "waiting" ? "waiting to be read" : "read"}` : ""}</span>${m.text ? `<button class="btn copy" type="button" data-act="chatcopy" data-i="${i}" aria-label="Copy this message from ${esc(from[m.role] || m.role)}" title="Copy this message">Copy</button>` : ""}</div><div class="what">${m.role === "agent" ? md(m.text) : m.role === "you" ? chatText(m.text) : esc(m.text)}</div>${questionCard(m.question, !m.answered && !st.ended && !st.busy && !st.elsewhere && i === st.messages.length - 1, st.live && st.screen ? (st.agent === "claude" ? "claude" : "screen") : "")}${m.answered ? `<p class="muted">Your answers were sent to claude's question dialog. They show here once claude records them.</p>` : ""}</div>`).join("")
     + (st.busy ? `<div class="msg wait"><span class="who cap">Agent</span><div class="what">${esc(chatWaitText(st))}</div></div>` : "")
@@ -2386,13 +2389,32 @@ async function chatNew(task) {
 function chatOpen(scope, fresh) {
   CHAT.scope = scope; CHAT.last = ""; CHAT.fresh = true; chatLost(false); RECALL.sent = []; recallEnd();
   $("#chat-title").textContent = "Chat · " + (chatTask(scope) === "project" ? PROJECT + (chatNo(scope) ? " · chat " + chatNo(scope) : "") : scope);
-  $("#chat-log").innerHTML = ""; $("#chat-input").value = chatDraft(scope); $("#chat-agent").hidden = true; $("#chat-context").hidden = true;
+  $("#chat-log").innerHTML = ""; $("#chat-input").value = chatDraft(scope); $("#chat-agent").hidden = true; $("#chat-model").hidden = true; $("#chat-context").hidden = true;
   CHAT.title = ""; $("#chat-titlebox").value = ""; chatTitleGrow();
   // The last chat's buttons are not this one's: Send waits for the first draw, which says whether a turn is running.
   $("#chat-stop").hidden = true; $("#chat-send").hidden = false; $("#chat-send").disabled = true;
   $("#chat").showModal(); chatGrow(); $("#chat-input").focus();
   chatBegin(scope, fresh);
 }
+/* The model list of the chat dialog: the agent's own first, then the agent's models (claude's aliases, kiro's list); none for an
+   agent that reads its model from its own config. A chat open on the screen runs its agent already, so its model is not changed here. */
+function chatModelDraw(st) {
+  const el = $("#chat-model"), list = st.model_choices || [];
+  el.hidden = !list.length;
+  if (el.hidden) return;
+  el.innerHTML = [`<option value="">${esc(st.agent)}'s own model</option>`].concat(list.map(m => `<option value="${esc(m)}">${esc(m)}</option>`)).join("");
+  el.value = st.model || "";
+  // The agent running for the screen (or in another terminal) was started on a model; the page cannot change it from here, so say so.
+  const fixed = !!(st.live || st.elsewhere);
+  el.disabled = fixed;
+  el.title = fixed ? "The agent is running, so its model is fixed until it stops. Choose another then." : "The model this chat's agent runs on, from its next message";
+}
+async function chatModelSet(value) {
+  const scope = CHAT.scope;
+  try { const st = await api("api/chat/model", { scope, model: value }); toast(st.model ? "This chat runs on " + st.model + " from its next message." : "This chat runs on the agent's own model."); if (scope === CHAT.scope) chatModelDraw(st); }
+  catch (e) { toast(e.message, true); }
+}
+$("#chat-model").addEventListener("change", e => chatModelSet(e.target.value));
 // A title that wraps shows whole: the box is as tall as its text (the same rule the page's other one-line boxes follow).
 function chatTitleGrow() { const el = $("#chat-titlebox"); if (!el.offsetHeight) return; el.style.height = "auto"; el.style.height = el.scrollHeight + el.offsetHeight - el.clientHeight + "px"; }
 // The title is saved when Enter is pressed or the box is left, and only if it changed; an empty box takes it off.

@@ -273,7 +273,7 @@ fi
 # kiro-cli and opencode update themselves unless told not to, and a chain's agent is the
 # pinned one.
 AGENT_ENV=(env -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID -u CODEX_THREAD_ID
-           -u KIRO_SESSION_ID -u CHAT_INBOX KIRO_NO_AUTO_UPDATE=1
+           -u KIRO_SESSION_ID -u CHAT_INBOX -u CHAT_MODEL KIRO_NO_AUTO_UPDATE=1
            OPENCODE_DISABLE_AUTOUPDATE=true
            BASH_DEFAULT_TIMEOUT_MS="${BASH_DEFAULT_TIMEOUT_MS:-3600000}"
            BASH_MAX_TIMEOUT_MS="${BASH_MAX_TIMEOUT_MS:-21600000}")
@@ -384,6 +384,11 @@ if [ "$MODE" = chat ]; then
   # from chat.py's record) the session is started under that id, or RESUMED when it already has
   # a transcript, so what is said here is on the page and what was said on the page is here.
   # A resumed session needs no opening prompt: it already has one.
+  # The model the author chose for this chat on the page (tui.py `chat_env` sets CHAT_MODEL from chat.py's record):
+  # claude and kiro are told it here as on a page turn, first launch or resumed; codex and opencode read theirs
+  # from their own config and are never given it.
+  chat_model=()
+  { [ "$AGENT" = claude ] || [ "$AGENT" = kiro ]; } && [ -n "${CHAT_MODEL:-}" ] && chat_model=(--model "$CHAT_MODEL")
   chat_session=()
   if [ "$AGENT" = claude ] && [ -n "${CHAT_SID:-}" ]; then
     if [ -n "${CHAT_RESUME:-}" ]; then
@@ -404,7 +409,7 @@ if [ "$MODE" = chat ]; then
         printf '%s' "$CHAT_PROMPT" | "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" exec --json "${PERMISSION_ARGV[@]}" - \
           | python3 "$HERE/chat.py" --codex-result > "$opening_json" || true
       elif [ "$AGENT" = kiro ]; then
-        "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" --output-format stream-json --no-interactive "${PERMISSION_ARGV[@]}" -- "$CHAT_PROMPT" 2>&1 < /dev/null \
+        "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" --output-format stream-json --no-interactive "${PERMISSION_ARGV[@]}" "${chat_model[@]}" -- "$CHAT_PROMPT" 2>&1 < /dev/null \
           | python3 "$HERE/chat.py" --kiro-result > "$opening_json" || true
       else
         printf '%s' "$CHAT_PROMPT" | opencode_turn "${PERMISSION_ARGV[@]}" \
@@ -427,9 +432,9 @@ if [ "$MODE" = chat ]; then
   fi
   echo "dfs_run: opening an interactive $AGENT session for $chat_subject"
   if [ -n "$CHAT_PROMPT" ]; then
-    exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${PERMISSION_ARGV[@]}" "${CHAT_PROMPT_FLAG[@]}" "$CHAT_PROMPT"
+    exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${chat_model[@]}" "${PERMISSION_ARGV[@]}" "${CHAT_PROMPT_FLAG[@]}" "$CHAT_PROMPT"
   fi
-  exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${PERMISSION_ARGV[@]}"
+  exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" "${chat_session[@]}" "${chat_model[@]}" "${PERMISSION_ARGV[@]}"
 fi
 
 # One turn of a chat, for the web page: the author's message on stdin, the agent's reply as
@@ -470,6 +475,10 @@ if [ "$MODE" = chatturn ]; then
     session_flag=(--session-id "${CHAT_SID:-$(python3 -c 'import uuid; print(uuid.uuid4())')}")
     [ "$AGENT" != claude ] && session_flag=()     # the others name the session themselves
   fi
+  # The model the author chose for this chat (chat.py sets CHAT_MODEL): claude and kiro are told it, on a first
+  # turn and on a resumed one; codex and opencode read theirs from their own config and are never given it.
+  chat_model=()
+  { [ "$AGENT" = claude ] || [ "$AGENT" = kiro ]; } && [ -n "${CHAT_MODEL:-}" ] && chat_model=(--model "$CHAT_MODEL")
   if [ "$AGENT" = codex ]; then
     # The prompt goes in on stdin (`-`): a message that starts with a dash is not a flag, and
     # its length is not an argv's. codex prints a stream of events, read down to the one JSON
@@ -511,7 +520,7 @@ if [ "$MODE" = chatturn ]; then
       kiro_agent=(--agent "$kiro_name")
     fi
     "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" "${AGENT_SUB[@]}" --output-format stream-json "${kiro_agent[@]}" --no-interactive "${PERMISSION_ARGV[@]}" \
-      "${session_flag[@]}" -- "$prompt" 2>&1 < /dev/null \
+      "${chat_model[@]}" "${session_flag[@]}" -- "$prompt" 2>&1 < /dev/null \
       | python3 "$HERE/chat.py" --kiro-result "${CHAT_SID:-}"
     exit "${PIPESTATUS[1]}"
   fi
@@ -522,7 +531,7 @@ if [ "$MODE" = chatturn ]; then
   inbox_flag=()
   [ -z "${CHAT_INBOX:-}" ] || inbox_flag=(--settings "$(python3 "$HERE/inbox.py" --settings "$CHAT_INBOX")")
   exec "${AGENT_ENV[@]}" "${AGENT_ARGV[@]}" -p "$prompt" --output-format json "${session_flag[@]}" \
-    "${inbox_flag[@]}" "${PERMISSION_ARGV[@]}" < /dev/null
+    "${chat_model[@]}" "${inbox_flag[@]}" "${PERMISSION_ARGV[@]}" < /dev/null
 fi
 
 # The caller may name the directory. tui.py does, because it starts a chain in the
