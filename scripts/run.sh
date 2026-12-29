@@ -9,7 +9,7 @@
 #   every live node confirmed          -> done
 #   the repo did not move              -> idle: the session changed nothing; stop
 #                                         rather than repeat it
-#   a session past the context ceiling -> stop, the budget is not holding
+#   a session past the context ceiling -> stop the chain (the work starts another)
 #   a usage limit                      -> limit; the one stop worth waiting out
 #   otherwise                          -> go again, up to the cap
 #
@@ -594,7 +594,7 @@ META
 #   failed      a session exited non-zero, or a critic or reviewer changed the tree
 #               or wrote to the task and still gave no verdict (one that changed
 #               nothing at all is carried past, and `idle` twice running)
-#   overbudget  a session went past the context ceiling
+#   overbudget  a session went past the context ceiling (the work tries the item again)
 #   overturns   no context reading, and past the turn ceiling
 #   interrupt   Ctrl-C
 #   brief       a session could not be briefed (`cause` says why): its task file is
@@ -1534,7 +1534,7 @@ for i in $(seq 1 "$CAP"); do
 
   if [ "${peak:--1}" -gt "$MAX_CONTEXT" ]; then
     stop_is overbudget
-    echo "dfs_run: that session reached $peak peak context, past the $MAX_CONTEXT chain ceiling. Stopping — the budget is not holding, and that is worth knowing before more spend."
+    echo "dfs_run: that session reached $peak peak context, past the $MAX_CONTEXT chain ceiling. Stopping this chain; a work starts another on the item."
     exit 1
   fi
   if [ "${peak:--1}" -lt 0 ] && [ "$turns" -gt "$MAX_TURNS" ]; then

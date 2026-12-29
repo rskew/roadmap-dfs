@@ -187,10 +187,18 @@ class Interface(unittest.TestCase):
     def test_a_tick_that_ended_badly_stops_the_work_and_says_why(self):
         self.w.start(10)
         self.w.world_content = {"a"}
-        self.w.run_dirs = [run("d1", "W1", stop="overbudget")]
+        self.w.run_dirs = [run("d1", "W1", stop="overturns")]
         self.w.work_tick()
         self.assertFalse(self.w.work_on)
         self.assertIn("W1", self.w.work_note)
+
+    def test_a_tick_that_ended_past_the_context_ceiling_goes_on_instead_of_stopping(self):
+        # W264: one session past the ceiling no longer ends the work.
+        self.w.start(10)
+        self.w.world_content = {"a"}
+        self.w.run_dirs = [run("d1", "W1", stop="overbudget")]
+        self.w.work_tick()
+        self.assertTrue(self.w.work_on)
 
     def test_a_tick_that_ended_failed_tries_again_instead_of_stopping(self):
         # W246.3: one failed chain no longer ends the work; a streak of them does.

@@ -182,11 +182,11 @@ def read_models(path=None, agent="claude", item=None):
 # grew while it ran, and what a depth-first work would take now (`dfs_state`).
 #
 # ⚠️ ONLY `limit` MEANS "WAIT AND TRY THE SAME THING AGAIN". Every other unhappy
-# ending — a crash, a session that appended nothing, a blown context ceiling —
-# means something about the machinery is wrong, and an autonomous spender that
-# treats those as "probably temporary" is one that burns a subscription overnight
-# on a loop. A usage limit and a crash are both `rc 1`, which is exactly why the
-# reason is recorded rather than inferred.
+# ending — a crash, a session that appended nothing — means something about the
+# machinery is wrong (a blown context ceiling is `WORK_OVERRUN`: it is tried again), and
+# an autonomous spender that treats those as "probably temporary" is one that burns a
+# subscription overnight on a loop. A usage limit and a crash are both `rc 1`, which is
+# exactly why the reason is recorded rather than inferred.
 #
 # ⚠️ A SUSPECT ITEM IS A RAISE, NOT A STOP. A chain that moved nothing in its tree,
 # or a session the runner found `idle`, says something about THAT item, and the
@@ -203,9 +203,12 @@ WORK_RAISE = {
 }
 # Endings that STOP the work, because the next item would fare no better or because
 # they are significant enough that a person should look before more is spent.
-# ⚠️ `overbudget` and `overturns` stay here: the context ceiling (CHAIN_CEILING,
-# 400,000) was set far past any normal overrun precisely so that reaching it means
-# the budget is not holding (the highest peak on record is ~237,000). `failed` is NOT
+# ⚠️ `overturns` stays here. `overbudget` does NOT: a session past the context ceiling
+# (CHAIN_CEILING, 400,000) has ended by the time it is read, with its commits made, so the
+# next chain picks up what it left, and stopping the whole work cost more than the context
+# did (W264). It is `WORK_OVERRUN`: the item goes first again, and a second overrun in a
+# row on the same item raises on it, so a broken reading costs two sessions per item and
+# never the work. `failed` is NOT
 # here: it is two things in one word, a session that exited non-zero (on 2026-09-25
 # that was nix failing to fetch the agent, which every item would hit next) and a
 # critic or reviewer that changed code or gave no verdict. One failed chain says too
@@ -215,11 +218,12 @@ WORK_RAISE = {
 # (`WORK_FAIL_ITEM`), which is the cheap way to tell "this item" from "this machine".
 WORK_RETRY = "a session failed; its console says whether the agent exited non-zero " \
              "or a critic or reviewer changed code or gave no verdict"
+WORK_OVERRUN = "a session went past the context ceiling"
+WORK_OVERRUN_ITEM = 2           # overbudget chains running on one item that raise on it
 WORK_FAIL_ITEM = 2              # failed chains running on one item that raise on it
 WORK_FAIL_STREAK = 3            # failed chains running, whatever the items, that stop the work
 WORK_STOP = {
     "interrupt": "interrupted",
-    "overbudget": "a session went past the context ceiling; the budget is not holding",
     "overturns": "a session went past the turn ceiling with no context reading",
     "brief": "a session could not be briefed",
     # reached only when another screen closes one of THIS work's own chains: a work judges
@@ -274,6 +278,8 @@ def work_decide(stop, moved, next_item, cause="", stop_on_limit=False):
     goes on to the next item, which the raise has just made the item stop being.
     `retry` is a chain that ended `failed`: `work_judge` takes the item again, unless
     the failures have run long enough to say it is the item or the machine.
+    `overrun` is a chain that ended `overbudget`, whether or not the tree moved: `work_judge`
+    takes the item again, and raises on it at the second overrun in a row.
 
     ⚠️ The `moved` cross-check is deliberately redundant with the runner's own
     `idle` stop. The runner refuses to repeat a session that appended nothing
@@ -296,6 +302,8 @@ def work_decide(stop, moved, next_item, cause="", stop_on_limit=False):
         return ("raise", WORK_RAISE[stop])
     if stop == "failed":
         return ("retry", "%s%s" % (WORK_RETRY, cause))
+    if stop == "overbudget":
+        return ("overrun", WORK_OVERRUN)
     if stop not in WORK_CONTINUE:
         why = WORK_STOP.get(stop) or stop or "the chain ended without recording why"
         return ("stop", "%s: %s" % (why, cause) if cause else why)
@@ -324,6 +332,7 @@ class WorkMixin:
     work_carry_pinned = ()
     work_stops = frozenset()
     work_fails = ()             # failed chains running, as items (rebound, never changed in place)
+    work_overruns = ()          # items whose last chain ended overbudget (rebound, never changed in place)
     work_on = False
     work_pr_next = 0.0          # epoch before which the pull requests are not polled again
     work_pr_thread = None       # the poll in flight: `gh` is slow and must not stall the tick
@@ -356,6 +365,7 @@ class WorkMixin:
         self.work_pending = False   # on, but nothing is workable: waiting for a task to appear
         self.work_stops = frozenset()   # tasks behind a stop break that held them this work
         self.work_fails = ()        # the items of the chains that ended `failed` one after another
+        self.work_overruns = ()     # the items whose last chain ended `overbudget`
 
     def work_begin(self, budget, parallel=1, stop_on_limit=False):
         """Turn the work on with `budget` sessions, run `parallel` chains at a time: what `w`
@@ -383,6 +393,7 @@ class WorkMixin:
         self.work_pending = False
         self.work_stops = frozenset()
         self.work_fails = ()
+        self.work_overruns = ()
         both = ("%d sessions" % budget + (", %d at a time" % parallel if parallel > 1 else "")
                 + (", stopping at a usage limit" if stop_on_limit else ""))
         self.msg = "work: on, %s — w to stop" % both
@@ -701,6 +712,11 @@ class WorkMixin:
         elif int(run["run"] or 0) > 0:
             # a chain that ran a session and ended another way: the failures are not running
             self.work_fails = ()
+        if action == "overrun":
+            action, why = self.work_overran(item, why)
+        elif run["stop"] != "overbudget" and int(run["run"] or 0) > 0:
+            # the item's chain ended another way: its overruns are not running
+            self.work_overruns = tuple(i for i in self.work_overruns if i != item)
         if action == "hold":
             # Until the stated reset when there is one; the flat hour only when
             # the provider said nothing we can parse (dfs_limit.reset_at).
@@ -727,9 +743,23 @@ class WorkMixin:
         if action == "retry":
             self.msg = self.event("work", "work: %s's chain failed (%d in a row) — trying it again"
                                   % (item, len(self.work_fails)))
-        if run["stop"] == "cap" or action == "retry":
+        if action == "overrun":
+            self.msg = self.event("work", "work: %s's chain went past the context ceiling — "
+                                  "trying it again" % item)
+        if run["stop"] == "cap" or action in ("retry", "overrun"):
             self.work_carry_add(item, rec)
         return True
+
+    def work_overran(self, item, why):
+        """Count a chain that ended `overbudget` and say what the work does, as `(action, why)`:
+        `overrun` (the item goes first again), or `raise` on an item whose last chain overran
+        too, `WORK_OVERRUN_ITEM` in a row. The work never stops for it."""
+        if self.work_overruns.count(item) + 1 >= WORK_OVERRUN_ITEM:
+            # the raise blocks the item: when the author lets the work take it again it starts from one
+            self.work_overruns = tuple(i for i in self.work_overruns if i != item)
+            return ("raise", "%d chains in a row went past the context ceiling" % WORK_OVERRUN_ITEM)
+        self.work_overruns = self.work_overruns + (item,)
+        return ("overrun", why)
 
     def work_failed(self, item, why):
         """Count a chain that ended `failed` and say what the work does, as `(action, why)`:
