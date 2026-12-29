@@ -75,9 +75,14 @@ class Deciding(unittest.TestCase):
         self.assertEqual(TUI.work_decide("", False, "W7")[1], "the chain ended without recording why")
 
     def test_what_no_other_item_would_survive_stops_the_work(self):
-        for stop in ("interrupt", "died", "something-new",
-                     "overbudget", "overturns"):
+        for stop in ("interrupt", "died", "something-new", "overturns"):
             self.assertEqual(TUI.work_decide(stop, True, "W7")[0], "stop", stop)
+
+    def test_a_session_past_the_context_ceiling_is_tried_again_whether_or_not_it_moved_the_tree(self):
+        # W264: its session has ended and its commits are made, so the next chain picks up.
+        for moved in (True, False):
+            self.assertEqual(TUI.work_decide("overbudget", moved, "W8"),
+                             ("overrun", "a session went past the context ceiling"))
 
     def test_a_failed_chain_is_tried_again_whether_or_not_it_moved_the_tree(self):
         # One dead session is no reason to give up the rest of the budget; `work_judge`
@@ -418,6 +423,51 @@ class Ticking(Ticks, unittest.TestCase):
         self.assertEqual(ui.raised, [])
         self.assertEqual(ui.started, [("W7", "19")], "the failed item goes first again")
         self.assertEqual(ui.work_fails, ("W7",))
+
+    def test_a_chain_past_the_context_ceiling_is_tried_again_and_the_work_goes_on(self):
+        # W264: the work used to stop here, with most of its budget unspent.
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", content={"a"})])
+        self.live(ui, [self.chain(stop="overbudget", run="1")])
+        ui.work_tick()
+        self.assertTrue(ui.work_on)
+        self.assertEqual(ui.raised, [])
+        self.assertEqual(ui.started, [("W7", "19")], "the item goes first again")
+        self.assertEqual(ui.work_overruns, ("W7",))
+        self.assertEqual(ui.work_fails, (), "an overrun is not a failure")
+
+    def test_the_same_item_going_past_the_ceiling_twice_running_is_raised_on_and_the_work_moves_on(self):
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", content={"a"})],
+                     work_overruns=("W7",))
+        self.live(ui, [self.chain(item="W7", stop="overbudget", run="1")])
+        ui.reload = lambda: (ui.data.__setitem__("next_item", "W8") if ui.raised else None)
+        ui.work_tick()
+        self.assertEqual([(i, k) for i, k, _ in ui.raised], [("W7", "raise")])
+        self.assertIn("2 chains in a row went past the context ceiling", ui.raised[0][2])
+        self.assertTrue(ui.work_on)
+        self.assertEqual(ui.started, [("W8", "19")])
+        self.assertEqual(ui.work_overruns, (), "raised on: it starts again from one")
+
+    def test_another_item_going_past_the_ceiling_is_not_a_repeat(self):
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", item="W8", content={"a"})],
+                     work_overruns=("W7",))
+        self.live(ui, [self.chain(item="W8", stop="overbudget", run="1")])
+        ui.work_tick()
+        self.assertEqual(ui.raised, [])
+        self.assertEqual(ui.work_overruns, ("W7", "W8"))
+
+    def test_a_chain_that_ran_and_ended_another_way_ends_the_items_overruns(self):
+        ui = self.ui(work_chains=[self.rec(dir="/runs/mine", item="W7", content={"a"})],
+                     work_overruns=("W7", "W8"))
+        self.live(ui, [self.chain(item="W7", stop="cap", run="2")])
+        ui.data.update(contents={"W7": ["a", "n"]})
+        ui.work_tick()
+        self.assertEqual(ui.work_overruns, ("W8",))
+
+    def test_a_new_work_forgets_the_overruns_of_the_last(self):
+        ui = self.ui(work_on=False, work_overruns=("W6",))
+        ui.work_cuts_new = lambda: True
+        ui.work_begin(5)
+        self.assertEqual(ui.work_overruns, ())
 
     def test_a_failure_among_good_chains_does_not_end_the_work_early(self):
         # One failing chain in a run of five: the whole budget is spent.
@@ -1036,7 +1086,7 @@ class Parallel(Ticks, unittest.TestCase):
         ui = self.two(work_chains=[self.rec(dir="/runs/a", item="W7", content={"a"}),
                                    self.rec(dir="/runs/b", item="W8")])
         ui.data.update(contents={"W7": ["a", "n"]})
-        self.live(ui, [self.chain(dir="/runs/a", item="W7", stop="overbudget", run="2"),
+        self.live(ui, [self.chain(dir="/runs/a", item="W7", stop="overturns", run="2"),
                        self.chain(dir="/runs/b", item="W8", live=True, run="3")])
         ui.work_tick()
         self.assertFalse(ui.work_on)
