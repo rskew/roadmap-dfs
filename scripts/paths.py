@@ -815,8 +815,33 @@ def branch_tag() -> str:
     return tag
 
 
+def rebasing_branch():
+    """The branch a stopped rebase is replaying, "" when none is stopped here.
+
+    A stopped rebase leaves HEAD detached, but git keeps the branch's name in `head-name`
+    (`rebase-merge` or `rebase-apply` in the git dir), and the branch is still the one
+    that is being worked."""
+    for marker in ("rebase-merge", "rebase-apply"):
+        r = _git("rev-parse", "--git-path", marker + "/head-name")
+        if r.returncode != 0:
+            continue
+        p = Path(r.stdout.strip())
+        try:
+            ref = (p if p.is_absolute() else work_root() / p).read_text().strip()
+        except OSError:
+            continue
+        if ref.startswith("refs/heads/"):
+            return ref[len("refs/heads/"):]
+    return ""
+
+
 def _branch_tag() -> str:
+    # ⚠ A branch in the middle of a rebase is still that branch: with HEAD detached the task
+    # file of an item's worktree could not be found, so no session could be briefed to finish
+    # or abort the rebase (W265).
     name = branch()
+    if name is None:
+        name = rebasing_branch() or None
     if name is None:
         raise NoBranch("HEAD is detached, so there is no branch to tag this write with. "
                        "Check out a branch (git switch -c <name>) and run it again.")
