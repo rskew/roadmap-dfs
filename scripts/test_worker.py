@@ -200,6 +200,17 @@ class Interface(unittest.TestCase):
         self.w.work_tick()
         self.assertTrue(self.w.work_on)
 
+    def test_a_tick_that_could_not_brief_a_session_raises_on_the_item_and_goes_on_to_the_next(self):
+        # W265: a task that cannot be briefed (a rebase stopped in its worktree) no longer
+        # stops every other task: it is blocked by a raise and the work takes the next one.
+        self.w.start(10)
+        self.w.world_content = {"a"}
+        self.w.run_dirs = [dict(run("d1", "W1", stop="brief"), cause="state.py --brief failed")]
+        self.w.work_tick()
+        self.assertTrue(self.w.work_on)
+        self.assertEqual(self.w.raised, [("W1", "raise")])
+        self.assertEqual(self.w.started_chains[-1][0], "W2")
+
     def test_a_tick_that_ended_failed_tries_again_instead_of_stopping(self):
         # W246.3: one failed chain no longer ends the work; a streak of them does.
         self.w.start(10)

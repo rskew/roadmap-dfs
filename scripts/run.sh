@@ -599,6 +599,7 @@ META
 #   interrupt   Ctrl-C
 #   brief       a session could not be briefed (`cause` says why): its task file is
 #               missing in the worktree, `state.py` failed, or `branch.py enter` failed
+#               (the work raises on the item and takes the next one; it does not stop)
 stop_is() {
   # ⚠️ Spelled out rather than `${2:+resets="$2"}`: that expansion word-splits a
   # reset time like "resets 3pm" into two argv entries.
@@ -1237,7 +1238,7 @@ fi
 if [ -n "$ITEM_TREE" ]; then
   cd "$ITEM_TREE"
   eval "$(python3 "$HERE/paths.py" --sh)"
-  echo "dfs_run: $ITEM is worked on branch $(git symbolic-ref --short HEAD), in $ITEM_TREE"
+  echo "dfs_run: $ITEM is worked on branch $(git symbolic-ref -q --short HEAD || echo "(a rebase is stopped: HEAD is detached)"), in $ITEM_TREE"
 fi
 
 # ⚠️ A DONE ITEM IS MERGED, and from the main checkout, which is where the default

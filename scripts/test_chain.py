@@ -1292,6 +1292,31 @@ class Chain(unittest.TestCase):
         self.assertIn("rebase left unfinished", (self.wt / ".dfs/items/W1.md").read_text())
         self.assertNotIn("W1.1", self.git("log", "--format=%s", main))
 
+    def test_a_session_can_be_briefed_while_a_rebase_is_stopped_in_the_worktree(self):
+        """HEAD is detached for as long as the rebase is stopped. The node that asks a session to
+        finish or abort it must be one a session can be briefed for (W265)."""
+        main = self.git("symbolic-ref", "--short", "HEAD")
+        self.run_chain("work,confirm", cap=2)
+        (self.root / "other.txt").write_text("main's own file\n")
+        self.git("add", "other.txt")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "main moves")
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "rebase", "--autostash", "-i", main],
+            cwd=self.wt, capture_output=True, text=True,
+            env=dict(os.environ, GIT_SEQUENCE_EDITOR="sed -i 's/^pick/edit/'"))
+        subprocess.run([sys.executable, str(HERE / "branch.py"), "merge", "W1"], cwd=self.root,
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertTrue(self.stopped_rebases())
+        r = subprocess.run([sys.executable, str(HERE / "state.py"), "--brief", "W1"], cwd=self.wt,
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Finish or abort the rebase left unfinished", r.stdout)
+        rc, meta, out = self.run_chain("work", cap=1)
+        self.assertNotEqual(meta.get("stop"), "brief", out)
+        self.assertNotIn("cannot be briefed", out)
+        self.assertIn("Finish or abort the rebase left unfinished", out)
+        self.assertNotIn("not a symbolic ref", out)
+
     def conflicting_main(self):
         """W1 worked and confirmed in its worktree, then main changes app.txt, so the rebase of
         the branch onto main conflicts."""

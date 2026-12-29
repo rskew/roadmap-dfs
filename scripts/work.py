@@ -200,9 +200,15 @@ WORK_CONTINUE = {"blocked", "done", "cap"}
 # and the work takes the next branch.
 WORK_RAISE = {
     "idle": "a session on it changed nothing in the repo",
+    "brief": "a session could not be briefed",
 }
 # Endings that STOP the work, because the next item would fare no better or because
 # they are significant enough that a person should look before more is spent.
+# ⚠ `brief` is NOT here: a session that cannot be briefed says something about ITS item (a
+# task file missing from the worktree, a rebase stopped in it), and the same cause meets
+# every retry, so it is a raise on that item (`WORK_RAISE`) and the work takes the next
+# one. It stopped the whole work until W265, for a rebase that the item's own fix-up node
+# could never run (no session could be briefed to run it).
 # ⚠️ `overturns` stays here. `overbudget` does NOT: a session past the context ceiling
 # (CHAIN_CEILING, 400,000) has ended by the time it is read, with its commits made, so the
 # next chain picks up what it left, and stopping the whole work cost more than the context
@@ -225,7 +231,6 @@ WORK_FAIL_STREAK = 3            # failed chains running, whatever the items, tha
 WORK_STOP = {
     "interrupt": "interrupted",
     "overturns": "a session went past the turn ceiling with no context reading",
-    "brief": "a session could not be briefed",
     # reached only when another screen closes one of THIS work's own chains: a work judges
     # the chains it started, and `runs.close_lost` runs as a screen starts, before it has any
     "lost": "the chain died with its supervisor and never finished",
@@ -299,7 +304,9 @@ def work_decide(stop, moved, next_item, cause="", stop_on_limit=False):
     if stop == "limit":
         return ("stop" if stop_on_limit else "hold", "a usage limit")
     if stop in WORK_RAISE:
-        return ("raise", WORK_RAISE[stop])
+        # `brief` records why (`cause`), and the author reads it on the item
+        return ("raise", "%s: %s" % (WORK_RAISE[stop], cause) if cause and stop == "brief"
+                else WORK_RAISE[stop])
     if stop == "failed":
         return ("retry", "%s%s" % (WORK_RETRY, cause))
     if stop == "overbudget":

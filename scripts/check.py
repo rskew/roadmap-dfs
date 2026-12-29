@@ -1061,6 +1061,10 @@ def _judge() -> int:
                          % dfs_paths.rel(items_dir / rel))
     try:
         here = dfs_paths.branch_tag()
+        # ⚠ A detached HEAD has no part of its own to write, a stopped rebase included: the
+        # tag finds a rebasing item's task file (W265) but must not widen this rule.
+        if dfs_paths.branch() is None:
+            here = None
     except dfs_paths.NoBranch as e:
         here = None
         if dfs_paths.branch() is not None:   # two branches with one tag, not detached
