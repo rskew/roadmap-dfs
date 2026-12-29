@@ -60,7 +60,7 @@
 
     {"kind": "sets", "from": "WorkMixin.work_judge", "to": "overruns", "label": "work_overruns: the items whose last chain ended overbudget; a chain on the item that ran a session and ended another way removes it, and so does a raise on it", "at": "WorkMixin.work_judge"},
     {"kind": "fails", "from": "WorkMixin.work_judge", "to": "WorkMixin.work_off", "label": "stop action (a limit with stop_on_limit, a cause only a person can judge, or three failed chains running) → the whole work ends", "at": "WorkMixin.work_judge"},
-    {"kind": "stops", "from": "WorkMixin.work_judge", "to": "tasklog", "label": "idle, or a blocked or capped chain that moved nothing (not done) → a raise on that item (so does an item whose chain failed twice running, or went past the context ceiling twice running); the other tasks go on if the raise succeeds", "at": "WorkMixin.work_judge"},
+    {"kind": "stops", "from": "WorkMixin.work_judge", "to": "tasklog", "label": "idle, a chain that could not be briefed, or a blocked or capped chain that moved nothing (not done) → a raise on that item (so does an item whose chain failed twice running, or went past the context ceiling twice running); the other tasks go on if the raise succeeds", "at": "WorkMixin.work_judge"},
     {"kind": "fails", "from": "WorkMixin.work_raise", "to": "WorkMixin.work_off", "label": "the raise cannot be written, or next_item still names the item → the work ends", "at": "WorkMixin.work_raise"},
     {"kind": "fails", "from": "WorkMixin.work_off", "to": "WorkMixin.work_lower", "label": "the work ending drops every chain from work_chains, then each live one is told to end after the run it is on", "at": "WorkMixin.work_off"},
     {"kind": "fails", "from": "WorkMixin.work_tick", "to": "WorkMixin.work_off", "label": "a chain still not on the box after 15 s → the work ends, with console.log's cause", "at": "WorkMixin.work_tick"},
@@ -80,8 +80,9 @@
     {"at": "work_decide", "error": "failed: a session exited non-zero, or a critic or reviewer changed code or gave no verdict", "how": "retry, whether or not the tree moved; work_judge takes the item first again, raises on an item that failed twice running, and stops the work at three failed chains running (a chain that ran a session and ended another way ends the streak)"},
     {"at": "work_decide", "error": "overbudget: a session went past the context ceiling", "how": "overrun, whether or not the tree moved; work_judge takes the item first again and raises on it at the second overrun in a row; the work never stops for it"},
     {"at": "work_decide", "error": "idle: a session changed nothing in the repo", "how": "raise on the item, not a stop"},
+    {"at": "work_decide", "error": "brief: a session could not be briefed (a task file missing from the worktree, a rebase stopped in it)", "how": "raise on the item with the chain's cause in the reason, whether or not the tree moved; the work takes the next item"},
     {"at": "work_decide", "error": "a chain that moved nothing in its task tree (except done)", "how": "raise on the item"},
-    {"at": "work_decide", "error": "any other ending (brief, overturns, interrupt, lost, an unknown or unrecorded one)", "how": "stop the whole work, with the cause added to the reason"},
+    {"at": "work_decide", "error": "any other ending (overturns, interrupt, lost, an unknown or unrecorded one)", "how": "stop the whole work, with the cause added to the reason"},
     {"at": "WorkMixin.work_judge", "error": "a usage limit whose reset text cannot be read", "how": "holds for 3600 s instead"}
   ]
 }

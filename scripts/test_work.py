@@ -68,10 +68,15 @@ class Deciding(unittest.TestCase):
         for stop in ("idle",):
             self.assertEqual(TUI.work_decide(stop, True, "W7")[0], "raise", stop)
 
-    def test_a_chain_that_could_not_brief_a_session_says_why_it_stopped(self):
-        action, why = TUI.work_decide("brief", False, "W7", "the worktree has no W7.md")
-        self.assertEqual(action, "stop")
-        self.assertEqual(why, "a session could not be briefed: the worktree has no W7.md")
+    def test_a_chain_that_could_not_brief_a_session_raises_on_its_item_and_says_why(self):
+        # W265: the same cause meets every retry, and it is about this item, so the author hears
+        # of it on the item and the work takes the next one, whether or not the tree moved.
+        for moved in (True, False):
+            action, why = TUI.work_decide("brief", moved, "W7", "the worktree has no W7.md")
+            self.assertEqual(action, "raise")
+            self.assertEqual(why, "a session could not be briefed: the worktree has no W7.md")
+        self.assertEqual(TUI.work_decide("brief", False, "W7"),
+                         ("raise", "a session could not be briefed"))
         self.assertEqual(TUI.work_decide("", False, "W7")[1], "the chain ended without recording why")
 
     def test_what_no_other_item_would_survive_stops_the_work(self):

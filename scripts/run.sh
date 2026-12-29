@@ -599,6 +599,7 @@ META
 #   interrupt   Ctrl-C
 #   brief       a session could not be briefed (`cause` says why): its task file is
 #               missing in the worktree, `state.py` failed, or `branch.py enter` failed
+#               (the work raises on the item and takes the next one; it does not stop)
 stop_is() {
   # ⚠️ Spelled out rather than `${2:+resets="$2"}`: that expansion word-splits a
   # reset time like "resets 3pm" into two argv entries.
