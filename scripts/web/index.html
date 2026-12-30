@@ -1141,7 +1141,7 @@ async function setAgent(agent) {
   catch (e) { toast(e.message, true); render(true); }
 }
 /* The model the next chain's agent runs on, per role: plan (the first session on a task, the critic and the review)
-   and implement (every other). A drop-down, so a choice is kept the moment it is made and never a half-typed name.
+   and implement (every other); and chat, the default of every chat that has not chosen its own (the chat dialog's list). A drop-down, so a choice is kept the moment it is made and never a half-typed name.
    The first option is the runner's own choice (opus and sonnet for claude, the agent's config for kiro); claude also
    offers its own default. The list is the agent's (the snapshot's model_choices: for kiro, what kiro-cli lists); codex
    and opencode read their model from their own config, so theirs is one fixed option. The last option, "Other", opens a
@@ -1167,12 +1167,13 @@ function modelFields(w, item) {
     const box = other ? `<div class="row2"><label for="model-${idp}${role}-other">Name</label><input type="text" id="model-${idp}${role}-other" data-role="${role}"${di} data-other="1" value="" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${label} name" placeholder="a model name, then Enter"></div>` : "";
     return `<div class="row2"><label for="model-${idp}${role}">${label}</label><select id="model-${idp}${role}" data-role="${role}"${di}${list.length ? "" : " disabled"}>${opts.join("")}</select></div>${box}`;
   };
-  return field("plan", "Plan model") + field("implement", "Implement model");
+  // The chat model is the instance's alone (a task has none): the model every chat runs on unless it chose its own.
+  return field("plan", "Plan model") + field("implement", "Implement model") + (item ? "" : field("chat", "Chat model"));
 }
 // `item` set: the choice is that task's own, and "" gives it the instance's default again.
 async function setModel(role, model, item) {
   const key = (item ? item + ":" : "") + role, who = item ? item + "'s " : "The ";
-  try { S.work = await api("api/work/model", { role, model, item: item || null }); if (S.modelOther) S.modelOther[key] = false; toast(model ? who + role + " model is " + model + " from its next chain." : who + role + " model is " + (item ? "the instance's default." : "the runner's own.")); if (item) { S.sig = ""; render(true); } else drawTasks(); }
+  try { S.work = await api("api/work/model", { role, model, item: item || null }); if (S.modelOther) S.modelOther[key] = false; toast(role === "chat" ? (model ? "Chats run on " + model + " from their next message, unless they chose their own." : "Chats run on the agent's own model unless they chose their own.") : model ? who + role + " model is " + model + " from its next chain." : who + role + " model is " + (item ? "the instance's default." : "the runner's own.")); if (item) { S.sig = ""; render(true); } else drawTasks(); }
   catch (e) { toast(e.message, true); render(true); }
 }
 // "Other" picked: show the text box and put the caret in it.
@@ -2237,14 +2238,14 @@ function chatDraw(st) {
   const log = $("#chat-log"), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const who = { prompt: "Prompt", you: "You", agent: "Agent", error: "Not answered", note: "Note" };
   const from = { prompt: "the prompt", you: "you", agent: "the agent", error: "the error line" };   // each Copy button's name says whose message it is
-  const sig = JSON.stringify([st.messages, st.busy, st.busy_for, st.activity, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text, st.model, st.model_choices]);
+  const sig = JSON.stringify([st.messages, st.busy, st.busy_for, st.activity, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text, st.model, st.model_default, st.model_choices]);
   if (sig === CHAT.last) return;
   // A busy turn changes only the seconds in "Working on it" on most polls. Say them in place: replacing the whole log every 1.5s
   // would tear the Copy buttons out from under a reader's focus or a tap that is in progress.
   // `busy_for` and `activity` are the fields of the signature that may be skipped here: the body below leaves them out and is compared whole,
   // so any other field added to `sig` must be added to `body` too, or its change would be dropped (no redraw, no buttons, no scroll).
   // Both are drawn only in the waiting line, which is written in place whole (`chatWaitText`), so a change in either shows without a redraw.
-  const body = JSON.stringify([st.messages, st.busy, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text, st.model, st.model_choices]);
+  const body = JSON.stringify([st.messages, st.busy, st.live, st.elsewhere, st.note, st.agent, st.ended, st.steer, st.backend, st.compact, st.compact_by, st.earlier, st.context && st.context.text, st.model, st.model_default, st.model_choices]);
   const wait = st.busy && CHAT.last && body === CHAT.body ? log.querySelector(".msg.wait .what") : null;
   CHAT.last = sig; CHAT.body = body; CHAT.messages = st.messages;
   if (wait) { wait.textContent = chatWaitText(st); return; }
@@ -2402,7 +2403,9 @@ function chatModelDraw(st) {
   const el = $("#chat-model"), list = st.model_choices || [];
   el.hidden = !list.length;
   if (el.hidden) return;
-  el.innerHTML = [`<option value="">${esc(st.agent)}'s own model</option>`].concat(list.map(m => `<option value="${esc(m)}">${esc(m)}</option>`)).join("");
+  // A chat that chose none runs on the work's default chat model when there is one, and else on the agent's own.
+  const first = st.model_default ? `Default: ${st.model_default}` : `${st.agent}'s own model`;
+  el.innerHTML = [`<option value="">${esc(first)}</option>`].concat(list.map(m => `<option value="${esc(m)}">${esc(m)}</option>`)).join("");
   el.value = st.model || "";
   // The agent running for the screen (or in another terminal) was started on a model; the page cannot change it from here, so say so.
   const fixed = !!(st.live || st.elsewhere);
@@ -2411,7 +2414,7 @@ function chatModelDraw(st) {
 }
 async function chatModelSet(value) {
   const scope = CHAT.scope;
-  try { const st = await api("api/chat/model", { scope, model: value }); toast(st.model ? "This chat runs on " + st.model + " from its next message." : "This chat runs on the agent's own model."); if (scope === CHAT.scope) chatModelDraw(st); }
+  try { const st = await api("api/chat/model", { scope, model: value }); toast(st.model ? "This chat runs on " + st.model + " from its next message." : st.model_default ? "This chat runs on the default, " + st.model_default + ", from its next message." : "This chat runs on the agent's own model."); if (scope === CHAT.scope) chatModelDraw(st); }
   catch (e) { toast(e.message, true); }
 }
 $("#chat-model").addEventListener("change", e => chatModelSet(e.target.value));
