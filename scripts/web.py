@@ -1160,6 +1160,47 @@ def answering_raise(page):
     return None
 
 
+_page_index = {"key": None, "value": None}
+_PAGE_INDEX_LOCK = threading.Lock()
+
+
+def _page_index_key():
+    """What the index below is made from, as stamps: the task files `roadmap_signature` stats (not the order, the
+    work's log or a chain's meta.json, which no page name turns on) and the branch tag the tasks are read under.
+    None while any stamp is too new to trust (`TASK_CACHE_RACY`)."""
+    sig = [(p, st) for p, st in roadmap_signature() if p != "order" and p != "activity" and not p.endswith("meta.json")]
+    limit = time.time_ns() - int(TASK_CACHE_RACY * 1e9)
+    return (tuple(sig), dfs_paths.branch_tag_or_none()), all(st[0] < limit for _p, st in sig)
+
+
+def page_index():
+    """Which task answers to each page: `raises[page]` is the (task, entry) `answering_raise` finds and `nodes[page]` the
+    (task, node id) `dfs_tree.deciding_node` finds, the first of each in task order. Every page that opens asks both, and
+    each reads and parses every task (0.2 to 0.5 s on 260 tasks, more as the project grows), so the answer is kept for as
+    long as the task files are as they were (`_page_index_key`); a build from files too new to trust is not kept. Calls
+    that arrive together wait for the one build."""
+    key, trusted = _page_index_key()
+    with _PAGE_INDEX_LOCK:
+        if _page_index["key"] is not None and _page_index["key"] == key:
+            return _page_index["value"]
+        raises, nodes = {}, {}
+        for task in dfs_tree.task_ids():
+            t = dfs_tree.load(task)
+            for r in dfs_tree.open_raises(t):
+                page = dfs_tree.answer_page(r["body"])
+                if page:
+                    raises.setdefault(page, (task, r))
+            status, _ = dfs_tree.effective(t)
+            by = dfs_tree.by_id(t)
+            for nid in dfs_tree.assumed(t):
+                if status[nid] != "parked":
+                    for page in dfs_tree.ARTEFACT_REF.findall(by[nid]["fields"].get("Hypothesis") or ""):
+                        nodes.setdefault(page, (task, nid))
+        built = {"raises": raises, "nodes": nodes}
+        _page_index.update(key=key if trusted and _page_index_key()[0] == key else None, value=built)
+        return built
+
+
 def record_correction(task, nid, why, by=None, quotes=None):
     """The author's correction of a node, as the web form and an assumption's page both give it:
     `correct <node>` with the directive as its body. It always overrules the model's decision, and
@@ -1232,12 +1273,13 @@ def artefact_state(page, body=None):
                 answered = dict(task=ruling[0], node=ruling[1])
         if answered:
             HUB.notify()
-    found = answering_raise(page)
+    index = page_index()        # not a scan of every task, which each page's first look would pay
+    found = index["raises"].get(page)
     try:
         saved = json.loads(f.read_text())
     except (OSError, ValueError):
         saved = None
-    node = dfs_tree.deciding_node(page)
+    node = index["nodes"].get(page)
     return {"state": saved, "answered": answered,
             "raise": dict(task=found[0], ts=found[1]["ts"]) if found else None,
             "node": dict(task=node[0], id=node[1]) if node else None}
