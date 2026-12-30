@@ -2159,6 +2159,24 @@ const FLOWS = {
     same(errors, [], "no page errors");
   },
 
+  // An empty chat under an agent the page cannot run says so, and offers no Summarise; under one it can run, it offers both typing and Summarise.
+  async chat_unstartable(b) {
+    const { page, errors } = await open(b, PHONE);
+    const state = { scope: "W9", messages: [], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "gemini", startable: false };
+    await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
+    await task(page, "W9");
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    await page.waitForFunction(() => /cannot start a chat under gemini/.test(document.querySelector("#chat-log").textContent), null, { timeout: 10000 });
+    assert(!(await page.$("#chat [data-act=chatsummary]")), "no Summarise is offered for a chat the page cannot run");
+    assert(!/Type a message/.test(await page.textContent("#chat-log")), "and it does not say to type");
+    await page.click("[data-act=chatclose]");
+    state.startable = true; state.agent = "claude";
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    await page.waitForSelector("#chat [data-act=chatsummary]", { timeout: 10000 });
+    assert(/Type a message/.test(await page.textContent("#chat-log")), "a chat the page can run says to type, and offers Summarise");
+    same(errors, [], "no page errors");
+  },
+
   // Stop: shown only while the agent is answering, and pressing it asks the server to stop that chat.
   async chatstop(b) {
     const { page, errors } = await open(b, PHONE);

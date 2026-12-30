@@ -310,6 +310,9 @@ class Flows(unittest.TestCase):
         self.flow("chat_attach")
         self.assertEqual(len(list((self.root / ".dfs" / "artefacts").glob("*.png"))), 3)
 
+    def test_an_empty_chat_the_page_cannot_run_says_so_and_offers_no_summarise(self):
+        self.flow("chat_unstartable")
+
     def test_a_chat_names_the_agent_it_runs_under_in_its_header_and_in_the_list(self):
         self.flow("chat_agent")
 
