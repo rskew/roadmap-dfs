@@ -987,6 +987,8 @@ const FLOWS = {
     await page.click("[data-act=chatclose]"); await page.click("#tabs [data-act=chat]");
     await page.waitForFunction(() => /Default: sonnet/.test(document.querySelector("#chat-model option")?.textContent || ""));
     same(await page.$eval("#chat-model", e => e.value), "", "no choice of its own: the first option is the default");
+    same(await page.$eval("#chat-model", e => e.selectedOptions[0].textContent), "Default: sonnet", "the list shows the default as the chat's choice");
+    if (process.env.DFS_SHOT) await page.screenshot({ path: process.env.DFS_SHOT.replace(/\.png$/, "-default.png") });
     state.model_default = "";
     state.live = true;
     await page.click("[data-act=chatclose]"); await page.click("#tabs [data-act=chat]");
