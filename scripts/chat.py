@@ -1335,6 +1335,7 @@ class Chats:
                         screen=bool(w and w.has_screen), live=live,
                         elsewhere=elsewhere, agent=agent, backend=backend, context=context_of(sid, agent),
                         model=self.model(scope), model_default=self.default_model(scope), model_choices=self.model_choices(scope),   # the page's list: empty for an agent that is not told a model
+                        startable=agent in CHAT_AGENTS,      # the page can start and run this chat: not for an agent it does not run (`open` and `send` refuse it)
                         compact=agent in CHAT_AGENTS and bool(sid), compact_by="command" if agent in COMPACTS else "summary",      # the page offers Compact; by the agent's own command (the session stays) or by a summary (a new session)
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
 
@@ -1789,11 +1790,13 @@ class Chats:
             n += 1
         return "project_%d" % n
 
-    def open(self, scope, fresh=False):
-        """The page opened this chat. A conversation that has begun is left as it is; a new one
-        opens with the summary: the agent the screen runs for it does (that is where the page's
-        chats live), and with no screen the page runs the opening turn itself. `fresh` is the
-        page's "Chat about the project" button: an ended project chat is not resumed (`renew_ended`)."""
+    def open(self, scope, fresh=False, summary=False):
+        """The page opened this chat. A conversation that has begun is left as it is. A new one starts
+        no agent until `summary` asks for the opening: the agent the screen runs for it does (that is
+        where the page's chats live), and with no screen the page runs the opening turn itself. Without
+        `summary` the author's first message starts it, with the task's framing (`run.sh --chat-turn`).
+        `fresh` is the page's "Chat about the project" button: an ended project chat is not resumed
+        (`renew_ended`)."""
         self.check(scope)
         if fresh:
             self.renew_ended(scope)
@@ -1803,7 +1806,7 @@ class Chats:
         if agent in CHAT_AGENTS:
             sid = self.sid(scope)
             began = has_transcript(sid, agent) or bool(w and w.chat_live(scope))
-            if not began:
+            if not began and summary:
                 chatlog.log(scope, "page: opened a new chat%s" % (", on the screen" if w and w.has_screen else ""))
                 if w and w.has_screen:
                     try:

@@ -2102,31 +2102,38 @@ const FLOWS = {
     await task(page, "W9");
     await page.click("#tabs [data-act=chat]");
     await page.waitForSelector("#chat[open]");
-    // a new chat opens with the summary, unprompted, before anything is said
+    // a new chat starts no agent: it is empty and offers Summarise, and stays empty until the author writes or taps it
+    await page.waitForSelector("#chat [data-act=chatsummary]");
+    await page.waitForTimeout(600);
+    assert(!(await page.$("#chat-log .msg")), "opening a chat says nothing: no agent was started");
+    // the author's first message starts it, with the task's framing shown first as the prompt
+    await page.fill("#chat-input", "Where is the journal mode decided?");
+    await page.click("#chat-send");
     await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent").length >= 1, null, { timeout: 20000 });
-    assert(!(await page.$("#chat-log .msg.you")), "nobody has spoken: the opening is the tool's, not yours");
-    assert(/You are talking with the author about task W9/.test(await page.$eval("#chat-log .msg", m => m.classList.contains("prompt") ? m.textContent : "")), "and it is shown first, as the prompt");
+    assert(/You are talking with the author about task W9/.test(await page.$eval("#chat-log .msg", m => m.classList.contains("prompt") ? m.textContent : "")), "the framing is shown first, as the prompt");
+    same(await page.$$eval("#chat-log .msg.you", e => e.length), 1, "and what you said follows it, once");
+    assert(!(await page.$("#chat [data-act=chatsummary]")), "a chat that has begun no longer offers Summarise");
     if (process.env.DFS_SHOT) {      // for a node's screenshot: the top of the log, where the prompt is
       const at = await page.$eval("#chat-log", l => { const y = l.scrollTop; l.scrollTop = 0; return y; });
       await page.screenshot({ path: process.env.DFS_SHOT });
       await page.$eval("#chat-log", (l, y) => { l.scrollTop = y; }, at);
     }
-    await page.fill("#chat-input", "Where is the journal mode decided?");
-    await page.click("#chat-send");
-    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent").length >= 2, null, { timeout: 20000 });
     assert(await page.$("#chat-log .msg.you"), "what you said is kept");
     assert(await page.$("#chat-log .msg.agent b"), "bold is bold");
     assert(await page.$("#chat-log .msg.agent code"), "code is code");
     assert(!(await page.$eval("#chat-send", e => e.disabled)), "and you can ask again");
     await page.fill("#chat-input", "and then?");
     await page.keyboard.press("Control+Enter");
-await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent").length >= 3, null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent").length >= 2, null, { timeout: 20000 });
     await page.reload(); await page.waitForSelector(".row");          // the route is still W9
     await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
-    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg").length === 6, null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg").length === 5, null, { timeout: 5000 });
     await page.click("#chat [data-act=chatend]"); await page.waitForFunction(() => !document.querySelector("#chat[open]"));    // archive the old chat; Chat + on the node starts the next
     await page.click("#tabs [data-act=chatnew]"); await page.waitForSelector("#chat[open]");
-    await page.waitForFunction(() => { const m = document.querySelectorAll("#chat-log .msg"); return m.length === 2 && m[0].classList.contains("prompt") && m[1].classList.contains("agent") && !document.querySelector("#chat-log .msg.you"); }, null, { timeout: 20000 });    // and a new one opens with the summary again
+    await page.waitForSelector("#chat [data-act=chatsummary]");    // a new one is empty again
+    assert(!(await page.$("#chat-log .msg")), "the new chat has said nothing");
+    await page.click("#chat [data-act=chatsummary]");               // Summarise asks for the opening summary: the prompt, then the agent, and nobody has spoken
+    await page.waitForFunction(() => { const m = document.querySelectorAll("#chat-log .msg"); return m.length === 2 && m[0].classList.contains("prompt") && m[1].classList.contains("agent") && !document.querySelector("#chat-log .msg.you"); }, null, { timeout: 20000 });
     await page.click("[data-act=chatclose]");
     await toList(page);
     await page.click("#tabs [data-tab=chats]"); await page.click("[data-act=chat][data-scope=project]"); await page.waitForSelector("#chat[open]");
@@ -2149,6 +2156,24 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     same(await page.$$eval("#chat-log > :not(.chat-newest)", e => e.map(x => x.className)), ["msg prompt", "msg wait"], "the prompt is the chat's first message");
     same(await page.textContent("#chat-log .msg.prompt .who"), "Prompt", "labelled as the prompt");
     same(await page.textContent("#chat-log .msg.prompt .what"), state.messages[0].text, "in full, as the agent was given it");
+    same(errors, [], "no page errors");
+  },
+
+  // An empty chat under an agent the page cannot run says so, and offers no Summarise; under one it can run, it offers both typing and Summarise.
+  async chat_unstartable(b) {
+    const { page, errors } = await open(b, PHONE);
+    const state = { scope: "W9", messages: [], busy: false, busy_for: 0, live: false, elsewhere: false, note: "", agent: "gemini", startable: false };
+    await page.route("**/api/chat/**", r => r.fulfill({ contentType: "application/json", body: JSON.stringify(state) }));
+    await task(page, "W9");
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    await page.waitForFunction(() => /cannot start a chat under gemini/.test(document.querySelector("#chat-log").textContent), null, { timeout: 10000 });
+    assert(!(await page.$("#chat [data-act=chatsummary]")), "no Summarise is offered for a chat the page cannot run");
+    assert(!/Type a message/.test(await page.textContent("#chat-log")), "and it does not say to type");
+    await page.click("[data-act=chatclose]");
+    state.startable = true; state.agent = "claude";
+    await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
+    await page.waitForSelector("#chat [data-act=chatsummary]", { timeout: 10000 });
+    assert(/Type a message/.test(await page.textContent("#chat-log")), "a chat the page can run says to type, and offers Summarise");
     same(errors, [], "no page errors");
   },
 
@@ -2353,7 +2378,7 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.click("#tabs [data-act=chat]"); await page.waitForSelector("#chat[open]");
     await page.fill("#chat-input", "first about W9");
     await page.click("#chat-send");
-    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent").length >= 2, null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent").length >= 1, null, { timeout: 20000 });
     await page.click("#chat [data-act=chatlist]");                       // leave it, to the list of chats
     await page.waitForFunction(() => !document.querySelector("#chat[open]") && document.querySelector("#tabs [data-tab=chats][aria-current=page]"));
     await page.waitForSelector(".chatrow");
@@ -2361,7 +2386,7 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.click("[data-act=chat][data-scope=project]"); await page.waitForSelector("#chat[open]");
     await page.fill("#chat-input", "and about the project");
     await page.click("#chat-send");
-    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent").length >= 2, null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent").length >= 1, null, { timeout: 20000 });
     await page.click("#chat [data-act=chatclose]");
     await page.waitForFunction(() => document.querySelectorAll(".chatrow").length === 2, null, { timeout: 8000 });
     const rows = await page.$$eval(".chatrow", e => e.map(x => x.dataset.scope));
@@ -2371,7 +2396,7 @@ await page.waitForFunction(() => document.querySelectorAll("#chat-log .msg.agent
     await page.waitForFunction(() => /first about W9/.test(document.querySelector("#chat-log")?.textContent || ""), null, { timeout: 5000 });
     assert(!(await page.$eval("#chat-send", e => e.disabled)), "and can be gone on with");
     const nav = await page.$$eval("#chat .chat-nav button", e => e.map(x => x.dataset.act));
-    same(nav, ["chattop", "chatend", "chatunarchive", "chatlist", "chatclose"], "the chat's bar: Up, End, Unarchive (hidden), Chats, Back at the right");
+    same(nav, ["chattop", "chatend", "chatunarchive", "chatcompact", "chatlist", "chatclose"], "the chat's bar: Up, End, Unarchive (hidden), Compact, Chats, Back at the right");
     await page.click("#chat [data-act=chatclose]");
     same(errors, [], "no page errors");
   },

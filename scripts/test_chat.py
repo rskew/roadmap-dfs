@@ -364,8 +364,10 @@ class Chat(unittest.TestCase):
         self.chats.save_sid("W1", "01a14447-0000-7000-8000-000000000001", "codex")
         st = self.chats.state("W1")
         self.assertEqual((st["compact"], st["compact_by"]), (True, "summary"), "codex has no command for it: a summary")
+        self.assertTrue(st["startable"], "the page runs codex")
         dfs_chat.CHAT_AGENTS = ("claude", "opencode", "kiro")
         try:
+            self.assertFalse(self.chats.state("W1")["startable"], "the page does not run an agent that is not in CHAT_AGENTS")
             with self.assertRaises(ValueError) as e:
                 self.chats.compact("W1")
             self.assertIn("codex", str(e.exception))
@@ -451,7 +453,7 @@ class Chat(unittest.TestCase):
     def test_a_page_run_opening_turn_that_fails_says_the_chat_did_not_open_not_that_a_message_was_lost(self):
         self.use_codex()
         os.environ["CHAT_STUB_FAIL"] = "1"
-        self.assertEqual(self.chats.open("W1")["messages"], [])
+        self.assertEqual(self.chats.open("W1", summary=True)["messages"], [])
         st = self.settle("W1")
         self.assertEqual([m["role"] for m in st["messages"]], ["error", "error"])
         self.assertIn("the chat did not open", st["messages"][-1]["text"])
@@ -1745,7 +1747,7 @@ class Chat(unittest.TestCase):
         screen = Screen()
         chats = dfs_chat.Chats(worker=lambda: screen)
         # opening on the page opens it on the screen
-        st = chats.open("W1")
+        st = chats.open("W1", summary=True)
         self.assertEqual(screen.opened, ["W1"])
         self.assertTrue(st["screen"])
         self.assertFalse(st["live"])
@@ -2032,7 +2034,7 @@ class Chat(unittest.TestCase):
     def test_a_new_chat_opens_with_the_summary_of_assumptions_and_raises_and_an_old_one_does_not(self):
         import work as dfs_work
         chats = dfs_chat.Chats(worker=lambda: dfs_work.HeadlessWork())
-        st = chats.open("W1")
+        st = chats.open("W1", summary=True)
         self.assertFalse(st["screen"])
         self.settle_on(chats, "W1")
         self.assertEqual(len(self.calls()), 1)
@@ -2042,7 +2044,7 @@ class Chat(unittest.TestCase):
         st = chats.state("W1")
         self.assertEqual([m["role"] for m in st["messages"]], ["prompt", "agent"])    # the opening prompt is the tool's, not yours
         self.assertIn("concise summary", st["messages"][0]["text"])         # shown as it was asked
-        chats.open("W1")                                                     # begun already: left as it is
+        chats.open("W1", summary=True)                                       # begun already: left as it is
         self.settle_on(chats, "W1")
         self.assertEqual(len(self.calls()), 1)
         chats.send("W1", "hi")
@@ -2051,14 +2053,40 @@ class Chat(unittest.TestCase):
         self.assertNotIn("concise summary", self.calls()[1])                 # the second turn is just the message
         # a new chat is a new opening
         chats.clear("W1")
-        chats.open("W1")
+        chats.open("W1", summary=True)
         self.settle_on(chats, "W1")
         self.assertEqual(len(self.calls()), 3)
+
+    def test_a_new_chat_starts_no_agent_until_the_author_writes_or_asks_for_the_summary(self):
+        import work as dfs_work
+        chats = dfs_chat.Chats(worker=lambda: dfs_work.HeadlessWork())
+        st = chats.open("W1")
+        time.sleep(0.5)
+        self.assertEqual((st["messages"], st["busy"], self.log.exists()), ([], False, False), "opening a new chat runs nothing")
+        self.assertEqual(chats.state("W1")["messages"], [])
+        chats.send("W1", "hi there")
+        self.settle_on(chats, "W1")
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn("You are talking with the author about task W1", self.calls()[0], "the first message carries the task framing")
+        self.assertIn("hi there", self.calls()[0])
+        self.assertNotIn("concise summary", self.calls()[0], "and no unasked summary")
+
+    def test_asking_for_the_summary_on_a_chat_that_has_not_begun_runs_the_opening_once(self):
+        import work as dfs_work
+        chats = dfs_chat.Chats(worker=lambda: dfs_work.HeadlessWork())
+        chats.open("W1")
+        chats.open("W1", summary=True)
+        self.settle_on(chats, "W1")
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn("concise summary", self.calls()[0])
+        chats.open("W1", summary=True)      # begun: asking again does nothing
+        self.settle_on(chats, "W1")
+        self.assertEqual(len(self.calls()), 1)
 
     def test_the_projects_chat_opens_with_the_roadmap_not_a_task_tree(self):
         import work as dfs_work
         chats = dfs_chat.Chats(worker=lambda: dfs_work.HeadlessWork())
-        chats.open("project")
+        chats.open("project", summary=True)
         self.settle_on(chats, "project")
         self.assertIn("summarising the roadmap", self.calls()[0])
         self.assertNotIn("assumption", self.calls()[0])

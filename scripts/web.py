@@ -1437,7 +1437,7 @@ def chat_act(name, body=None, scope=None):
         if name == "chat/answer":
             return chats().answer(need(body, "scope", "a scope"), body.get("answers"))
         if name == "chat/open":
-            return chats().open(need(body, "scope", "a scope"), fresh=bool(body.get("fresh")))
+            return chats().open(need(body, "scope", "a scope"), fresh=bool(body.get("fresh")), summary=bool(body.get("summary")))
         if name == "chat/interrupt":
             return chats().interrupt(need(body, "scope", "a scope"))
         if name == "chat/compact":
