@@ -1335,6 +1335,7 @@ class Chats:
                         screen=bool(w and w.has_screen), live=live,
                         elsewhere=elsewhere, agent=agent, backend=backend, context=context_of(sid, agent),
                         model=self.model(scope), model_default=self.default_model(scope), model_choices=self.model_choices(scope),   # the page's list: empty for an agent that is not told a model
+                        startable=agent in CHAT_AGENTS,      # the page can start and run this chat: not for an agent it does not run (`open` and `send` refuse it)
                         compact=agent in CHAT_AGENTS and bool(sid), compact_by="command" if agent in COMPACTS else "summary",      # the page offers Compact; by the agent's own command (the session stays) or by a summary (a new session)
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
 

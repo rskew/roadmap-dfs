@@ -364,8 +364,10 @@ class Chat(unittest.TestCase):
         self.chats.save_sid("W1", "01a14447-0000-7000-8000-000000000001", "codex")
         st = self.chats.state("W1")
         self.assertEqual((st["compact"], st["compact_by"]), (True, "summary"), "codex has no command for it: a summary")
+        self.assertTrue(st["startable"], "the page runs codex")
         dfs_chat.CHAT_AGENTS = ("claude", "opencode", "kiro")
         try:
+            self.assertFalse(self.chats.state("W1")["startable"], "the page does not run an agent that is not in CHAT_AGENTS")
             with self.assertRaises(ValueError) as e:
                 self.chats.compact("W1")
             self.assertIn("codex", str(e.exception))

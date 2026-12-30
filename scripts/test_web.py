@@ -1833,6 +1833,8 @@ const offered = () => !!$("[data-act=chatsummary]");
   chatDraw({ ...base, earlier: 2 }); out.earlier = offered();
   chatDraw({ ...base, busy: true }); out.busy = offered();
   chatDraw({ ...base, live: true }); out.live = offered();
+  chatDraw({ ...base, agent: "gemini", startable: false }); out.unstartable = offered(); out.unstartableSays = $("#chat-log").textContent;
+  chatDraw({ ...base, agent: "claude", startable: true }); out.startable = offered();
   document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
 })();
 """
@@ -1845,7 +1847,10 @@ const offered = () => !!$("[data-act=chatsummary]");
         m = re.search(r"RESULT(.*?)END", dom, re.S)
         self.assertTrue(m, f"the page produced no result: {dom[:300]}")
         got = json.loads(__import__("html").unescape(m.group(1)))
-        self.assertEqual(got, dict(empty=True, said=False, earlier=False, busy=False, live=False))
+        self.assertEqual({k: v for k, v in got.items() if k != "unstartableSays"},
+                         dict(empty=True, said=False, earlier=False, busy=False, live=False, unstartable=False, startable=True))
+        self.assertIn("cannot start a chat under gemini", got["unstartableSays"], "a chat the page cannot run says so, with no Summarise or typing prompt")
+        self.assertNotIn("Type a message", got["unstartableSays"])
 
     def test_the_chat_lets_the_author_steer_a_busy_turn_and_tags_the_message(self):
         """The chat dialog's markup, chatDraw and the send handler from index.html, run in headless

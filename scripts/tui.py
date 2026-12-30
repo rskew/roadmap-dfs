@@ -5985,7 +5985,7 @@ class UiWorker:
         return r.limit if r else None
 
     def chat_open(self, scope):
-        """A new chat was opened on the page: start it, and it opens with the summary."""
+        """The author tapped Summarise on a new chat on the page: start it on the screen, and it opens with the summary. A new chat opened without it starts no agent."""
         self.ui.start_chat(scope)
         return True
 
