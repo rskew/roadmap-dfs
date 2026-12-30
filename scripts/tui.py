@@ -4846,7 +4846,7 @@ class UI(WorkMixin):
             env["CHAT_SHARE"] = "1"
         env.pop("CHAT_MODEL", None)
         chats = dfs_chat.Chats()
-        chosen = chats.model(scope)
+        chosen = chats.model_in_force(scope)
         if chosen and agent == chats.agent(scope) and agent in dfs_chat.MODEL_AGENTS:
             env["CHAT_MODEL"] = chosen      # run.sh --chat adds `--model` for claude and kiro, as on a page turn
         return env

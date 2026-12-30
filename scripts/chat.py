@@ -62,7 +62,7 @@ import context as dfs_context   # noqa: E402
 import chatlog   # noqa: E402
 import limit as dfs_limit   # noqa: E402
 import uuid
-from work import AGENTS, MODEL_AGENTS, MODEL_CHOICES, MODEL_NAME, agent_file, kiro_models, read_agent   # noqa: E402
+from work import AGENTS, CHAT_ROLE, MODEL_AGENTS, MODEL_CHOICES, MODEL_NAME, agent_file, kiro_models, read_agent, read_models   # noqa: E402
 
 
 def turn_limit(agent, stdout, error):
@@ -1188,6 +1188,19 @@ class Chats:
             return ""
         return name
 
+    def default_model(self, scope):
+        """The work's default chat model for this chat's agent (the models file's `chat` role): what the chat runs
+        on when it has chosen none, "" when none is set or the agent is told no model."""
+        agent = self.agent(scope)
+        if agent not in MODEL_AGENTS:
+            return ""
+        return read_models(agent=agent).get(CHAT_ROLE, "")
+
+    def model_in_force(self, scope):
+        """The model this chat's next turn is told: the chat's own choice, else the work's default, else "" (the
+        agent's own)."""
+        return self.model(scope) or self.default_model(scope)
+
     def model_choices(self, scope):
         """The models the page offers for this chat's agent, as the work does (`kiro_models()` for kiro, claude's
         aliases for claude); empty for codex and opencode, which read theirs from their own config. A name kept
@@ -1321,7 +1334,7 @@ class Chats:
                         activity=activity(sid, agent, started - 1) if started else None,   # -1: the turn's first line may be stamped just before it began here
                         screen=bool(w and w.has_screen), live=live,
                         elsewhere=elsewhere, agent=agent, backend=backend, context=context_of(sid, agent),
-                        model=self.model(scope), model_choices=self.model_choices(scope),   # the page's list: empty for an agent that is not told a model
+                        model=self.model(scope), model_default=self.default_model(scope), model_choices=self.model_choices(scope),   # the page's list: empty for an agent that is not told a model
                         compact=agent in CHAT_AGENTS and bool(sid), compact_by="command" if agent in COMPACTS else "summary",      # the page offers Compact; by the agent's own command (the session stays) or by a summary (a new session)
                         steer=bool(started or talking) and agent in STEERED)    # steer: a message sent now reaches the turn answering (a headless one through its inbox, a background chat typed into)
 
@@ -1652,7 +1665,7 @@ class Chats:
             env.pop("CHAT_RESUME", None)
             env.pop("CHAT_INBOX", None)
             env.pop("CHAT_MODEL", None)
-            chosen = self.model(scope)
+            chosen = self.model_in_force(scope)
             if chosen and agent == self.agent(scope):
                 env["CHAT_MODEL"] = chosen     # run.sh adds `--model` for claude and kiro, a first turn or a resumed one
             if agent in STEERED:

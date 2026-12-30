@@ -3443,7 +3443,7 @@ document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
     def test_the_models_are_chosen_per_role_for_the_next_chain(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"DFS_RUN_DIR": tmp}):
             status, snap, _ = self.call("POST", "/api/work/model", dict(role="plan", model="haiku"))
-            self.assertEqual((status, snap["models"]), (200, dict(plan="haiku", implement="")))
+            self.assertEqual((status, snap["models"]), (200, dict(plan="haiku", implement="", chat="")))
             status, snap, _ = self.call("POST", "/api/work/model", dict(role="plan", model=""))
             self.assertEqual(snap["models"]["plan"], "")
             self.assertEqual(self.call("POST", "/api/work/model", dict(role="review", model="opus"))[0], 409)
@@ -3475,9 +3475,9 @@ document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
 
     def test_the_snapshot_gives_the_defaults_of_the_agent_the_next_chain_uses(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"DFS_RUN_DIR": tmp}):
-            self.assertEqual(self.call("GET", "/api/work")[1]["model_defaults"], dict(plan="opus", implement="sonnet"))
+            self.assertEqual(self.call("GET", "/api/work")[1]["model_defaults"], dict(plan="opus", implement="sonnet", chat=""))
             snap = self.call("POST", "/api/work/agent", dict(agent="codex"))[1]
-            self.assertEqual(snap["model_defaults"], dict(plan="", implement=""))
+            self.assertEqual(snap["model_defaults"], dict(plan="", implement="", chat=""))
             self.call("POST", "/api/work/agent", dict(agent="claude"))
 
     def test_stopping_the_work_ends_its_chain(self):

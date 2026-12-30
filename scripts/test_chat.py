@@ -602,6 +602,45 @@ class Chat(unittest.TestCase):
         self.assertIn("--resume-id", interactive)
         self.assertIn("--model claude-sonnet-5.5", interactive, "so is the chat that resumes it")
 
+    def keep_default_chat_model(self, claude="", kiro=""):
+        """What the work's model options hold as the default chat model (the models file's `chat` role), per agent."""
+        import work as dfs_work
+        rec = dict(plan="", implement="", chat=claude, kiro=dict(chat=kiro))
+        Path(dfs_work.models_file()).parent.mkdir(parents=True, exist_ok=True)
+        Path(dfs_work.models_file()).write_text(json.dumps(rec))
+
+    def test_a_chat_with_no_model_of_its_own_runs_on_the_work_s_default_chat_model(self):
+        import tui
+        self.keep_default_chat_model(claude="sonnet")
+        st = self.chats.state("W1")
+        self.assertEqual((st["model"], st["model_default"]), ("", "sonnet"), "the chat chose none: the default is in force")
+        self.chats.send("W1", "first")
+        self.settle("W1")
+        self.assertIn("--model sonnet", self.calls()[-1], "a page turn is told the default")
+        self.assertEqual(tui.UI.chat_env(None, "W1", "claude")["CHAT_MODEL"], "sonnet", "so is the screen's chat")
+        self.chats.set_model("W1", "haiku")
+        self.chats.send("W1", "second")
+        self.settle("W1")
+        self.assertIn("--model haiku", self.calls()[-1], "the chat's own choice wins")
+        self.assertNotIn("--model sonnet", self.calls()[-1])
+        self.assertEqual(self.chats.state("W1")["model_default"], "sonnet", "the default stays what the work chose")
+        self.chats.set_model("W1", "")
+        self.chats.send("W1", "third")
+        self.settle("W1")
+        self.assertIn("--model sonnet", self.calls()[-1], "taking the choice away gives back the default")
+
+    def test_the_default_chat_model_is_the_chat_s_agents_and_codex_is_told_none(self):
+        self.keep_default_chat_model(claude="sonnet", kiro="claude-haiku-5.5")
+        self.use_kiro()
+        st = self.chats.state("W1")
+        self.assertEqual(st["model_default"], "claude-haiku-5.5", "a kiro chat reads kiro's default, not claude's")
+        self.chats.send("W1", "hello kiro")
+        self.settle("W1")
+        self.assertIn("model: claude-haiku-5.5", self.calls())
+        self.chats.clear("W1")
+        self.chats.save_sid("W1", "s-codex", "codex")
+        self.assertEqual(self.chats.state("W1")["model_default"], "", "codex reads its own config")
+
     def a_transcript(self, sid, said, age=60):
         """A claude transcript of `sid` holding these (you, agent) exchanges, `age` seconds old: old enough to be trusted."""
         p = self.root / "home" / ".claude" / "projects" / "proj" / (sid + ".jsonl")
