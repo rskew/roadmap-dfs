@@ -1789,11 +1789,13 @@ class Chats:
             n += 1
         return "project_%d" % n
 
-    def open(self, scope, fresh=False):
-        """The page opened this chat. A conversation that has begun is left as it is; a new one
-        opens with the summary: the agent the screen runs for it does (that is where the page's
-        chats live), and with no screen the page runs the opening turn itself. `fresh` is the
-        page's "Chat about the project" button: an ended project chat is not resumed (`renew_ended`)."""
+    def open(self, scope, fresh=False, summary=False):
+        """The page opened this chat. A conversation that has begun is left as it is. A new one starts
+        no agent until `summary` asks for the opening: the agent the screen runs for it does (that is
+        where the page's chats live), and with no screen the page runs the opening turn itself. Without
+        `summary` the author's first message starts it, with the task's framing (`run.sh --chat-turn`).
+        `fresh` is the page's "Chat about the project" button: an ended project chat is not resumed
+        (`renew_ended`)."""
         self.check(scope)
         if fresh:
             self.renew_ended(scope)
@@ -1803,7 +1805,7 @@ class Chats:
         if agent in CHAT_AGENTS:
             sid = self.sid(scope)
             began = has_transcript(sid, agent) or bool(w and w.chat_live(scope))
-            if not began:
+            if not began and summary:
                 chatlog.log(scope, "page: opened a new chat%s" % (", on the screen" if w and w.has_screen else ""))
                 if w and w.has_screen:
                     try:

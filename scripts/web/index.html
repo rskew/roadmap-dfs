@@ -2276,6 +2276,7 @@ function chatDraw(st) {
   log.innerHTML = (st.ended ? `<p class="muted">Archived. Send a message to pick it up again.</p>` : "")
     + (st.elsewhere ? `<p class="muted">Another terminal has this conversation open. Type there; what is said shows here. Its model is fixed while it runs.</p>` : st.live ? `<p class="muted">The agent is running in the background: type here, or press <code>c</code> in the terminal to look at it. Its model is fixed while it runs.</p>` : "")
     + (st.note ? `<p class="muted">${esc(st.note)}</p>` : "")
+    + (!st.messages.length && !st.earlier && !st.busy && !st.live && !st.elsewhere && !st.ended ? `<p class="muted">Nothing is said yet and no agent is running. Type a message to begin, or <button class="btn" type="button" data-act="chatsummary">Summarise</button> to have the agent start with a summary.</p>` : "")
     + st.messages.map((m, i) => `<div class="msg ${esc(m.role)}"><div class="msghead"><span class="who cap">${who[m.role] || esc(m.role)}${m.steer ? ` · steering, ${m.steer === "waiting" ? "waiting to be read" : "read"}` : ""}</span>${m.text ? `<button class="btn copy" type="button" data-act="chatcopy" data-i="${i}" aria-label="Copy this message from ${esc(from[m.role] || m.role)}" title="Copy this message">Copy</button>` : ""}</div><div class="what">${m.role === "agent" ? md(m.text) : m.role === "you" ? chatText(m.text) : esc(m.text)}</div>${questionCard(m.question, !m.answered && !st.ended && !st.busy && !st.elsewhere && i === st.messages.length - 1, st.live && st.screen ? (st.agent === "claude" ? "claude" : "screen") : "")}${m.answered ? `<p class="muted">Your answers were sent to claude's question dialog. They show here once claude records them.</p>` : ""}</div>`).join("")
     + (st.busy ? `<div class="msg wait"><span class="who cap">Agent</span><div class="what">${esc(chatWaitText(st))}</div></div>` : "")
     + `<div class="chat-newest" aria-live="off"><button class="btn" type="button" data-act="chatbottom">Newest ↓</button></div>`;
@@ -2366,7 +2367,8 @@ async function chatLoad() {
     $("#chat-log").innerHTML = `<div class="msg error"><span class="who cap">Not available</span><div class="what">${esc(e.message)}</div></div>`;
   }
 }
-// a new conversation opens with the summary; one that has begun is left as it is. `fresh` (the "Chat about the project" button)
+// a new conversation starts no agent: the author's first message begins it, or "Summarise" asks for the opening summary (`summary`);
+// one that has begun is left as it is. `fresh` (the "Chat about the project" button)
 // has an ended project chat moved to `project_<n>` first (Chats.renew_ended), so the chat opened is a new one.
 async function chatBegin(scope, fresh) {
   try { const st = await api("api/chat/open", fresh ? { scope, fresh: true } : { scope }); if (CHAT.scope === scope && $("#chat").open) chatDraw(st); } catch (e) { /* the log shows what there is */ }
@@ -2786,6 +2788,7 @@ document.addEventListener("click", e => {
     chat: () => chatOpen(d.scope, !!d.fresh), chattop: chatTop, chatcopy: () => chatCopy(+d.i), chatpick: () => chatPick(d.label, !!d.multi), chatbottom: () => $("#chat-log").scrollTo({ top: $("#chat-log").scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), chatclose: () => $("#chat").close(), chatlist: toChats,
     chatnew: () => chatNew(d.task),
     chatend: async () => { try { CHAT.last = ""; await api("api/chat/end", { scope: CHAT.scope }); if ($("#chat").open) { $("#chat").close(); if (route().view === "chats") render(true); } toast("Chat archived."); } catch (e) { toast(e.message, true); } },
+    chatsummary: async () => { try { CHAT.last = ""; chatDraw(await api("api/chat/open", { scope: CHAT.scope, summary: true })); chatLoad(); } catch (e) { toast(e.message, true); } },
     chatcompact: async () => { try { CHAT.last = ""; chatDraw(await api("api/chat/compact", { scope: CHAT.scope })); chatLoad(); toast("Compacting this chat."); } catch (e) { toast(e.message, true); } },
     chatunarchive: async () => { try { const st = await api("api/chat/unarchive", { scope: CHAT.scope }); chatDraw(st); if (route().view === "chats") render(true); toast("Chat unarchived."); } catch (e) { toast(e.message, true); } },
     add: () => addForm(d.parent), accept: acceptForm,

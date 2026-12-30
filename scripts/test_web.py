@@ -1172,7 +1172,7 @@ class Web(unittest.TestCase):
         self.assertEqual(src.count('data-fresh="1"'), 1)
         self.assertIn("chat: () => chatOpen(d.scope, !!d.fresh)", src)
         self.assertIn('api("api/chat/open", fresh ? { scope, fresh: true } : { scope })', src)
-        self.assertIn('chats().open(need(body, "scope", "a scope"), fresh=bool(body.get("fresh")))', (HERE / "web.py").read_text())
+        self.assertIn('chats().open(need(body, "scope", "a scope"), fresh=bool(body.get("fresh")), summary=bool(body.get("summary")))', (HERE / "web.py").read_text())
 
     def test_an_answered_message_from_the_viewer_frame_returns_to_the_task(self):
         """Read from the page's source: the listener for the full-screen viewer's frame ignores any other sender,
@@ -1804,6 +1804,48 @@ const btn = () => { const el = $("[data-act=chatcompact]"); return { hidden: el.
         self.assertTrue(got["cannot"]["hidden"], "an agent that cannot compact has no button")
         self.assertIn("new session", got["summaryTitle"], "a compaction by summary says it starts a new session")
         self.assertNotIn("new session", got["commandTitle"])
+
+    def test_a_chat_that_has_not_begun_offers_summarise_and_one_that_has_does_not(self):
+        """chatDraw from index.html, run in headless chromium (skipped when there is none): a chat with no messages and no
+        agent running offers "Summarise" (the opening summary is asked for, not run unasked), and loses it once it has a message,
+        an earlier session, a running turn or the agent running on the screen; Summarise asks api/chat/open with `summary`."""
+        chrome = (os.environ.get("DFS_CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser")
+                  or shutil.which("google-chrome"))
+        if not chrome:
+            self.skipTest("no chromium on PATH (or DFS_CHROMIUM) to run the chat's functions")
+        src = (HERE / "web" / "index.html").read_text()
+        dialog = src[src.index('<dialog id="chat"'):src.index("</dialog>", src.index('<dialog id="chat"'))] + "</dialog>"
+        dialog = dialog.replace('<span id="chat-actions">', '<span class="attach"><button type="button"></button></span><span id="chat-actions">')
+        body = src[src.index("const CHAT = {"):src.index('$("#chat-stop").addEventListener')]
+        self.assertIn('api("api/chat/open", { scope: CHAT.scope, summary: true })', src)
+        js = """
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = s => esc(s), SCROLL = { at: {} }, TOP_SCROLL = { on: false }, PROJECT = "p", toasts = [];
+const toast = (m, bad) => toasts.push(m), chatGrow = () => {};
+""" + body + """
+const offered = () => !!$("[data-act=chatsummary]");
+(async () => {
+  const out = {}; CHAT.scope = "W9";
+  const base = { scope: "W9", messages: [], busy: false, live: false, elsewhere: false, note: "", earlier: 0 };
+  chatDraw(base); out.empty = offered();
+  chatDraw({ ...base, messages: [{ role: "you", text: "q" }] }); out.said = offered();
+  chatDraw({ ...base, earlier: 2 }); out.earlier = offered();
+  chatDraw({ ...base, busy: true }); out.busy = offered();
+  chatDraw({ ...base, live: true }); out.live = offered();
+  document.body.textContent = "RESULT" + JSON.stringify(out) + "END";
+})();
+"""
+        with tempfile.TemporaryDirectory() as d:
+            page = Path(d) / "chat.html"
+            page.write_text("<!doctype html><body>" + dialog + "<script>" + js + "</script></body>")
+            dom = subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=5000",
+                                  f"--user-data-dir={d}/profile", "--dump-dom", page.as_uri()],
+                                 capture_output=True, text=True, timeout=60).stdout
+        m = re.search(r"RESULT(.*?)END", dom, re.S)
+        self.assertTrue(m, f"the page produced no result: {dom[:300]}")
+        got = json.loads(__import__("html").unescape(m.group(1)))
+        self.assertEqual(got, dict(empty=True, said=False, earlier=False, busy=False, live=False))
 
     def test_the_chat_lets_the_author_steer_a_busy_turn_and_tags_the_message(self):
         """The chat dialog's markup, chatDraw and the send handler from index.html, run in headless
