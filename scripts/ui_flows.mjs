@@ -982,6 +982,14 @@ const FLOWS = {
     await page.selectOption("#chat-model", "haiku");
     await page.waitForFunction(() => /haiku/.test(document.querySelector("#toast").textContent));
     same(posted, ["haiku"], "the choice is posted");
+    // A chat that chose none runs on the work's default chat model, and its first option says so.
+    state.model = ""; state.model_default = "sonnet";
+    await page.click("[data-act=chatclose]"); await page.click("#tabs [data-act=chat]");
+    await page.waitForFunction(() => /Default: sonnet/.test(document.querySelector("#chat-model option")?.textContent || ""));
+    same(await page.$eval("#chat-model", e => e.value), "", "no choice of its own: the first option is the default");
+    same(await page.$eval("#chat-model", e => e.selectedOptions[0].textContent), "Default: sonnet", "the list shows the default as the chat's choice");
+    if (process.env.DFS_SHOT) await page.screenshot({ path: process.env.DFS_SHOT.replace(/\.png$/, "-default.png") });
+    state.model_default = "";
     state.live = true;
     await page.click("[data-act=chatclose]"); await page.click("#tabs [data-act=chat]");
     await page.waitForFunction(() => document.querySelector("#chat-model").disabled);
@@ -1880,6 +1888,25 @@ const FLOWS = {
     assert(await page.locator("#model-task-W1-plan").inputValue() === "my-own-model", "the task's own unlisted name is shown selected");
     await page.selectOption("#model-task-W1-plan", "");
     await page.waitForFunction(() => !(S.work.task_models || {}).W1);
+    same(errors, [], "no page errors");
+  },
+
+  // The work box offers a Chat model beside Plan and Implement (the default of every chat that chose none); a task has none.
+  async workchatmodel(b) {
+    const { page, errors } = await open(b, DESKTOP);
+    await openWork(page);
+    assert(await page.locator("#model-chat").count() === 1, "the work box has a Chat model drop-down");
+    same(await page.locator("label[for=model-chat]").textContent(), "Chat model", "its label");
+    await page.selectOption("#model-chat", "haiku");
+    await page.waitForFunction(() => S.work.models.chat === "haiku");
+    assert(await page.locator("#model-chat").inputValue() === "haiku", "the choice stays shown after the redraw");
+    assert(/Chats run on haiku/.test(await page.textContent("#toast")), "the toast says chats run on it from their next message");
+    if (process.env.DFS_SHOT) await page.screenshot({ path: process.env.DFS_SHOT });
+    await page.goto(URL_ + "#/t/W1"); await page.waitForSelector(".taskmodels");
+    assert(await page.locator("#model-task-W1-chat").count() === 0, "a task has no chat model of its own");
+    await page.goto(URL_); await openWork(page);
+    await page.selectOption("#model-chat", "");
+    await page.waitForFunction(() => S.work.models.chat === "");
     same(errors, [], "no page errors");
   },
 

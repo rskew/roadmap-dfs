@@ -64,6 +64,10 @@ def read_agent(path):
 
 
 MODEL_ROLES = ("plan", "implement")      # the two things run.sh gives a claude session a model for
+# The instance's defaults also hold the model chats run on unless a chat chose its own. It belongs to the
+# instance alone: a task has no chat model, and run.sh's work sessions are told nothing of it.
+CHAT_ROLE = "chat"
+INSTANCE_ROLES = MODEL_ROLES + (CHAT_ROLE,)
 # The instance sets the defaults (the top level of the models file); a task may choose its own (its "tasks" record).
 MODEL_ENV = {"plan": "PLAN_MODEL", "implement": "IMPLEMENT_MODEL"}
 MODEL_DEFAULTS = {"plan": "opus", "implement": "sonnet"}   # what run.sh runs a claude session on when none is chosen
@@ -125,16 +129,16 @@ def models_file():
     return os.path.join(dfs_runs.run_root(), "models")
 
 
-def _models_of(data, agent):
-    """The two roles' names `data` (a models record) holds for `agent`: claude's at its top
+def _models_of(data, agent, roles=INSTANCE_ROLES):
+    """The names `data` (a models record) holds for `agent`, one per role in `roles`: claude's at its top
     level, kiro's under "kiro". A role not chosen, or a name it should not hold, is ""."""
-    out = {r: "" for r in MODEL_ROLES}
+    out = {r: "" for r in roles}
     if agent not in MODEL_AGENTS:
         return out
     if agent != "claude" and isinstance(data, dict):
         data = data.get(agent)
     if isinstance(data, dict):
-        for r in MODEL_ROLES:
+        for r in roles:
             v = data.get(r)
             if isinstance(v, str) and (v == "default" or MODEL_NAME.match(v)):
                 out[r] = v
@@ -155,7 +159,7 @@ def task_models(item, path=None, agent="claude"):
     """The models chosen for `item` alone, per role, for `agent`: "" for a role the task has not
     chosen. They are kept in the file's "tasks" key, in the same shape as its top level."""
     tasks = _models_data(path).get("tasks")
-    return _models_of(tasks.get(item) if isinstance(tasks, dict) else None, agent)
+    return _models_of(tasks.get(item) if isinstance(tasks, dict) else None, agent, MODEL_ROLES)
 
 
 def read_models(path=None, agent="claude", item=None):
@@ -985,7 +989,7 @@ class WorkMixin:
         argv = self.runner(item, cap)
         env = dict(os.environ, RUNDIR=rundir)
         for role, name in read_models(agent=self.agent, item=item).items():
-            if name:                    # "default" is the empty variable: claude's own default
+            if name and role in MODEL_ENV:      # "default" is the empty variable: claude's own default; the chat role is no session's
                 env[MODEL_ENV[role]] = "" if name == "default" else name
         try:
             with open(console, "ab") as fh:
@@ -1071,23 +1075,32 @@ class WorkMixin:
         """What a role runs on when none is chosen, for the agent the next chain uses:
         run.sh's opus and sonnet for claude, "" for the others, which get no model flag
         and read their model from their own config."""
-        return dict(MODEL_DEFAULTS) if self.agent == "claude" else {r: "" for r in MODEL_ROLES}
+        d = {r: "" for r in INSTANCE_ROLES}
+        if self.agent == "claude":
+            d.update(MODEL_DEFAULTS)
+        return d
 
     def set_model(self, role, name, item=None):
         """Choose the model the next chain's agent (claude or kiro) runs on for `role` (plan: the first session
         on a task, the critic and the review; implement: every other work session), kept
         in `models_file` for the next chain. "" takes the choice away (run.sh's default
         again); "default" gives claude's own default. ValueError says why not.
+        The `chat` role is the model every chat runs on that has not chosen its own (`Chats.default_model`); it is
+        kept for the agent the next chain uses, as the others are, and a task has none.
         With `item` the choice is that task's own, kept under the file's "tasks" key: it
         overrides the instance's default for that task's chains, and "" takes it away so
         the instance's default applies again."""
-        if role not in MODEL_ROLES:
-            raise ValueError("a model is chosen for " + " or ".join(MODEL_ROLES))
+        if role not in INSTANCE_ROLES:
+            raise ValueError("a model is chosen for " + " or ".join(INSTANCE_ROLES))
+        if item is not None and role == CHAT_ROLE:
+            raise ValueError("the chat model is the instance's: a task has none of its own")
         if self.agent not in MODEL_AGENTS:
             raise ValueError("%s reads its model from its own config, not from here" % self.agent)
         if not isinstance(name, str):
             raise ValueError("a model is a name")
         name = name.strip()
+        if role == CHAT_ROLE and self.agent == "kiro" and name == "default":
+            raise ValueError("kiro has no model 'default' (that is claude's own default); pick one of its models or none")
         if name and name != "default" and not MODEL_NAME.match(name):
             raise ValueError("%r is not a model name: letters, digits and . _ : [ ] -, "
                              "not starting with -" % name)

@@ -525,6 +525,14 @@ class Flows(unittest.TestCase):
         self.assertEqual(sorted(cap for _, cap in self.fake.started_chains), ["3", "3", "3", "4", "4", "4"])
         self.assertEqual(self.fake.chosen, "codex")
 
+    def test_the_work_box_chooses_the_default_chat_model_and_a_task_has_none(self):
+        runs = self.root / "runs"          # where the models are kept: not the real run root
+        runs.mkdir()
+        os.environ["DFS_RUN_DIR"] = str(runs)
+        self.addCleanup(os.environ.pop, "DFS_RUN_DIR", None)
+        self.flow("workchatmodel")
+        self.assertEqual(json.loads((runs / "models").read_text()).get("chat"), "", "cleared again: nothing kept")
+
     def test_a_running_chain_shows_what_it_runs_on(self):
         self.flow("workchain")
 

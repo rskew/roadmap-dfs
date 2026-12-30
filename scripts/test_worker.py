@@ -448,12 +448,12 @@ class Models(unittest.TestCase):
         self.fail("the kiro model list was never read")
 
     def test_nothing_is_chosen_until_one_is(self):
-        self.assertEqual(self.w.snapshot()["models"], dict(plan="", implement=""))
+        self.assertEqual(self.w.snapshot()["models"], dict(plan="", implement="", chat=""))
 
     def test_a_model_is_chosen_per_role_and_kept_for_the_next_screen(self):
         self.w.set_model("plan", "claude-opus-4-5")
         self.w.set_model("implement", "sonnet[1m]")
-        self.assertEqual(dfs_work.read_models(), dict(plan="claude-opus-4-5", implement="sonnet[1m]"))
+        self.assertEqual(dfs_work.read_models(), dict(plan="claude-opus-4-5", implement="sonnet[1m]", chat=""))
         self.assertEqual(FakeWorker().snapshot()["models"]["plan"], "claude-opus-4-5")
 
     def test_an_empty_name_takes_the_choice_away(self):
@@ -466,24 +466,24 @@ class Models(unittest.TestCase):
                            ("plan", "opus; ls"), ("plan", None)):
             with self.assertRaises(ValueError, msg=(role, name)):
                 self.w.set_model(role, name)
-        self.assertEqual(self.w.models(), dict(plan="", implement=""))
+        self.assertEqual(self.w.models(), dict(plan="", implement="", chat=""))
 
     def test_a_file_holding_what_it_should_not_reads_as_nothing_chosen(self):
         with open(dfs_work.models_file(), "w") as fh:
             fh.write('{"plan": "--bad", "implement": 3, "other": "x"}')
-        self.assertEqual(self.w.models(), dict(plan="", implement=""))
+        self.assertEqual(self.w.models(), dict(plan="", implement="", chat=""))
         with open(dfs_work.models_file(), "w") as fh:
             fh.write("not json")
-        self.assertEqual(self.w.models(), dict(plan="", implement=""))
+        self.assertEqual(self.w.models(), dict(plan="", implement="", chat=""))
 
     def test_a_model_is_kept_per_agent_and_the_other_agents_choice_stays(self):
         self.w.set_model("plan", "opus")
         self.w.agent = "kiro"
-        self.assertEqual(self.w.models(), dict(plan="", implement=""))   # claude's opus is not a kiro name
+        self.assertEqual(self.w.models(), dict(plan="", implement="", chat=""))   # claude's opus is not a kiro name
         self.w.set_model("implement", "claude-sonnet-5.5")
-        self.assertEqual(self.w.models(), dict(plan="", implement="claude-sonnet-5.5"))
+        self.assertEqual(self.w.models(), dict(plan="", implement="claude-sonnet-5.5", chat=""))
         self.w.agent = "claude"
-        self.assertEqual(self.w.models(), dict(plan="opus", implement=""))
+        self.assertEqual(self.w.models(), dict(plan="opus", implement="", chat=""))
 
     def test_the_drop_down_lists_the_agents_models_and_keeps_a_name_already_chosen(self):
         self.assertEqual(self.w.model_choices(), dfs_work.MODEL_CHOICES["claude"])
@@ -526,7 +526,7 @@ class Models(unittest.TestCase):
             with self.assertRaises(ValueError) as e:
                 self.w.set_model("implement", name)
             self.assertIn("claude-opus-5.5", str(e.exception))      # it names the ids kiro does have
-        self.assertEqual(self.w.models(), dict(plan="", implement=""))
+        self.assertEqual(self.w.models(), dict(plan="", implement="", chat=""))
         self.w.set_model("implement", "claude-opus-5.5")            # kiro's own id saves
         self.w.set_model("plan", "my-own-model")                    # so does a name nobody lists
         self.w.set_model("plan", "default")                         # run.sh passes no --model for this
@@ -622,8 +622,34 @@ class Models(unittest.TestCase):
             env = self.chain_env("W2")                         # no choice of its own: the default
             self.assertEqual(env["PLAN_MODEL"], "opus")
             self.assertNotIn("IMPLEMENT_MODEL", env)
-        self.assertEqual(self.w.models(), dict(plan="opus", implement=""))   # the default is untouched
+        self.assertEqual(self.w.models(), dict(plan="opus", implement="", chat=""))   # the default is untouched
         self.assertEqual(self.w.task_models("W1"), dict(plan="haiku", implement="sonnet[1m]"))
+
+    def test_a_chat_model_is_kept_for_the_instance_per_agent_and_is_no_chain_s(self):
+        self.w.set_model("chat", "haiku")
+        self.assertEqual(self.w.models()["chat"], "haiku")
+        self.assertEqual(dfs_work.read_models(agent="claude")["chat"], "haiku")
+        self.w.agent = "kiro"
+        self.assertEqual(self.w.models()["chat"], "", "claude's haiku is not kiro's")
+        self.w.set_model("chat", "claude-sonnet-5.5")
+        self.w.agent = "claude"
+        self.assertEqual(self.w.models(), dict(plan="", implement="", chat="haiku"))
+        with mock.patch.dict(os.environ):
+            for k in ("PLAN_MODEL", "IMPLEMENT_MODEL"):
+                os.environ.pop(k, None)
+            env = self.chain_env()
+        self.assertNotIn("PLAN_MODEL", env)     # a chat model is no work session's
+        self.assertNotIn("IMPLEMENT_MODEL", env)
+        self.assertIn("haiku", self.w.model_choices())
+        self.assertEqual(self.w.model_defaults()["chat"], "", "the agent's own")
+
+    def test_a_task_has_no_chat_model_and_kiro_has_no_default_one(self):
+        with self.assertRaises(ValueError):
+            self.w.set_model("chat", "haiku", item="W1")
+        self.w.agent = "kiro"
+        with self.assertRaises(ValueError):
+            self.w.set_model("chat", "default")      # claude's own default is no kiro model
+        self.assertEqual(self.w.models()["chat"], "")
 
     def test_a_task_s_own_unlisted_name_is_in_the_model_choices(self):
         self.w.set_model("plan", "opus")
@@ -638,7 +664,7 @@ class Models(unittest.TestCase):
     def test_a_task_chooses_one_role_and_leaves_the_other_to_the_default(self):
         self.w.set_model("implement", "sonnet")
         self.w.set_model("plan", "haiku", item="W1")
-        self.assertEqual(dfs_work.read_models(item="W1"), dict(plan="haiku", implement="sonnet"))
+        self.assertEqual(dfs_work.read_models(item="W1"), dict(plan="haiku", implement="sonnet", chat=""))
         self.assertEqual(self.w.task_models("W1"), dict(plan="haiku", implement=""))
 
     def test_a_task_can_choose_claudes_own_default_over_the_instance_s(self):
@@ -654,7 +680,7 @@ class Models(unittest.TestCase):
         self.w.set_model("plan", "", item="W1")
         self.assertEqual(dfs_work.read_models(item="W1")["plan"], "opus")
         with open(dfs_work.models_file()) as fh:
-            self.assertEqual(json.load(fh), dict(plan="opus", implement=""))
+            self.assertEqual(json.load(fh), dict(plan="opus", implement="", chat=""))
 
     def test_a_task_keeps_claudes_and_kiros_choices_apart(self):
         self.w.set_model("plan", "haiku", item="W1")

@@ -339,10 +339,10 @@ class Commanding(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"DFS_RUN_DIR": tmp}):
             ui = a_screen([item("W1")], agent="claude")
             ui.command_run("model")
-            self.assertEqual(ui.msg, "models: plan (opus), implement (sonnet)")
+            self.assertEqual(ui.msg, "models: plan (opus), implement (sonnet), chat (claude's own)")
             ui.command_run("model plan opus")
             ui.command_run("model implement default")
-            self.assertEqual(ui.models(), dict(plan="opus", implement="default"))
+            self.assertEqual(ui.models(), dict(plan="opus", implement="default", chat=""))
             ui.command_run("model plan")
             self.assertEqual(ui.msg, "plan model: opus")
             ui.command_run("model plan none")
@@ -351,7 +351,28 @@ class Commanding(unittest.TestCase):
             self.assertIn("not a model name", ui.msg)
             ui.command_run("model review opus")
             self.assertIn("plan or implement", ui.msg)
-            self.assertEqual(ui.models(), dict(plan="", implement="default"))
+            self.assertEqual(ui.models(), dict(plan="", implement="default", chat=""))
+
+    def test_model_chat_chooses_the_model_every_chat_runs_on_and_a_task_has_none(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"DFS_RUN_DIR": tmp}):
+            ui = a_screen([item("W1")], agent="claude")
+            ui.command_run("model chat")
+            self.assertEqual(ui.msg, "chat model: (claude's own)")
+            ui.command_run("model chat haiku")
+            self.assertEqual(ui.models(), dict(plan="", implement="", chat="haiku"))
+            ui.command_run("model chat")
+            self.assertEqual(ui.msg, "chat model: haiku")
+            ui.command_run("model")
+            self.assertIn("chat haiku", ui.msg)
+            ui.command_run("model chat --help")
+            self.assertIn("not a model name", ui.msg)
+            for line in ("model W1 chat", "model W1 chat opus"):
+                ui.command_run(line)
+                self.assertIn("W1 has no chat model of its own", ui.msg)
+            self.assertEqual(ui.models()["chat"], "haiku", "a task's try left the instance's choice")
+            self.assertEqual(ui.task_models("W1"), dict(plan="", implement=""))
+            ui.command_run("model chat none")
+            self.assertEqual(ui.models()["chat"], "")
 
     def tree_text(self, ui):
         """The item pane as drawn, for the task under the cursor."""
@@ -373,7 +394,7 @@ class Commanding(unittest.TestCase):
             ui.command_run("model W1 plan haiku")
             self.assertEqual(ui.task_models("W1"), dict(plan="haiku", implement=""))
             self.assertEqual(ui.task_models("W2"), dict(plan="", implement=""))
-            self.assertEqual(ui.models(), dict(plan="opus", implement=""))      # the instance's default is as it was
+            self.assertEqual(ui.models(), dict(plan="opus", implement="", chat=""))      # the instance's default is as it was
             ui.command_run("model w1 plan")
             self.assertEqual(ui.msg, "W1 plan model: haiku")
             ui.command_run("model W1")
@@ -394,12 +415,12 @@ class Commanding(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"DFS_RUN_DIR": tmp}):
             ui = a_screen([item("W1")], agent="codex")
             ui.command_run("model")
-            self.assertEqual(ui.msg, "models: plan (codex's own, not set here), implement (codex's own, not set here)")
+            self.assertEqual(ui.msg, "models: plan (codex's own, not set here), implement (codex's own, not set here), chat (codex's own, not set here)")
             ui.command_run("model plan")
             self.assertEqual(ui.msg, "plan model: (codex's own, not set here)")
-            self.assertEqual(ui.model_defaults(), dict(plan="", implement=""))
+            self.assertEqual(ui.model_defaults(), dict(plan="", implement="", chat=""))
             ui.agent = "claude"
-            self.assertEqual(ui.model_defaults(), dict(plan="opus", implement="sonnet"))
+            self.assertEqual(ui.model_defaults(), dict(plan="opus", implement="sonnet", chat=""))
 
     def test_a_confirmation_is_never_answered_for_you(self):
         # `:stop W1 y`-less: K asks, and with only ⏎ typed it must not stop.
