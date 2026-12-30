@@ -74,7 +74,7 @@ import runs as dfs_runs               # noqa: E402  (needs HERE on the path firs
 import order as dfs_order              # noqa: E402  (the same)
 import paths as dfs_paths              # noqa: E402  (the same)
 import limit as dfs_limit              # noqa: E402  (the same)
-from work import (AGENTS, MAX_PARALLEL, MODEL_AGENTS, MODEL_ROLES, WORK_CONTINUE, WORK_HOLD, WORK_RAISE, WORK_START_GRACE,   # noqa: E402,F401
+from work import (AGENTS, INSTANCE_ROLES, MAX_PARALLEL, MODEL_AGENTS, MODEL_ROLES, WORK_CONTINUE, WORK_HOLD, WORK_RAISE, WORK_START_GRACE,   # noqa: E402,F401
                   WORK_STOP, WorkMixin, agent_file, read_agent, work_decide, work_held_for)
 import tree as dfs_tree               # noqa: E402  (the same)
 import github as dfs_github             # noqa: E402  (the same)
@@ -4044,8 +4044,9 @@ class UI(WorkMixin):
         return "(%s's own)" % self.agent if self.agent in MODEL_AGENTS else "(%s's own, not set here)" % self.agent
 
     def command_model(self, args):
-        """`:model` shows the models chosen for the work's claude sessions; `:model plan opus`
-        and `:model implement sonnet` choose them for the next chain, `:model plan default`
+        """`:model` shows the models chosen for the work's claude sessions and for its chats; `:model plan opus`
+        and `:model implement sonnet` choose them for the next chain, `:model chat haiku` the one chats
+        run on unless they chose their own (no task has one), `:model plan default`
         leaves claude to its own default and `:model plan none` takes the choice away (the
         runner's opus to plan and sonnet to implement). Kept like the agent, for the next screen.
         Those are the instance's defaults; `:model W7 plan haiku` is task W7's own choice, which
@@ -4055,8 +4056,8 @@ class UI(WorkMixin):
         if not args:
             m = self.models()
             self.msg = "models: " + ", ".join("%s %s" % (r, m[r] or self.model_default_text(r))
-                                              for r in MODEL_ROLES)
-        elif len(args) == 1 and args[0] in MODEL_ROLES:
+                                              for r in INSTANCE_ROLES)
+        elif len(args) == 1 and args[0] in INSTANCE_ROLES:
             self.msg = "%s model: %s" % (args[0], self.models()[args[0]] or self.model_default_text(args[0]))
         elif len(args) == 2:
             try:
@@ -4064,7 +4065,7 @@ class UI(WorkMixin):
             except ValueError as e:
                 self.msg = str(e)
         else:
-            self.msg = ":model [<task>] plan|implement <name>, <name> being default (claude), none or a model of the next chain's agent"
+            self.msg = ":model [<task>] plan|implement|chat <name>, <name> being default (claude), none or a model of the next chain's agent"
         return True
 
     def task_model_text(self, item, role):
@@ -4078,7 +4079,9 @@ class UI(WorkMixin):
     def command_task_model(self, item, args):
         """`:model W7` shows the task's models beside the instance defaults, `:model W7 plan`
         one of them, `:model W7 plan haiku` chooses it and `:model W7 plan none` takes it away."""
-        if not args:
+        if args and args[0] == "chat":
+            self.msg = "%s has no chat model of its own; :model chat <name> sets the one every chat runs on" % item
+        elif not args:
             self.msg = "%s models: " % item + ", ".join("%s %s" % (r, self.task_model_text(item, r))
                                                        for r in MODEL_ROLES)
         elif len(args) == 1 and args[0] in MODEL_ROLES:
